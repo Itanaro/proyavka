@@ -647,6 +647,39 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Каты на ПК: не так — ' + k);
   }},
 
+  { name: 'Сохранить в Каты: одной кнопкой, значок ПК, Ctrl+S туда же, имя занято → рядом', run: async page => {
+      const r = await page.evaluate(async stub => {
+        const out = {}, B = stub + '/k/test', wait = async (f, ms = 8000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await new Promise(r => setTimeout(r, 50)); } return true; };
+        const keepUrl = genCfg.sdUrl; genCfg.sdUrl = B; BR.base = B; BR.at = Date.now();
+        const list = async rel => (await (await fetch(B + '/files/list?p=' + encodeURIComponent(rel || ''))).json()).items.map(x => x.name);
+        if (xf) xfCancel();
+        const D0 = doc, keepName = doc.fileName, dir = 'б' + Date.now(); await fetch(B + '/files/mkdir?p=' + encodeURIComponent(dir), { method: 'POST' });
+        let keepDir = null; try { keepDir = localStorage.getItem(CATS_DIR); localStorage.setItem(CATS_DIR, dir); } catch (_) {}
+        try {
+          D0.pc = null; D0.fileName = 'Быстрый.png'; D0.fileHandle = { name: 'Быстрый.png' }; tabsRender(); updateStatus();
+          const tabMark = () => { const t = document.querySelector('#tabs .tab.on .tpc'); return t ? t.classList.contains('on') : null; };
+          out.offBefore = !$('#docPc').classList.contains('on') && tabMark() !== true;
+          $('#menu [data-m="catsquick"]').click();
+          out.saved = await wait(() => doc.pc && doc.pc.path === dir + '/Быстрый.psd');
+          out.handleDropped = !doc.fileHandle;
+          out.inList = (await list(dir)).includes('Быстрый.psd');
+          out.markOn = await wait(() => { updateStatus(); return $('#docPc').classList.contains('on'); }) && tabMark() !== false;
+          out.title = /Каты на ПК/.test($('#docPc').title);
+          const m0 = doc.pc.mtime; await new Promise(r => setTimeout(r, 30));
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, bubbles: true }));
+          out.ctrlS = await wait(() => doc.pc && doc.pc.mtime > m0 && doc.pc.path === dir + '/Быстрый.psd');
+          out.oneFile = (await list(dir)).filter(n => !n.startsWith('_')).length === 1;
+          // another document with the same name — asks, «рядом» saves «Быстрый 2.psd»
+          doc.pc = null; await catsQuick();
+          const dlg = await wait(() => [...document.querySelectorAll('.dlg')].some(d => /уже есть/.test(d.textContent)));
+          out.askDlg = dlg;
+          if (dlg) [...[...document.querySelectorAll('.dlg')].find(d => /уже есть/.test(d.textContent)).querySelectorAll('.actions button')].find(b => /рядом/.test(b.textContent)).click();
+          out.side = await wait(() => doc.pc && doc.pc.path === dir + '/Быстрый 2.psd');
+        } finally { D0.pc = null; D0.fileName = keepName; D0.fileHandle = null; genCfg.sdUrl = keepUrl; BR.base = ''; try { if (keepDir == null) localStorage.removeItem(CATS_DIR); else localStorage.setItem(CATS_DIR, keepDir); } catch (_) {} document.querySelectorAll('.scrim').forEach(x => x.remove()); tabsRender(); }
+        return out; }, STUB);
+      for (const [k, v] of Object.entries(r)) check(v, 'Сохранить в Каты: не так — ' + k);
+  }},
+
   { name: 'AI Edit: панель мельче, A−/A+ меняют размер', run: async page => {
       const r = await page.evaluate(async () => {
         try{ localStorage.removeItem(AE_K); }catch(e){}

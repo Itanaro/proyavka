@@ -337,6 +337,12 @@ body{-webkit-font-smoothing:antialiased}
 #docName{max-width:200px;color:var(--muted);font-size:13px;gap:4px;padding:0 8px 0 10px}
 #docName span{overflow:hidden;text-overflow:ellipsis}
 #docName svg{width:14px;height:14px;opacity:.7}
+/* №161: where the document lives — on the PC (Каты на ПК, seen from the iPad too) or only on this device */
+.tpc{display:inline-flex;flex:none;width:14px;height:14px;color:var(--muted);opacity:.45}
+.tpc svg,#docName .tpc svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:1}
+.tpc:not(.on) svg rect{stroke-dasharray:3 2.4}
+.tpc.on{color:var(--accent);opacity:1}
+#tabs .tab .tpc{margin-right:2px}
 #swatch{width:32px;height:32px;box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--line)}
 .seg{border-radius:9px}
 .seg button{transition:background-color .12s}
@@ -902,7 +908,7 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
     <button class="tb deskonly" id="bImg" aria-label="Изображение"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m3.5 16 5-5 4 4 3-3 4.5 4.5"/><circle cx="15.5" cy="9" r="1.4"/></svg>Изображение</button>
     <button class="tb" id="bFilt" aria-label="Фильтр" title="Размытие и резкость слоя"><svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5" stroke-dasharray="2 2.2"/></svg>Фильтр</button>
     <button class="tb deskonly" id="bView" aria-label="Просмотр" title="Просмотр: безопасная зона, линейки, навигатор, второй экран"><svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="tbl">Просмотр</span></button>
-    <button class="tb" id="docName" aria-label="Мои документы" title="Мои документы"><span></span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+    <button class="tb" id="docName" aria-label="Мои документы" title="Мои документы"><i class="tpc" id="docPc"></i><span></span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
     <span class="pill" hidden>
     <button class="tb" id="bDesel" hidden aria-label="Снять выделение (⌘D)" title="Снять выделение"><svg viewBox="0 0 24 24"><path d="M4 7V4h3M10 4h4M17 4h3v3M20 10v1M4 10v4M4 17v3h3M10 20h1"/><path d="m15 15 6 6M21 15l-6 6"/></svg></button>
     </span>
@@ -1106,6 +1112,7 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
     <button data-m="save" class="deskonly">Сохранить <small>Ctrl+S</small></button>
     <button data-m="saveas" class="deskonly">Сохранить как… <small>Ctrl+Shift+S</small></button>
     <button data-m="psd" class="padonly">Сохранить PSD <small>со слоями</small></button>
+    <button data-m="catsquick">Сохранить в Каты <small class="deskonly">Ctrl+Alt+S</small><small class="padonly">сразу, без окна</small></button>
     <button data-m="catssave">Сохранить на ПК… <small>в рабочую папку</small></button>
     <button data-m="psdzip" class="padonly">Отправить PSD в Телеграм <small>архивом — слои целы</small></button>
     <button data-m="deliver">Сдать кат… <small>PSD + PNG, с проверкой</small></button>
@@ -1712,7 +1719,7 @@ setInterval(()=>{ if((sel||lassoPts||rectSel) && !stroke && !liqStroke && !navig
 const statusCache={};
 function setText(id,t){ if(statusCache[id]!==t){ statusCache[id]=t; $(id).textContent=t; } }
 function updateStatus(){
-  if (doc) setText('#docName span', docLabel(doc));
+  if (doc){ setText('#docName span', docLabel(doc)); pcMarkSet($('#docPc'), doc.pc); }
   setText('#zoomBadge', Math.round(view.s*100)+'%' + (Math.abs(view.r)>0.01 ? ' · '+Math.round(view.r*180/Math.PI)+'°':''));
   if (navigating) return; // the rest cannot change mid-gesture
   setText('#docInfo', doc.w+'×'+doc.h);
@@ -7767,7 +7774,7 @@ function tabsPersist(){ try{ localStorage.setItem('proyavka.tabs', JSON.stringif
 async function tabsBoot(){ // documents that were open last time come back as tabs (they load on click)
   let j=null; try{ j=JSON.parse(TABS_SAVED||'null'); }catch(_){} if (!j || !Array.isArray(j.list)) return;
   const lib=libMine(await libGet()), ids=new Set(lib.map(e=>e.id)); // №87: only this account's documents come back as tabs
-  for (const e of j.list){ if (!ids.has(e.id) || TABS.list.some(t=>t.id===e.id)) continue; { const le=lib.find(x=>x.id===e.id)||e; TABS.list.push({id:e.id, name:le.name, file:le.file||null, parked:true}); } }
+  for (const e of j.list){ if (!ids.has(e.id) || TABS.list.some(t=>t.id===e.id)) continue; { const le=lib.find(x=>x.id===e.id)||e; TABS.list.push({id:e.id, name:le.name, file:le.file||null, pc:le.pc?{path:le.pc}:null, parked:true}); } }
   const cur=TABS.cur; if (cur){ const order=j.list.map(e=>e.id); TABS.list.sort((a,b)=>{ const ia=order.indexOf(a.id), ib=order.indexOf(b.id); return (ia<0?1e9:ia)-(ib<0?1e9:ib); }); }
   tabsRender(); tabsPersist();
 }
@@ -7777,7 +7784,8 @@ function tabsRender(){
   for (const t of TABS.list){ const b=document.createElement('div'); b.className='tab'+(t===TABS.cur?' on':'')+(t.parked||!t.doc?' parked':''); b.title=(t.name||'Без названия')+(t.parked?' · не в памяти, откроется с диска':'');
     const nm=document.createElement('span'); nm.className='tn'; nm.textContent=(t===TABS.cur&&doc?docLabel(doc):(t.file||t.name))||'Без названия';
     const x=document.createElement('button'); x.className='tx'; x.textContent='✕'; x.setAttribute('aria-label','Закрыть'); x.onclick=e=>{ e.stopPropagation(); tabClose(t); };
-    b.append(nm,x); b.onclick=()=>tabSwitch(t); b.onauxclick=e=>{ if (e.button===1){ e.preventDefault(); tabClose(t); } }; box.append(b); }
+    const pcm=document.createElement('i'); pcMarkSet(pcm, t===TABS.cur&&doc ? doc.pc : t.doc ? t.doc.pc : t.pc);
+    b.append(pcm,nm,x); b.onclick=()=>tabSwitch(t); b.onauxclick=e=>{ if (e.button===1){ e.preventDefault(); tabClose(t); } }; box.append(b); }
   const plus=document.createElement('button'); plus.className='tplus'; plus.textContent='＋'; plus.title='Открыть ещё (можно сразу несколько файлов)'; plus.onclick=()=>openDialog(); box.append(plus);
   tabsLayout(); const on=box.querySelector('.tab.on'); if (on) on.scrollIntoView({block:'nearest', inline:'nearest'});
 }
@@ -8382,7 +8390,8 @@ async function catsFetch(path, opt={}, ms=30000){
   catch(e){ const nb=await bridgePick(true); if (nb && nb!==base){ try{ return await go(nb); }catch(_){} } throw new Error('offline'); } }
 const catsWhy=e=> e.message==='nobridge' ? 'Проявка ещё не знает адрес компьютера: ✦ ИИ → Настройки генерации → Свой ПК' : e.message==='offline' ? 'компьютер не отвечает — включён? мост запущен?' : (e.message||'ошибка');
 function catsBind(D, pc, name){ D.pc={path:pc.path, mtime:pc.mtime||0}; D.fileName=name||catsName(pc.path);
-  const t=TABS.list.find(x=>x.id===D.id); if (t) t.file=D.fileName;
+  if (D.fileHandle){ D.fileHandle=null; idbPut({[PFX(D.id)+'fh']:null}).catch(()=>{}); } // №161: like Photoshop «Save As» — from now on Ctrl+S writes to the PC folder
+  const t=TABS.list.find(x=>x.id===D.id); if (t){ t.file=D.fileName; t.pc=D.pc; }
   if (D===doc){ try{ setText('#docName span', docLabel(D)); }catch(_){} tabsRender(); markDirty(); } else D._metaDirty=true; }
 
 async function catsDialog(mode){
@@ -8440,6 +8449,32 @@ async function catsSave(){
   let path=doc.pc.path, base=doc.pc.mtime||0;
   if (!/\.ps[db]$/i.test(path) && docLayered()){ path=path.replace(/\.[^./]+$/,'')+'.psd'; base=-1; } // like Photoshop: layers do not go into a PNG — PSD next to it
   return catsWrite(doc, path, base); }
+/* №161 «Сохранить в Каты» (Ctrl+Alt+S): one press, no window. Already from the PC folder — the same file.
+   Otherwise — into the folder used last in «Каты на ПК», under the document's name as PSD; the name is taken — ask. */
+const PC_ICO='<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
+function pcMarkSet(el, pc){ if (!el) return; const on=!!(pc&&pc.path), key=on?pc.path:'';
+  if (el._pc===key && el.innerHTML) return; el._pc=key; el.className='tpc'+(on?' on':''); if (!el.innerHTML) el.innerHTML=PC_ICO;
+  el.title= on ? 'В «Каты на ПК»: '+pc.path.replace(/\//g,' › ')+' — открывается и с айпада, и с ПК' : 'Только на этом устройстве. Чтобы открыть с другого — «Файл → Сохранить в Каты» ('+(IS_DESK?'Ctrl+Alt+S':'без окна')+')'; }
+async function catsQuick(){
+  if (!doc){ toast('Сначала открой кат'); return; } if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (doc.pc) return catsSave();
+  let dir=''; try{ dir=localStorage.getItem(CATS_DIR)||''; }catch(_){}
+  const stem=String(doc.fileName||safeName()).replace(/\.[^.]+$/,'').replace(/[\\/:*?"<>|]+/g,'_').trim()||'Без названия';
+  let items=[];
+  const list=async rel=>{ const r=await catsFetch('/files/list?p='+encodeURIComponent(rel)); const j=await r.json().catch(()=>({})); if (!r.ok) throw new Error(j.error||'HTTP '+r.status); return j; };
+  try{ let j; try{ j=await list(dir); }catch(e){ if (!dir || e.message==='offline' || e.message==='nobridge') throw e; j=await list(''); } dir=j.path||''; items=j.items||[]; }
+  catch(e){ if (e.message==='offline') return catsWrite(doc, catsJoin(dir, stem+'.psd'), -1); // waits on this device and goes by itself
+    toast('Не сохранилось в Каты: '+catsWhy(e),4000); return; }
+  const has=n=>items.some(x=>!x.dir && x.name.toLowerCase()===n.toLowerCase());
+  const name=stem+'.psd', path=catsJoin(dir,name), where=(dir?dir.replace(/\//g,' › ')+' › ':'');
+  if (!has(name)) return catsWrite(doc, path, -1);
+  let k=2; while (has(stem+' '+k+'.psd')) k++; const alt=stem+' '+k+'.psd', ex=items.find(x=>!x.dir && x.name.toLowerCase()===name.toLowerCase());
+  const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  dialog('<h3>В Катах уже есть «'+esc(where+name)+'»</h3><p>Это другой файл, не этот документ. Заменишь — прежний отложится в «_версии» рядом.</p>',
+    [['Сохранить рядом: «'+esc(alt)+'»', ()=>{ catsWrite(doc, catsJoin(dir,alt), -1); }, true],
+     ['Заменить', ()=>{ catsWrite(doc, path, ex.mtime); }],
+     ['Выбрать папку…', ()=>{ setTimeout(()=>catsDialog('save'),0); }], ['Отмена', null]]);
+}
 function catsSaveAs(dir, name, items){
   name=String(name||'').replace(/[\\/:*?"<>|]+/g,'_').trim(); if (!name){ toast('Нужно имя файла'); return; }
   if (!/\.(psd|psb|png|jpe?g)$/i.test(name)) name+='.psd';
@@ -8454,7 +8489,7 @@ async function catsWrite(D, path, base, force){ // base: mtime the file had when
   busy(true,'Собираю файл…'); await nextFrame(); let blob;
   try{ blob=await catsBlob(path); }catch(e){ busy(false); console.error(e); toast('Не собралось: '+(e.message||'ошибка'),4000); return; }
   const r=await catsPut(path, blob, base, force, true);
-  if (r.ok){ catsBind(D, {path, mtime:r.mtime}, catsName(path)); D.catsSaved=Date.now(); toast('Сохранено на ПК: '+catsName(path)+' · '+catsSize(blob.size),2400); return true; }
+  if (r.ok){ catsBind(D, {path, mtime:r.mtime}, catsName(path)); D.catsSaved=Date.now(); toast('Сохранено в «Каты на ПК»: '+path.replace(/\//g,' › ')+' · '+catsSize(blob.size),2600); return true; }
   if (r.clash){ const nm=catsName(path);
     dialog('<h3>Файл на компьютере изменился</h3><p>«'+nm.replace(/</g,'&lt;')+'» поменяли после того, как он был открыт здесь'+(r.mtime?' — '+catsDate(r.mtime):'')+' (в Фотошопе?).</p>',
       [['Сохранить копией', ()=>{ catsWrite(D, catsCopyName(path), -1); }, true], ['Заменить его этим', ()=>{ catsWrite(D, path, 0, true); }], ['Отмена', null]]); return false; }
@@ -8502,7 +8537,7 @@ document.querySelectorAll('#menu [data-m]').forEach(b=>b.onclick=()=>{ closePops
   if(m==='backup') exportBackup(); else if(m==='restore') $('#fBackup').click(); else if(m==='lib') openLibrary(); else if(m==='new') newDocDialog(); else if(m==='open') openDialog(); else if(m==='place') $('#fPlace').click(); else if(m==='save') saveAsDesk(true); else if(m==='saveas') saveAsDesk(false); else if(m==='crop') cropOpen(); else if(m==='isize') imageSizeDialog(); else if(m==='csize') canvasSizeDialog();
   else if(m==='look') appearanceDialog();
   else if(m==='deliver') deliverDialog();
-  else if(m==='cats') catsDialog('open'); else if(m==='catssave') catsDialog('save');
+  else if(m==='cats') catsDialog('open'); else if(m==='catssave') catsDialog('save'); else if(m==='catsquick') catsQuick();
   else if(m==='hovercross') hoverCrossToggle(); else if(m==='help') showHelp(); else if(m==='store') storeReport(); else if(m==='penpick'){ S.penHoldPick=!S.penHoldPick; $('#mPenPick').textContent=S.penHoldPick?'вкл':'выкл'; savePrefs(); toast(S.penHoldPick?'Задержи карандаш на месте ~0.5 с — появится пипетка':'Пипетка карандашом выключена; палец по-прежнему берёт цвет удержанием'); } else if(m==='finger'){ S.fingerDraw=!S.fingerDraw; $('#mFinger').textContent=S.fingerDraw?'вкл':'выкл'; savePrefs(); toast(S.fingerDraw?'Палец рисует. Двигать холст — двумя пальцами':'Палец двигает холст, рисует только карандаш'); }
   else exportImg(m);
 });
@@ -8517,7 +8552,7 @@ function layerBlank(L){ // №127: a pixel layer with nothing on it (no mask, no
   try{ const d=new Uint32Array(L.ctx.getImageData(0,0,L.canvas.width,L.canvas.height).data.buffer); for (let i=0;i<d.length;i++) if (d[i]>>>24) return false; return true; }catch(_){ return false; } }
 function docLayered(){ const px=doc.layers.filter(L=>!isGroup(L) && !layerBlank(L)); return px.length>1 || doc.layers.some(L=>L.mask || L.kind==='adj' || isGroup(L)); }
 async function filePerm(h){ try{ if (!h.queryPermission) return true; const o={mode:'readwrite'}; if ((await h.queryPermission(o))==='granted') return true; return (await h.requestPermission(o))==='granted'; }catch(e){ return false; } }
-function docBindFile(D, h){ if (!D || !h) return; D.fileHandle=h; D.fileName=h.name;
+function docBindFile(D, h){ if (!D || !h) return; D.fileHandle=h; D.fileName=h.name; D.pc=null; // №161: saved somewhere else — it is that file now
   idbPut({[PFX(D.id)+'fh']:h}).catch(e=>console.warn('handle not stored', e));
   const t=TABS.list.find(x=>x.id===D.id); if (t) t.file=h.name;
   if (D===doc){ try{ setText('#docName span', docLabel(D)); }catch(_){} tabsRender(); markDirty(); } else D._metaDirty=true; }
@@ -10132,6 +10167,7 @@ document.addEventListener('keydown', e=>{
     if (L==='g') return go(()=>{ if (!need()) return; if (e.altKey) toggleClip(); else if (e.shiftKey) ungroup(); else makeGroup(); });
     if (L==='j') return go(()=>{ if (!need()) return; if (e.shiftKey){ if (sel) selCutToLayer(); else toast('Сначала выдели, что вырезать'); } else sel ? selCopyToLayer() : dupLayer(); });
     if (L==='s' && e.altKey && e.shiftKey) return go(()=>deliverDialog());
+    if (L==='s' && e.altKey) return go(()=>catsQuick()); // №161
     if (L==='s') return go(()=>{ if (doc && doc.pc && !e.shiftKey && !doc.fileHandle) return catsSave(); if (IS_DESK && window.showSaveFilePicker && !nativeApp) return saveAsDesk(!e.shiftKey); saveFile.again=!e.shiftKey; exportImg('psd').finally(()=>{ saveFile.again=false; }); });
     if (L==='t') return go(()=>setTool('transform'));
     if (L==='c' && e.altKey) return go(()=>canvasSizeDialog());
@@ -10367,7 +10403,7 @@ async function autosave(force, D0){
     }
     put[P+'meta']={ refs:(D.refs||[]).map(r=>({k:r.k, name:r.name, w:r.w, h:r.h, crop:r.crop||undefined})), file:D.fileName||null, pc:D.pc||null, owner:D.owner||acctId(), w:D.w, h:D.h, dpi:D.dpi||72, notes:D.notes||null, notesHide:!!D.notesHide, name:D.name, active:D.active, uid, keys, layers:D.layers.map(L=>({id:L.id,kind:L.kind||'layer',name:L.name,visible:L.visible,opacity:L.opacity,blend:L.blend,collapsed:!!L.collapsed,parent:L.parent?L.parent.id:null,adj:L.adj||undefined,clip:L.clip||undefined,smart:L.smart?{M:L.smart.M.slice(),w:L.smart.src.width,h:L.smart.src.height}:undefined,mask:L.mask?{enabled:L.mask.enabled}:null})), t:Date.now() };
     try{ const k=Math.min(1,360/Math.max(D.w,D.h)), cur=doc; let th; doc=D; try{ th=flatten(k,true); } finally{ doc=cur; } put[P+'thumb']=await toBlob(th,'image/jpeg',0.8); }catch(_){}
-    const lib=await libGet(), e={id:D.id, name:D.name, file:D.fileName||null, w:D.w, h:D.h, t:Date.now(), n:D.layers.filter(x=>!isGroup(x)).length, owner:D.owner||acctId(), dev:DEVICE_ID}, i=lib.findIndex(x=>x.id===D.id);
+    const lib=await libGet(), e={id:D.id, name:D.name, file:D.fileName||null, pc:D.pc?D.pc.path:null, w:D.w, h:D.h, t:Date.now(), n:D.layers.filter(x=>!isGroup(x)).length, owner:D.owner||acctId(), dev:DEVICE_ID}, i=lib.findIndex(x=>x.id===D.id);
     if (i>=0) lib[i]=e; else lib.unshift(e);
     put.library=lib;
     const dels=(D.keys||[]).filter(k=>!keys.includes(k)).map(k=>P+k);
@@ -10539,7 +10575,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-28 · №160 меню «Просмотр» на ПК, копирайт своим разделом в «Фильтре»'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-28 · №161 значок «Каты на ПК», «Сохранить в Каты» одной кнопкой'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
