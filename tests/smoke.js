@@ -864,6 +864,49 @@ const steps = [
       check(r.n3 === r.n0 + 1 && r.back === r.n0, `отмена не вернула слои: было ${r.n0}, с копирайтом ${r.n3}, после отмены ${r.back}`);
   }},
 
+  { name: 'Ревизия №159: отмена во время фильтра, вкладка при размытии маски, ✕ заливки, копирайт-PNG', run: async page => {
+      const r = await page.evaluate(async () => {
+        const out = {}; if (sel) deselect();
+        // 1. размытие маски по краям = прежнему по всему кадру (±1), отмена хранит только кусок
+        const L = newLayer('M159'); L.ctx.fillStyle = '#c33'; L.ctx.fillRect(0, 0, doc.w, doc.h); insertLayer(L, doc.layers.length);
+        L.mask = newMask(L); L.mask.ctx.clearRect(300, 300, 400, 500); doc.editMask = true; layersChanged();
+        const W = doc.w, H = doc.h, a0 = new Float32Array(W * H), md = L.mask.ctx.getImageData(0, 0, W, H).data; for (let i = 0; i < a0.length; i++) a0[i] = md[i * 4 + 3];
+        const ref = gauss(Float32Array.from(a0), W, H, 20);
+        maskBlurOpen(); mblur.px = 20; mblurPreview(); mblur.px = 5; mblurPreview(); mblur.px = 20; maskBlurApply();
+        const got = L.mask.ctx.getImageData(0, 0, W, H).data; let diff = 0; for (let i = 0; i < a0.length; i++) diff = Math.max(diff, Math.abs(got[i * 4 + 3] - Math.round(ref[i])));
+        out.diff = diff; out.bytes = undoStack[undoStack.length - 1].bytes; out.full = W * H * 4;
+        undo(); out.undo = L.mask.ctx.getImageData(500, 550, 1, 1).data[3] === 0 && L.mask.ctx.getImageData(310, 310, 1, 1).data[3] === 0;
+        // 2. вкладку не переключить, пока открыто размытие маски
+        maskBlurOpen(); const t0 = TABS.cur, other = TABS.list.find(t => t !== t0);
+        if (other) await tabSwitch(other); out.stay = TABS.cur === t0 && !!mblur; maskBlurClose(true);
+        doc.editMask = false;
+        // 3. Ctrl+Z во время «Применить» фильтра ждёт; второе «Применить» не запускает второй проход
+        const bef = grab(L.canvas, {x: 0, y: 0, w: 50, h: 50}); L.ctx.fillStyle = '#0f0'; L.ctx.fillRect(0, 0, 50, 50); pushHist(pxEntry(L.canvas, 0, 0, 50, 50, bef));
+        filtOpen('blur'); const n0 = undoStack.length, p1 = filtApply(), p2 = filtApply(); undo(); out.undoWaited = undoStack.length === n0;
+        filtClose(); out.cancelWaited = !!filt; await p1; await p2; out.oneStep = undoStack.length === n0 + 1 && !filt;
+        undo(); undo(); out.greenGone = L.ctx.getImageData(10, 10, 1, 1).data[1] < 100;
+        // 4. ✕ генеративной заливки после мазка: уходит слой заливки, мазок остаётся
+        applySelPoly([[600, 200], [900, 200], [900, 500], [600, 500]]); genOpen(); gen.prep = genPrep(); gen.selMask = mk(W, H); ctx2(gen.selMask).drawImage(sel.mask, 0, 0);
+        const v = mk(gen.prep.r.w, gen.prep.r.h); ctx2(v).fillStyle = '#00f'; ctx2(v).fillRect(0, 0, v.width, v.height); gen.variants.push(v); genPick(0, true);
+        const GL = gen.layer; doc.active = doc.layers.indexOf(L); const b2 = grab(L.canvas, {x: 100, y: 1000, w: 40, h: 40}); L.ctx.fillStyle = '#ff0'; L.ctx.fillRect(100, 1000, 40, 40); pushHist(pxEntry(L.canvas, 100, 1000, 40, 40, b2));
+        genCancel(); deselect(); out.genGone = !doc.layers.includes(GL); out.strokeKept = L.ctx.getImageData(110, 1010, 1, 1).data[2] < 50 && L.ctx.getImageData(110, 1010, 1, 1).data[1] > 200;
+        doc.active = doc.layers.indexOf(L); deleteLayer();
+        // 5. старый PNG копирайта сам переезжает из localStorage в IndexedDB
+        const keep = localStorage.getItem('proyavka.copy'); const c = mk(120, 60); ctx2(c).fillStyle = '#0ff'; ctx2(c).fillRect(0, 0, 120, 60);
+        localStorage.setItem('proyavka.copy.png', c.toDataURL('image/png')); cpImg = null; cpImgSrc = '';
+        await cpLoadImg(); out.migrated = !localStorage.getItem('proyavka.copy.png') && !!(await cpPngRead()) && !!cpImg && cpHas();
+        cpImg = null; cpImgSrc = ''; await cpLoadImg(); out.reload = !!cpImg && cpImg.naturalWidth === 120;
+        if (keep) localStorage.setItem('proyavka.copy', keep);
+        return out; });
+      check(r.diff <= 1, `размытие маски по краям отличается от полного: ${r.diff}`);
+      check(r.bytes < r.full / 4 && r.undo, `отмена размытия маски: ${r.bytes} байт из ${r.full}, вернула ли маску — ${r.undo}`);
+      check(r.stay, 'при открытом «Размытии маски» вкладка переключилась');
+      check(r.undoWaited && r.cancelWaited && r.oneStep, `фильтр: Ctrl+Z не ждал (${r.undoWaited}), отмена посреди (${r.cancelWaited}), шагов не один (${r.oneStep})`);
+      check(r.greenGone, 'после отмены фильтра и мазка мазок вернулся «запечённым»');
+      check(r.genGone && r.strokeKept, `✕ заливки: слой ушёл — ${r.genGone}, мазок цел — ${r.strokeKept}`);
+      check(r.migrated && r.reload, `копирайт-PNG не переехал в IndexedDB (${r.migrated}) или не читается обратно (${r.reload})`);
+  }},
+
   { name: 'AI Edit: второе нажатие на значок прячет панель', run: async page => {
       const r = await page.evaluate(async () => {
         const b = document.querySelector('#airail [data-ai="aiedit"]'), w = $('#aiedit'); aeClose();

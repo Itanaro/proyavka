@@ -1735,8 +1735,8 @@ function pxEntry(canvas, x,y,w,h, before){
   return { undo:swap, redo:swap, bytes:w*h*4, canvas }; // canvas: №109 — the auto-rasterising check finds smart objects by it
 }
 const compound = (...es) => ({ es, undo(){ for(let i=es.length-1;i>=0;i--) es[i].undo(); }, redo(){ for(const e of es) e.redo(); }, bytes: es.reduce((a,e)=>a+(e.bytes||0),0) });
-function undo(){ if (crop){ toast('Сначала заверши кадрирование: Enter или Esc',1600); return; } if (pup){ toast('В марионетке: убери булавку или нажми «Сбросить»',1600); return; } if(edge){ edgeCancel(); return; } if (mblur){ maskBlurClose(true); toast('Размытие маски отменено',900); return; } if (adjEdit) adjClose(); if(stroke||xf||liqStroke) return; const e=undoStack.pop(); if(!e){ toast('Нечего отменять'); return; } e.undo(); redoStack.push(e); afterHist('Отменено', e.sel); if (e.liq && liq===e.liq) liq.cv=contentVer; }
-function redo(){ if (pup||crop) return; if (adjEdit) adjClose(); if(stroke||xf||liqStroke) return; const e=redoStack.pop(); if(!e){ toast("Нечего возвращать"); return; } e.redo(); undoStack.push(e); afterHist("Возвращено", e.sel); if (e.liq && liq===e.liq) liq.cv=contentVer; }
+function undo(){ if (filtBusyNow()) return; if (crop){ toast('Сначала заверши кадрирование: Enter или Esc',1600); return; } if (pup){ toast('В марионетке: убери булавку или нажми «Сбросить»',1600); return; } if(edge){ edgeCancel(); return; } if (mblur){ maskBlurClose(true); toast('Размытие маски отменено',900); return; } if (adjEdit) adjClose(); if(stroke||xf||liqStroke) return; const e=undoStack.pop(); if(!e){ toast('Нечего отменять'); return; } e.undo(); redoStack.push(e); afterHist('Отменено', e.sel); if (e.liq && liq===e.liq) liq.cv=contentVer; }
+function redo(){ if (filtBusyNow()) return; if (pup||crop) return; if (adjEdit) adjClose(); if(stroke||xf||liqStroke) return; const e=redoStack.pop(); if(!e){ toast("Нечего возвращать"); return; } e.redo(); undoStack.push(e); afterHist("Возвращено", e.sel); if (e.liq && liq===e.liq) liq.cv=contentVer; }
 function afterHist(msg, selOnly){ if(selOnly){ requestRender(); toast(msg,900); return; } doc.active=clamp(doc.active,0,doc.layers.length-1); if(!AL().mask) doc.editMask=false; doc.layers.forEach(L=>L.dirty=true); layersChanged(); requestRender(); markDirty(); toast(msg,900); }
 function grab(canvas,r){ return ctx2(canvas).getImageData(r.x,r.y,r.w,r.h); }
 function clipRect(x,y,w,h){ const x0=clamp(Math.floor(x),0,doc.w), y0=clamp(Math.floor(y),0,doc.h), x1=clamp(Math.ceil(x+w),0,doc.w), y1=clamp(Math.ceil(y+h),0,doc.h); return {x:x0,y:y0,w:x1-x0,h:y1-y0}; }
@@ -2267,6 +2267,7 @@ function selFill(){
   pushHist(pxEntry(tgt,r.x,r.y,r.w,r.h,before)); AL().dirty=true; thumbSoon(AL()); requestRender();
 }
 function selDelete(){
+  if (mblur){ toast('Сначала примени или отмени размытие маски'); return; } if (filtBusyNow()) return;
   if(!sel || !pixelOnly(true)) return; const r=selBBox(); if(!r.w||!r.h) return; const tgt=selTarget(), before=grab(tgt,r);
   const t=ctx2(tgt);
   if (doc.editMask){ const reg=mk(r.w,r.h), rx=ctx2(reg); rx.fillStyle='#fff'; rx.fillRect(0,0,r.w,r.h); rx.globalCompositeOperation='destination-in'; rx.drawImage(sel.mask,r.x,r.y,r.w,r.h,0,0,r.w,r.h); t.drawImage(reg,r.x,r.y); }
@@ -2290,7 +2291,7 @@ function copySel(merged){
   try{ if (navigator.clipboard && window.ClipboardItem) navigator.clipboard.write([new ClipboardItem({'image/png': new Promise(res=>c.toBlob(res,'image/png'))})]).catch(()=>{}); }catch(e){}
   toast((merged?'Видимое скопировано':'Скопировано')+' · '+r.w+'×'+r.h+(aip&&aip.detail?' · Ctrl+V — в рефы':''),1500); }
 function selCut(){ // №151 Ctrl+X like Photoshop: the selected part goes to the clipboard and is erased from the layer — one undo; Ctrl+V puts it back on a new layer in the same place
-  if (!doc) return; if (!sel){ toast('Сначала выдели, что вырезать'); return; }
+  if (!doc) return; if (mblur){ toast('Сначала примени или отмени размытие маски'); return; } if (filtBusyNow()) return; if (!sel){ toast('Сначала выдели, что вырезать'); return; }
   if (doc.editMask && AL().mask){ toast('Сейчас выбрана маска — Ctrl+X вырезает картинку слоя: кликни по миниатюре слоя',2600); return; }
   if (!pixelOnly()) return; const r=selBBox(); if (!r.w||!r.h) return;
   const was=clip; copySel(false); if (!clip || clip===was) return;
@@ -3174,7 +3175,7 @@ function filtBuild(){
   else if (f.kind==='blur') row('Радиус','r',pxf);
   else { row('Сила','amt',x=>Math.round(x*250)+'%'); row('Радиус','r',pxf); row('Порог','thr',x=>Math.round(x*40)); }
   const foot=document.createElement('div'); foot.className='eb'; const sp=document.createElement('span'); sp.style.flex='1';
-  const c=document.createElement('button'); c.textContent='Отмена'; c.onclick=filtClose;
+  const c=document.createElement('button'); c.textContent='Отмена'; c.onclick=()=>filtClose();
   const ok=document.createElement('button'); ok.className='pri'; ok.textContent='Применить'; ok.onclick=filtApply;
   foot.append(sp,c,ok); box.append(foot);
 }
@@ -3191,9 +3192,13 @@ function maskBlurOpen(){
   if (!L.mask.enabled){ toast('Маска выключена — включи её (Shift + клик по маске)',2400); return; }
   const W=doc.w, H=doc.h, orig=ctx2(L.mask.canvas,{willReadFrequently:true}).getImageData(0,0,W,H), a0=new Float32Array(W*H);
   for (let i=0;i<a0.length;i++) a0[i]=orig.data[i*4+3];
-  let w=null; if (sel){ const md=ctx2(sel.mask,{willReadFrequently:true}).getImageData(0,0,W,H).data; w=new Float32Array(W*H); for (let i=0;i<w.length;i++) w[i]=md[i*4+3]/255; }
+  let w=null, sb=null; if (sel){ const md=ctx2(sel.mask,{willReadFrequently:true}).getImageData(0,0,W,H).data; w=new Float32Array(W*H); for (let i=0;i<w.length;i++) w[i]=md[i*4+3]/255; sb=selBBox(); }
+  // №159 a flat mask stays flat under the blur: only around its edges (and inside the selection's box) is there anything to compute
+  let x0=W, y0=H, x1=-1, y1=-1;
+  for (let y=0;y<H;y++){ const o=y*W, dn=y+1<H; for (let x=0;x<W;x++){ const v=a0[o+x]; if ((x+1<W && a0[o+x+1]!==v) || (dn && a0[o+W+x]!==v)){ if (x<x0) x0=x; if (x+1>x1) x1=x+1; if (y<y0) y0=y; if (y+1>y1) y1=y+1; } } }
+  const edgeR = x1<0 ? null : {x:x0, y:y0, w:Math.min(W,x1+1)-x0, h:Math.min(H,y1+1)-y0};
   let last=0; try{ last=+localStorage.getItem('proyavka.mblur')||0; }catch(_){}
-  mblur={L, orig, a0, w, px:last>0?last:8, shown:0};
+  mblur={L, orig, a0, w, sb, edgeR, last:null, dirty:null, px:last>0?last:8, shown:0};
   doc.editMask=true; layersChanged(); mblurBuild(); $('#mblurbar').hidden=false; updateSelBar(); mblurPreview();
 }
 function mblurBuild(){
@@ -3214,20 +3219,33 @@ function mblurBuild(){
   foot.append(sp,c,ok); box.append(foot);
 }
 const mblurSoon=()=>{ if (!mblurRaf) mblurRaf=requestAnimationFrame(mblurPreview); };
+const gaussReach = s => s<0.3 ? 0 : boxesForGauss(s).reduce((a,r)=>a+Math.round(r),0)+2; // how far the three box passes carry a pixel
+function rectAnd(a,b){ const x=Math.max(a.x,b.x), y=Math.max(a.y,b.y); return {x, y, w:Math.max(0,Math.min(a.x+a.w,b.x+b.w)-x), h:Math.max(0,Math.min(a.y+a.h,b.y+b.h)-y)}; }
 function mblurWrite(px){ // the mask itself shows the result: original alpha → blurred, weighted by the selection
-  const m=mblur, W=doc.w, H=doc.h, id=new ImageData(new Uint8ClampedArray(m.orig.data), W, H), d=id.data;
-  if (px>=0.3){ const f=gauss(Float32Array.from(m.a0),W,H,px), w=m.w;
-    for (let i=0,j=3;i<f.length;i++,j+=4){ const k=w?w[i]:1; if (k<0.004) continue; d[j]=m.a0[i]+(f[i]-m.a0[i])*k; } }
-  ctx2(m.L.mask.canvas).putImageData(id,0,0); m.shown=px; m.L.dirty=true; requestRender(); }
+  // №159: computed and written only around the mask's edges (was the whole frame every frame — 0.6 s at 3000×4000)
+  const m=mblur, W=doc.w, H=doc.h, od=m.orig.data; let R=null;
+  if (px>=0.3 && m.edgeR){ const k=gaussReach(px), e=m.edgeR; R=clipRect(e.x-k, e.y-k, e.w+2*k, e.h+2*k); if (m.sb) R=rectAnd(R, m.sb); if (!R.w || !R.h) R=null; }
+  const A = R && m.last ? rectUnion(R, m.last) : (R || m.last); // the last frame's area goes back to the original where it is no longer blurred
+  m.shown=px; if (!A) return;
+  const id=new ImageData(A.w, A.h), d=id.data;
+  for (let y=0;y<A.h;y++){ const s0=((A.y+y)*W+A.x)*4; d.set(od.subarray(s0, s0+A.w*4), y*A.w*4); }
+  if (R){ const k=gaussReach(px), C=clipRect(R.x-k, R.y-k, R.w+2*k, R.h+2*k), f=new Float32Array(C.w*C.h), a0=m.a0, w=m.w;
+    for (let y=0;y<C.h;y++) f.set(a0.subarray((C.y+y)*W+C.x, (C.y+y)*W+C.x+C.w), y*C.w);
+    gauss(f, C.w, C.h, px);
+    for (let y=0;y<R.h;y++){ const gy=R.y+y, fo=(gy-C.y)*C.w-C.x, dofs=(gy-A.y)*A.w-A.x;
+      for (let x=R.x;x<R.x+R.w;x++){ const i=gy*W+x, kk=w?w[i]:1; if (kk<0.004) continue; d[(dofs+x)*4+3]=a0[i]+(f[fo+x]-a0[i])*kk; } } }
+  ctx2(m.L.mask.canvas).putImageData(id, A.x, A.y); m.last=R; m.dirty = m.dirty ? rectUnion(m.dirty, A) : A; m.L.dirty=true; requestRender(); }
 function mblurPreview(){ mblurRaf=0; if (!mblur || mblur.shown===mblur.px) return; mblurWrite(mblur.px); }
 function maskBlurClose(cancel){ const m=mblur; if (!m) return; cancelAnimationFrame(mblurRaf); mblurRaf=0;
-  if (cancel && m.shown){ ctx2(m.L.mask.canvas).putImageData(m.orig,0,0); m.L.dirty=true; }
+  if (cancel && m.dirty){ const r=m.dirty; ctx2(m.L.mask.canvas).putImageData(m.orig,0,0,r.x,r.y,r.w,r.h); m.L.dirty=true; }
   mblur=null; $('#mblurbar').hidden=true; thumbSoon(m.L); updateSelBar(); requestRender(); }
 function maskBlurApply(){ const m=mblur; if (!m) return;
   if (m.px<0.3){ maskBlurClose(true); return; }
   if (m.shown!==m.px) mblurWrite(m.px);
   try{ localStorage.setItem('proyavka.mblur', String(m.px)); }catch(_){}
-  pushHist(pxEntry(m.L.mask.canvas,0,0,doc.w,doc.h,m.orig)); markDirty(); const px=m.px, inSel=!!m.w;
+  const r=m.dirty; if (r){ const b=new ImageData(r.w,r.h); for (let y=0;y<r.h;y++){ const s0=((r.y+y)*doc.w+r.x)*4; b.data.set(m.orig.data.subarray(s0, s0+r.w*4), y*r.w*4); }
+    pushHist(pxEntry(m.L.mask.canvas,r.x,r.y,r.w,r.h,b)); markDirty(); } // №159 undo keeps only the changed box, not the whole frame
+  const px=m.px, inSel=!!m.w;
   maskBlurClose(false);
   toast('Маска размыта на '+px+' px'+(inSel?' в выделении':'')+' · Ctrl+Z вернёт',1600); }
 function lensParams(t, scale){ return {r:lensPx(t.r)*scale, bright:t.bright, thr:0.45+t.thr*0.5, blades:t.blades, rot:0.3, grain:t.grain, cat:t.cat}; }
@@ -3244,9 +3262,13 @@ function filtPreview(){ filtRaf=0; const f=filt; if(!f) return;
   const d=new Uint8ClampedArray(f.src.data); filtProcess(d,f.pw,f.ph,f.kind,f.t,filtSigma(f.kind,f.t)*f.pk,f.pw8||null);
   if (!f.prev || f.prev.width!==f.pw || f.prev.height!==f.ph) f.prev=mk(f.pw,f.ph);
   ctx2(f.prev).putImageData(new ImageData(d,f.pw,f.ph),0,0); requestRender(); }
-function filtClose(){ filt=null; $('#filtbar').hidden=true; updateSelBar(); requestRender(); }
+function filtClose(force){ if (filt && filt.applying && !force) return; filt=null; $('#filtbar').hidden=true; updateSelBar(); requestRender(); }
+function filtBusyNow(){ // №159: while a filter is being written into the layer (it goes in strips), undo / delete / cut wait — otherwise the undone step came back baked in
+  if (typeof filt!=='undefined' && filt && filt.applying){ toast('Подожди секунду — фильтр ещё применяется',1400); return true; } return false; }
 async function filtApply(){
-  const f=filt; if(!f) return; busyChip(true, f.kind==='sharp'?'Добавляю резкость…':'Размываю слой…'); await nextFrame();
+  const f=filt; if(!f || f.applying) return; f.applying=true; const D=doc; $('#filtbar').querySelectorAll('button,input').forEach(b=>b.disabled=true);
+  busyChip(true, f.kind==='sharp'?'Добавляю резкость…':'Размываю слой…'); await nextFrame();
+  if (doc!==D || filt!==f){ busyChip(false); return; } // №159 the document changed meanwhile — nothing is written
   if (f.kind==='lens'){
     try{ const L=f.layer, r=f.box, before=grab(L.canvas,r), m=Math.ceil(lensPx(f.t.r))+2, rr=clipRect(r.x-m,r.y-m,r.w+2*m,r.h+2*m);
       const src=mk(rr.w,rr.h); ctx2(src).drawImage(L.canvas,-rr.x,-rr.y);
@@ -3257,7 +3279,7 @@ async function filtApply(){
       L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(res,r.x,r.y);
       pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); markDirty();
     }catch(e){ console.error(e); toast('Не получилось: '+(e.message==='webgl'?'нужен WebGL2':'не хватило памяти')); }
-    busyChip(false); filtClose(); return; }
+    busyChip(false); filtClose(true); return; }
   try{
     const L=f.layer, r=f.box, sig=filtSigma(f.kind,f.t), mg=Math.ceil(sig*3)+2, BAND=256, before=grab(L.canvas,r), lx=ctx2(L.canvas,{willReadFrequently:true});
     const work=mk(r.w,r.h), wx=ctx2(work); wx.drawImage(L.canvas,-r.x,-r.y);
@@ -3266,11 +3288,12 @@ async function filtApply(){
       if (f.useSel){ const md=ctx2(sel.mask,{willReadFrequently:true}).getImageData(x0,a,W,H).data; w=new Float32Array(W*H); for (let i=0;i<w.length;i++) w[i]=md[i*4+3]/255; }
       filtProcess(id.data,W,H,f.kind,f.t,sig,w);
       wx.putImageData(id, x0-r.x, a-r.y, r.x-x0, r.y+y0-a, r.w, y1-y0);
-      busyChip(true,(f.kind==='blur'?'Размываю слой… ':'Добавляю резкость… ')+Math.round(y1/r.h*100)+'%'); await nextFrame(); }
+      busyChip(true,(f.kind==='blur'?'Размываю слой… ':'Добавляю резкость… ')+Math.round(y1/r.h*100)+'%'); await nextFrame();
+      if (doc!==D || filt!==f) throw new Error('gone'); }
     L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(work,r.x,r.y);
     pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); markDirty();
-  }catch(e){ console.error(e); toast('Не хватило памяти — попробуй с выделением'); }
-  busyChip(false); filtClose();
+  }catch(e){ if (e.message==='gone'){ busyChip(false); return; } console.error(e); toast('Не хватило памяти — попробуй с выделением'); }
+  busyChip(false); filtClose(true);
 }
 /* ============ liquify («Пластика»): push, bloat, pinch, twirl and reconstruct with the Pencil ============
    A session keeps the layer as it was when liquify started plus a displacement field (a coarse grid of offsets);
@@ -3886,13 +3909,16 @@ function genPick(i, quiet){
   const gname=()=>{ const t=String((g.vWords&&g.vWords[i]!=null) ? g.vWords[i] : g.prompt||'').trim(); return g.backend==='sd' ? 'SD'+(t?' · '+t.slice(0,28):'') : (t.slice(0,255)||'Генеративная заливка'); };
   if (!g.layer || !doc.layers.includes(g.layer)){ const L=newLayer(gname());
     const m=newMask(L); m.ctx.clearRect(0,0,doc.w,doc.h); m.ctx.drawImage(g.softMask||g.selMask,0,0); L.mask=m;
-    insertLayer(L, doc.active+1); g.layer=L; }
+    insertLayer(L, doc.active+1); g.layer=L; g.entry=undoStack[undoStack.length-1]; }
   const L=g.layer; if (L.name!==gname()){ L.name=gname(); layersChanged(); } L.ctx.clearRect(0,0,doc.w,doc.h); L.ctx.drawImage(c,P.r.x,P.r.y); L.dirty=true; thumbSoon(L); markDirty(); requestRender();
   if (!quiet) genBuild();
 }
 function genDone(){ const g=gen; gen=null; $('#genbar').hidden=true; updateSelBar(); if (g && g.layer){ layersChanged(); toast('Генерация легла слоем с маской — край можно докрасить',2200); } }
 function genCancel(){ const g=gen; gen=null; $('#genbar').hidden=true; if (g){ g.cancelled=true; try{ g.abort&&g.abort.abort(); }catch(e){} }
-  if (g && g.layer){ const i=doc.layers.indexOf(g.layer); if (i>=0){ undo(); } }
+  if (g && g.layer && doc.layers.includes(g.layer)){ // №159: painted meanwhile — the last step is hers, so only the fill layer goes (like aiCancel)
+    if (undoStack[undoStack.length-1]===g.entry) undo();
+    else { const k=undoStack.indexOf(g.entry); if (k>=0){ undoStack.splice(k,1); histBytes-=g.entry.bytes||0; }
+      doc.layers.splice(doc.layers.indexOf(g.layer),1); doc.active=clamp(doc.active,0,doc.layers.length-1); layersChanged(); } }
   updateSelBar(); requestRender(); }
 /* ============ OpenRouter: shared request + four tools on top of it
    (fit into the scene, sketch to render, expand the frame, art director) ============ */
@@ -6833,9 +6859,17 @@ const CP_KEY='proyavka.copy', CP_PNG='proyavka.copy.png', CP_NAME='Копира�
 let cpImg=null, cpImgSrc='';
 function cpCfg(){ let c=null; try{ c=JSON.parse(localStorage.getItem(CP_KEY)||'null'); }catch(_){} return Object.assign({mode:'text', text:'', pos:'br', size:20, op:50, color:'#ffffff', font:'sans'}, c||{}); }
 function cpSave(c){ try{ localStorage.setItem(CP_KEY, JSON.stringify(c)); }catch(_){} }
-function cpPngGet(){ try{ return localStorage.getItem(CP_PNG)||''; }catch(_){ return ''; } }
-function cpLoadImg(){ const src=cpPngGet(); if (!src){ if (!cpImgSrc.startsWith('mem:')){ cpImg=null; cpImgSrc=''; } return Promise.resolve(cpImg); }
-  if (cpImg && cpImgSrc===src) return Promise.resolve(cpImg);
+// №159: the PNG lives in IndexedDB (localStorage is ~5 МБ for everything — a heavy logo crowded out the settings); old one moves over by itself
+let cpPngDbP=null;
+function cpPngDb(){ return cpPngDbP || (cpPngDbP=new Promise((res,rej)=>{ const r=indexedDB.open('proyavka-cppng',1); r.onupgradeneeded=()=>r.result.createObjectStore('p'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); })); }
+async function cpPngRead(){ try{ const d=await cpPngDb(); return await new Promise((res,rej)=>{ const q=d.transaction('p').objectStore('p').get('png'); q.onsuccess=()=>res(q.result||''); q.onerror=()=>rej(q.error); }); }catch(_){ return ''; } }
+async function cpPngWrite(url){ const d=await cpPngDb(); await new Promise((res,rej)=>{ const t=d.transaction('p','readwrite'); t.objectStore('p').put(url,'png'); t.oncomplete=res; t.onerror=()=>rej(t.error); }); cpHas(true); }
+function cpHas(v){ const K='proyavka.copy.png.has'; if (v!=null){ try{ localStorage.setItem(K, v?'1':''); }catch(_){} return v; }
+  try{ return !!localStorage.getItem(K) || !!localStorage.getItem(CP_PNG); }catch(_){ return false; } }
+async function cpLoadImg(){ let src=''; try{ src=localStorage.getItem(CP_PNG)||''; }catch(_){}
+  if (src){ try{ await cpPngWrite(src); localStorage.removeItem(CP_PNG); }catch(_){} } else src=await cpPngRead();
+  if (!src){ if (!cpImgSrc.startsWith('mem:')){ cpImg=null; cpImgSrc=''; } return cpImg; }
+  if (cpImg && cpImgSrc===src) return cpImg;
   return new Promise(res=>{ const im=new Image(); im.onload=()=>{ cpImg=im; cpImgSrc=src; res(im); }; im.onerror=()=>res(null); im.src=src; }); }
 const CP_FONTS={sans:'600 100px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', mono:'600 100px "IBM Plex Mono", ui-monospace, monospace', serif:'italic 500 100px Georgia, "Times New Roman", serif'};
 const CP_BASE=[['sans','Обычный'],['mono','Моно'],['serif','Курсив']];
@@ -6877,7 +6911,7 @@ function cpFontReady(id){ // true — the font can be drawn; false — not in th
 function cpSysHas(fam){ // is a font with this name installed? (wider/narrower than both fallbacks — yes)
   const x=ctx2(mk(8,8)), t='mmmWWiilQ@_Яя'; return ['monospace','serif'].some(fb=>{ x.font='72px '+fb; const a=x.measureText(t).width; x.font='72px "'+cpFam(fam)+'", '+fb; return Math.abs(x.measureText(t).width-a)>0.5; }); }
 function cpReady(c){ return c.mode==='png' ? !!cpImg : !!String(c.text||'').trim(); }
-function cpLabel(){ const c=cpCfg(); if (c.mode==='png') return cpPngGet()||cpImg ? 'PNG · '+c.op+' %' : 'настроить';
+function cpLabel(){ const c=cpCfg(); if (c.mode==='png') return cpHas()||cpImg ? 'PNG · '+c.op+' %' : 'настроить';
   const t=String(c.text||'').trim(); return t ? (t.length>16 ? t.slice(0,15)+'…' : t)+' · '+c.op+' %' : 'настроить'; }
 function cpDraw(x, W, H, c, img){ // the mark at full strength; the layer's opacity does the rest
   const m=Math.round(Math.min(W,H)*0.03), tw=Math.max(4, W*c.size/100); let w, h, put;
@@ -6977,8 +7011,9 @@ function cpOpen(){ if (!doc || panelBusy()) return; const c=cpCfg();
   q('#cpLoad').onclick=()=>{ const i=document.createElement('input'); i.type='file'; i.accept='image/png,image/*'; i.onchange=()=>{ const f=i.files&&i.files[0]; if (!f) return;
     const u=URL.createObjectURL(f), im=new Image(); im.onload=()=>{ URL.revokeObjectURL(u); const iw=im.naturalWidth, ih=im.naturalHeight, s=Math.min(1, 2000/Math.max(iw,ih));
       const cc=mk(Math.max(1,Math.round(iw*s)), Math.max(1,Math.round(ih*s))); const cx=ctx2(cc); cx.imageSmoothingQuality='high'; cx.drawImage(im,0,0,cc.width,cc.height);
-      const url=cc.toDataURL('image/png'); let kept=true; try{ localStorage.setItem(CP_PNG, url); }catch(_){ kept=false; }
-      const n=new Image(); n.onload=()=>{ cpImg=n; cpImgSrc=kept?url:'mem:'+Date.now(); c.mode='png'; ch(); if (!kept) toast('PNG тяжёлый — запомнила только до перезапуска. Лучше поменьше, до 1–2 МБ',3000); }; n.src=url; };
+      const url=cc.toDataURL('image/png');
+      const n=new Image(); n.onload=async()=>{ let kept=true; try{ await cpPngWrite(url); }catch(_){ kept=false; }
+        cpImg=n; cpImgSrc=kept?url:'mem:'+Date.now(); c.mode='png'; ch(); if (!kept) toast('PNG не запомнился в этом браузере — до перезапуска. Попробуй поменьше',3000); }; n.src=url; };
     im.onerror=()=>{ URL.revokeObjectURL(u); toast('Не открылась картинка — нужен PNG или JPG'); }; im.src=u; }; i.click(); };
   info(); fonts(); prev(); dS(); dO();
   cpLoadImg().then(()=>{ info(); prev(); }); cpOwnList().then(l=>{ own=l; fonts(); });
@@ -7678,7 +7713,7 @@ function tabBusy(){
   if (aip && !aiSettle()) return true;
   if (stroke || (typeof liqStroke!=='undefined' && liqStroke)) return true;
   if (xf){ toast('Сначала примени или отмени трансформ'); return true; }
-  if (edge||harm||filt||gen||aip||(lift&&lift.open)||pup||crop){ toast('Сначала закрой открытую панель — потом переключай документ',2400); return true; }
+  if (edge||harm||filt||mblur||gen||aip||(lift&&lift.open)||pup||crop){ toast('Сначала закрой открытую панель — потом переключай документ',2400); return true; }
   return false;
 }
 async function tabSwitch(t){
@@ -10290,7 +10325,7 @@ function resetDocState(){
   if (typeof harm!=='undefined' && harm) harmClose();
   if (typeof adjEdit!=='undefined' && adjEdit){ adjEdit=null; $('#adjbar').hidden=true; }
   if (typeof dep!=='undefined'){ if (dep) depthClose(); depthMap=null; }
-  if (typeof filt!=='undefined' && filt) filtClose();
+  if (typeof filt!=='undefined' && filt) filtClose(true);
   if (typeof mblur!=='undefined' && mblur) maskBlurClose(true);
   if (typeof gen!=='undefined' && gen){ gen.cancelled=true; try{ gen.abort&&gen.abort.abort(); }catch(e){} gen=null; $('#genbar').hidden=true; }
   if (typeof lift!=='undefined' && lift) objDone(true);
@@ -10492,7 +10527,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-28 · №158 крестик на шрифтах копирайта'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-28 · №159 ревизия №127–158: отмена во время фильтра, размытие маски, ✕ заливки'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
