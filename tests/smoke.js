@@ -803,6 +803,20 @@ const steps = [
       check(r.back === 40, `40 px на ползунке превращается в ${r.back}`);
   }},
 
+  { name: 'Непрозрачность наверху слоёв, «Фильтр» в верхней панели', run: async page => {
+      const r = await page.evaluate(async () => {
+        if ($('#layers').hidden) $('#bLayers').click();
+        const op = $('#lyOpac').getBoundingClientRect(), list = $('#lyList').getBoundingClientRect();
+        const bi = $('#bImg').getBoundingClientRect(), bf = $('#bFilt').getBoundingClientRect();
+        $('#bFilt').click(); const open = !$('#filtmenu').hidden, n = $('#filtmenu').querySelectorAll('[data-f]:not([hidden])').length;
+        $('#filtmenu [data-f="blur"]').click(); const blur = !!(filt && filt.kind === 'blur'); if (filt) filtClose();
+        return { above: op.bottom <= list.top + 1, right: !IS_DESK || bf.left >= bi.right - 1, open, n, blur }; });
+      check(r.above, 'ползунок непрозрачности не над списком слоёв');
+      check(r.right, '«Фильтр» не справа от «Изображение»');
+      check(r.open && r.n >= 4, `меню «Фильтр» не открылось или пунктов мало: ${r.n}`);
+      check(r.blur, '«Размытие по Гауссу» из меню не открылось');
+  }},
+
   { name: 'AI Edit: второе нажатие на значок прячет панель', run: async page => {
       const r = await page.evaluate(async () => {
         const b = document.querySelector('#airail [data-ai="aiedit"]'), w = $('#aiedit'); aeClose();

@@ -183,3 +183,4 @@ IndexedDB `kadr`, хранилище `doc`: `library` (список докуме
 `python3 tests/run.py` — подробно в `tests/README.md`. Шаги в `tests/smoke.js` вызывают функции
 Проявки напрямую (`createDoc`, `placeFile`, `psdBuffer`, `openPsd`, `poseRefOpen`, `aiGo`, `critRun`…) —
 при переименовании таких функций поправить и тест.
+- Меню «Фильтр» в верхней панели — `#bFilt`, `#filtmenu` (рядом с обработчиком `#bImg`) (№155).
