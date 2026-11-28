@@ -184,4 +184,4 @@ IndexedDB `kadr`, хранилище `doc`: `library` (список докуме
 Проявки напрямую (`createDoc`, `placeFile`, `psdBuffer`, `openPsd`, `poseRefOpen`, `aiGo`, `critRun`…) —
 при переименовании таких функций поправить и тест.
 - Меню «Фильтр» в верхней панели — `#bFilt`, `#filtmenu` (рядом с обработчиком `#bImg`) (№155).
-- Копирайт на арт — `cpCfg` / `cpDraw` / `cpApply` / `cpOpen` сразу после обработчиков `#filtmenu`; настройки `proyavka.copy`, PNG `proyavka.copy.png`, слой помечен `L.copyright` (№156).
+- Копирайт на арт — `cpCfg` / `cpDraw` / `cpApply` / `cpOpen` сразу после обработчиков `#filtmenu`; настройки `proyavka.copy`, PNG `proyavka.copy.png`, слой помечен `L.copyright` (№156). Шрифты — `CP_WEB` (файлы `vendor/fonts/cp/`), `cpFontStr` / `cpFontReady`, свои — IndexedDB `proyavka-cpfonts` (`cpOwn*`) (№157).

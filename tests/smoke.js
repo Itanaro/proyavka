@@ -817,7 +817,7 @@ const steps = [
       check(r.blur, '«Размытие по Гауссу» из меню не открылось');
   }},
 
-  { name: 'Копирайт: текстом и PNG, 50 %, второй раз заменяет', run: async page => {
+  { name: 'Копирайт: текстом и PNG, 50 %, второй раз заменяет, шрифты', run: async page => {
       const r = await page.evaluate(async () => {
         const keep = localStorage.getItem('proyavka.copy'), keepP = localStorage.getItem('proyavka.copy.png');
         localStorage.removeItem('proyavka.copy'); localStorage.removeItem('proyavka.copy.png'); cpImg = null; cpImgSrc = '';
@@ -836,14 +836,22 @@ const steps = [
         localStorage.setItem('proyavka.copy', JSON.stringify({ mode: 'png', pos: 'tl', size: 25, op: 50 }));
         await cpApply(); const P = doc.layers.find(x => x.name === 'Копирайт'); const pp = ctx2(P.canvas).getImageData(doc.w * 0.1 | 0, doc.h * 0.03 | 0, 1, 1).data[3];
         const n3 = doc.layers.length; undo(); undo(); undo(); const back = doc.layers.length;
+        // №157: встроенный шрифт и свой файл шрифта
+        const webOk = await cpFontReady('w:lobster') && document.fonts.check('40px "cp Lobster"', 'Яя');
+        const buf = await (await fetch('vendor/fonts/cp/pacifico-latin-400-normal.woff2')).arrayBuffer();
+        await cpOwnPut('Тестовый', buf); cpLoaded.delete('own:Тестовый'); const ownOk = await cpFontReady('own:Тестовый'); const listed = (await cpOwnList()).includes('Тестовый');
+        const xx = ctx2(mk(10, 10)); xx.font = cpFontStr('w:lobster').replace('100px', '60px'); const wl = xx.measureText('@test_tg').width; xx.font = CP_FONTS.sans.replace('100px', '60px'); const ws = xx.measureText('@test_tg').width;
+        await cpOwnDel('Тестовый');
         if (keep) localStorage.setItem('proyavka.copy', keep); else localStorage.removeItem('proyavka.copy');
         if (keepP) localStorage.setItem('proyavka.copy.png', keepP); else localStorage.removeItem('proyavka.copy.png');
-        return { opened, op, ink, right, n2, pp, n3, n0, back, top: doc.layers.indexOf(P) }; });
+        return { opened, op, ink, right, n2, pp, n3, n0, back, webOk, ownOk, listed, differ: Math.abs(wl - ws) > 1 }; });
       check(r.opened, 'без настроек «Копирайт на арт» не открыл окно настройки');
       check(Math.abs(r.op - 0.5) < 1e-6, `непрозрачность слоя ${r.op}, а не 50 %`);
       check(r.ink > 50 && r.right > r.ink * 0.9, `текст не лёг в правый нижний угол (точек ${r.ink}, справа ${r.right})`);
       check(r.n2 === 1, `второе нажатие задвоило копирайт: ${r.n2}`);
       check(r.pp > 0, 'PNG-копирайт не лёг в левый верхний угол');
+      check(r.webOk && r.differ, 'встроенный шрифт Lobster не загрузился или рисует как обычный');
+      check(r.ownOk && r.listed, 'свой шрифт файлом не запомнился или не загрузился');
       check(r.n3 === r.n0 + 1 && r.back === r.n0, `отмена не вернула слои: было ${r.n0}, с копирайтом ${r.n3}, после отмены ${r.back}`);
   }},
 

@@ -651,6 +651,13 @@ body.home #menu [data-m=place],body.home #menu [data-m=save],body.home #menu [da
 .dlgcp .cpg{display:grid;grid-template-columns:repeat(3,30px);gap:4px;justify-self:start} .dlgcp .cpg button{width:30px;height:22px;border-radius:6px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line);padding:0} .dlgcp .cpg button.on{background:var(--accent)}
 .dlgcp .cpb{height:38px;padding:0 14px;border-radius:12px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line-soft);margin:10px 10px 2px 0} .dlgcp .cpi{font-size:12px;color:var(--muted)}
 .dlgcp canvas{display:block;margin:12px auto 0;max-width:100%;border-radius:10px;box-shadow:0 0 0 1px var(--line)}
+.dlgcp .cpwrap{display:flex;flex-direction:column} .dlgcp.two .cpwrap{flex-direction:row;gap:20px;align-items:flex-start} .dlgcp .cpl{flex:1;min-width:0} .dlgcp .cpp{flex:none} .dlgcp.two canvas{margin:4px 0 0} /* №157 */
+.dlgcp .cpf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-height:min(212px,28vh);overflow:auto;margin:8px 0 4px;padding:2px}
+.dlgcp .cpf button{position:relative;height:50px;border-radius:10px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line);padding:3px 8px;color:var(--fg);display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:1px;min-width:0}
+.dlgcp .cpf button span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25} .dlgcp .cpf button small{font:10px var(--mono);color:var(--muted);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dlgcp .cpf button.on{box-shadow:inset 0 0 0 2px var(--accent)} .dlgcp .cpf button.add{background:none;box-shadow:inset 0 0 0 1px var(--line);border:1px dashed var(--line)} .dlgcp .cpf button.add span{font-size:13px;color:var(--accent)}
+.dlgcp .cpf button i{position:absolute;top:2px;right:5px;font-style:normal;color:var(--muted);font-size:14px;line-height:1;padding:2px} .dlgcp .cpf button i:hover{color:var(--fg)}
+.dlgcp .cpsys{display:flex;gap:8px;align-items:center} body.desk .dlgcp .cpsys{display:flex!important} .dlgcp .cpsys input{margin:4px 0;flex:1;width:auto;min-width:0} .dlgcp .cpsys .cpb{margin:4px 0;flex:none}
 #imgmenu,#filtmenu{top:72px;left:200px;width:330px;display:flex;flex-direction:column;border-radius:20px;padding:8px}
 /* the stage's cursor (none for the brush, crosshair…) must not leak into the panels that live inside it */
 #stage > :not(canvas){cursor:default} #stage input,#stage textarea{cursor:auto} #stage select{cursor:default}
@@ -6818,7 +6825,9 @@ document.querySelectorAll('#filtmenu [data-f]').forEach(b=>b.onclick=()=>{ close
   ({mblur:()=>maskBlurOpen(), lens:()=>filtOpen('lens'), blur:()=>filtOpen('blur'), sharp:()=>filtOpen('sharp'), act:()=>sharpAction(), copy:()=>cpApply(), copyset:()=>cpOpen()})[f](); });
 /* №156: копирайт на арт — подпись текстом (ник в Телеграме) или своим PNG, слоем «Копирайт» поверх всего, по умолчанию 50 %.
    Настраивается один раз («Фильтр → Копирайт: текст или PNG…»), дальше «Фильтр → Копирайт на арт» в одно нажатие.
-   Повторное нажатие заменяет прежний слой «Копирайт» (не плодит копии); одна отмена. PNG хранится в этом браузере. */
+   Повторное нажатие заменяет прежний слой «Копирайт» (не плодит копии); одна отмена. PNG хранится в этом браузере.
+   №157: шрифты — встроенный набор (vendor/fonts/cp, латиница + кириллица), свои файлы .ttf/.otf/.woff (IndexedDB этого браузера)
+   и на ПК — шрифты, установленные в системе, по названию. id шрифта: sans|mono|serif (прежние), w:ключ, own:имя, sys:семейство. */
 const CP_KEY='proyavka.copy', CP_PNG='proyavka.copy.png', CP_NAME='Копирайт';
 let cpImg=null, cpImgSrc='';
 function cpCfg(){ let c=null; try{ c=JSON.parse(localStorage.getItem(CP_KEY)||'null'); }catch(_){} return Object.assign({mode:'text', text:'', pos:'br', size:20, op:50, color:'#ffffff', font:'sans'}, c||{}); }
@@ -6828,6 +6837,42 @@ function cpLoadImg(){ const src=cpPngGet(); if (!src){ if (!cpImgSrc.startsWith(
   if (cpImg && cpImgSrc===src) return Promise.resolve(cpImg);
   return new Promise(res=>{ const im=new Image(); im.onload=()=>{ cpImg=im; cpImgSrc=src; res(im); }; im.onerror=()=>res(null); im.src=src; }); }
 const CP_FONTS={sans:'600 100px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', mono:'600 100px "IBM Plex Mono", ui-monospace, monospace', serif:'italic 500 100px Georgia, "Times New Roman", serif'};
+const CP_BASE=[['sans','Обычный'],['mono','Моно'],['serif','Курсив']];
+const CP_WEB=[ // [key, name, file, weight, style]
+  ['montserrat','Montserrat','montserrat',800,'normal'], ['unbounded','Unbounded','unbounded',600,'normal'], ['oswald','Oswald','oswald',600,'normal'],
+  ['russo','Russo One','russo-one',400,'normal'], ['comfortaa','Comfortaa','comfortaa',700,'normal'], ['playfair','Playfair','playfair-display',700,'italic'],
+  ['caveat','Caveat','caveat',600,'normal'], ['lobster','Lobster','lobster',400,'normal'], ['pacifico','Pacifico','pacifico',400,'normal'],
+  ['marck','Marck Script','marck-script',400,'normal'], ['pixel','Press Start','press-start-2p',400,'normal'], ['rubikmono','Rubik Mono','rubik-mono-one',400,'normal']];
+const CP_UR={latin:'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD', cyrillic:'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'};
+const cpWeb = k => CP_WEB.find(w=>w[0]===k);
+const cpFam = n => String(n).replace(/["\\]/g,'');
+function cpFontStr(id){ id=id||'sans'; if (CP_FONTS[id]) return CP_FONTS[id];
+  if (id.startsWith('w:')){ const w=cpWeb(id.slice(2)); if (w) return w[4]+' '+w[3]+' 100px "cp '+w[1]+'", sans-serif'; }
+  if (id.startsWith('own:')) return '400 100px "cpu '+cpFam(id.slice(4))+'", sans-serif';
+  if (id.startsWith('sys:')) return '400 100px "'+cpFam(id.slice(4))+'", sans-serif';
+  return CP_FONTS.sans; }
+function cpFontName(id){ id=id||'sans'; const b=CP_BASE.find(x=>x[0]===id); if (b) return b[1]; if (id.startsWith('w:')){ const w=cpWeb(id.slice(2)); if (w) return w[1]; } return id.replace(/^(own|sys):/,''); }
+const cpLoaded=new Map();
+let cpDbP=null;
+function cpDb(){ return cpDbP || (cpDbP=new Promise((res,rej)=>{ const r=indexedDB.open('proyavka-cpfonts',1); r.onupgradeneeded=()=>r.result.createObjectStore('f'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); })); }
+async function cpOwnList(){ try{ const d=await cpDb(); return await new Promise((res,rej)=>{ const out=[], q=d.transaction('f').objectStore('f').openCursor();
+  q.onsuccess=()=>{ const cu=q.result; if (cu){ out.push(String(cu.key)); cu.continue(); } else res(out.sort((a,b)=>a.localeCompare(b))); }; q.onerror=()=>rej(q.error); }); }catch(e){ return []; } }
+async function cpOwnGet(n){ const d=await cpDb(); return new Promise((res,rej)=>{ const q=d.transaction('f').objectStore('f').get(n); q.onsuccess=()=>res(q.result||null); q.onerror=()=>rej(q.error); }); }
+async function cpOwnPut(n,buf){ const d=await cpDb(); return new Promise((res,rej)=>{ const t=d.transaction('f','readwrite'); t.objectStore('f').put(buf,n); t.oncomplete=res; t.onerror=()=>rej(t.error); }); }
+async function cpOwnDel(n){ const d=await cpDb(); return new Promise((res,rej)=>{ const t=d.transaction('f','readwrite'); t.objectStore('f').delete(n); t.oncomplete=res; t.onerror=()=>rej(t.error); }); }
+function cpFontReady(id){ // true — the font can be drawn; false — not in this browser (the default one is used then)
+  id=id||'sans'; if (CP_FONTS[id] || id.startsWith('sys:')) return Promise.resolve(true);
+  if (cpLoaded.has(id)) return cpLoaded.get(id);
+  const p=(async()=>{ try{
+    if (id.startsWith('w:')){ const w=cpWeb(id.slice(2)); if (!w) return false;
+      const fs=['latin','cyrillic'].map(sub=>new FontFace('cp '+w[1], 'url(vendor/fonts/cp/'+w[2]+'-'+sub+'-'+w[3]+'-'+w[4]+'.woff2) format("woff2")', {weight:String(w[3]), style:w[4], unicodeRange:CP_UR[sub]}));
+      await Promise.all(fs.map(f=>f.load())); fs.forEach(f=>document.fonts.add(f)); return true; }
+    if (id.startsWith('own:')){ const n=id.slice(4), buf=await cpOwnGet(n); if (!buf) return false;
+      const f=new FontFace('cpu '+cpFam(n), buf); await f.load(); document.fonts.add(f); return true; }
+  }catch(e){ console.warn('копирайт: шрифт', id, e); } return false; })();
+  p.then(ok=>{ if (!ok) cpLoaded.delete(id); }); cpLoaded.set(id,p); return p; }
+function cpSysHas(fam){ // is a font with this name installed? (wider/narrower than both fallbacks — yes)
+  const x=ctx2(mk(8,8)), t='mmmWWiilQ@_Яя'; return ['monospace','serif'].some(fb=>{ x.font='72px '+fb; const a=x.measureText(t).width; x.font='72px "'+cpFam(fam)+'", '+fb; return Math.abs(x.measureText(t).width-a)>0.5; }); }
 function cpReady(c){ return c.mode==='png' ? !!cpImg : !!String(c.text||'').trim(); }
 function cpLabel(){ const c=cpCfg(); if (c.mode==='png') return cpPngGet()||cpImg ? 'PNG · '+c.op+' %' : 'настроить';
   const t=String(c.text||'').trim(); return t ? (t.length>16 ? t.slice(0,15)+'…' : t)+' · '+c.op+' %' : 'настроить'; }
@@ -6835,14 +6880,15 @@ function cpDraw(x, W, H, c, img){ // the mark at full strength; the layer's opac
   const m=Math.round(Math.min(W,H)*0.03), tw=Math.max(4, W*c.size/100); let w, h, put;
   if (c.mode==='png'){ if (!img) return; const iw=img.naturalWidth||img.width, ih=img.naturalHeight||img.height; w=tw; h=tw*ih/iw; if (h>H*0.5){ h=H*0.5; w=h*iw/ih; }
     put=(X,Y)=>{ x.imageSmoothingQuality='high'; x.drawImage(img,X,Y,w,h); }; }
-  else { const t=String(c.text||'').trim(); if (!t) return; const F=CP_FONTS[c.font]||CP_FONTS.sans; x.font=F; let fs=100*tw/Math.max(1,x.measureText(t).width); fs=Math.min(fs, H*0.2);
-    x.font=F.replace('100px', fs.toFixed(1)+'px'); const mt=x.measureText(t), asc=mt.actualBoundingBoxAscent||fs*0.75, dsc=mt.actualBoundingBoxDescent||fs*0.2;
-    w=mt.width; h=asc+dsc; put=(X,Y)=>{ x.fillStyle=c.color||'#fff'; x.textAlign='left'; x.textBaseline='alphabetic'; x.fillText(t, X, Y+asc); }; }
+  else { const t=String(c.text||'').trim(); if (!t) return; const F=cpFontStr(c.font); x.font=F; let fs=100*tw/Math.max(1,x.measureText(t).width); fs=Math.min(fs, H*0.2);
+    x.font=F.replace('100px', fs.toFixed(1)+'px'); const mt=x.measureText(t), asc=mt.actualBoundingBoxAscent||fs*0.75, dsc=mt.actualBoundingBoxDescent||fs*0.2, lft=mt.actualBoundingBoxLeft||0;
+    w=(mt.actualBoundingBoxRight!=null ? mt.actualBoundingBoxRight+lft : mt.width); h=asc+dsc; put=(X,Y)=>{ x.fillStyle=c.color||'#fff'; x.textAlign='left'; x.textBaseline='alphabetic'; x.fillText(t, X+lft, Y+asc); }; }
   const p=c.pos||'br', X = p[1]==='l' ? m : p[1]==='r' ? W-m-w : (W-w)/2, Y = p[0]==='t' ? m : p[0]==='b' ? H-m-h : (H-h)/2;
   put(Math.round(X), Math.round(Y)); }
 const cpOld = () => doc && doc.layers.find(x=>!isGroup(x) && x.kind!=='adj' && (x.copyright || (x.name===CP_NAME && !x.parent)));
 async function cpApply(c){ if (!doc || panelBusy()) return; c=c||cpCfg(); if (c.mode==='png') await cpLoadImg();
   if (!cpReady(c)){ cpOpen(); return; }
+  if (c.mode==='text' && !(await cpFontReady(c.font))){ toast('Шрифт «'+cpFontName(c.font)+'» не найден в этом браузере — взят обычный. Загрузи его здесь ещё раз',3200); c=Object.assign({},c,{font:'sans'}); }
   const L=newLayer(CP_NAME); cpDraw(L.ctx, doc.w, doc.h, c, cpImg); L.opacity=clamp(+c.op||50,1,100)/100; L.copyright=true; L.dirty=true;
   const old=cpOld(), oldIdx=old?doc.layers.indexOf(old):-1, prev=doc.active;
   const top=()=>{ const z=safeLayer(); return z ? doc.layers.indexOf(z) : doc.layers.length; }; // under the safe-zone marking, above everything else
@@ -6850,35 +6896,67 @@ async function cpApply(c){ if (!doc || panelBusy()) return; c=c||cpCfg(); if (c.
   const undo=()=>{ doc.layers.splice(doc.layers.indexOf(L),1); if (old) doc.layers.splice(oldIdx,0,old); doc.active=clamp(prev,0,doc.layers.length-1); };
   redo(); pushHist({undo, redo, bytes:doc.w*doc.h*4}); layersChanged(); requestRender();
   toast((old?'Копирайт обновлён':'Копирайт на арте')+' — слой «'+CP_NAME+'», '+Math.round(L.opacity*100)+' %. Подвинуть — как обычный слой',2000); }
-function cpOpen(){ if (!doc || panelBusy()) return; const c=cpCfg(); cpLoadImg().then(()=>{ info(); prev(); });
+function cpOpen(){ if (!doc || panelBusy()) return; const c=cpCfg();
   const POS=['tl','tc','tr','ml','mc','mr','bl','bc','br'], PN={tl:'вверху слева',tc:'вверху по центру',tr:'вверху справа',ml:'слева',mc:'по центру',mr:'справа',bl:'внизу слева',bc:'внизу по центру',br:'внизу справа'};
+  const two=innerWidth>=700;
   const d=dialog(`<h3>Копирайт</h3><p>Подпись ложится на арт отдельным слоем «Копирайт» поверх всего. Настройки запоминаются — дальше «Фильтр → Копирайт на арт» в одно нажатие.</p>
+   <div class="cpwrap"><div class="cpl">
     <div class="seg" id="cpMode"><button data-v="text">Текстом</button><button data-v="png">Своим PNG</button></div>
     <div id="cpTextBox"><input type="text" id="cpTxt" placeholder="Например, @ник в Телеграме" maxlength="80" autocomplete="off" spellcheck="false">
-      <div class="cpr"><label>Шрифт</label><div class="seg" id="cpFont"><button data-v="sans">Обычный</button><button data-v="mono">Моно</button><button data-v="serif">Курсив</button></div><span></span></div>
+      <div class="cpf" id="cpFonts"></div>
+      <div class="cpsys deskonly" id="cpSysRow"><input type="text" id="cpSys" list="cpSysList" placeholder="Шрифт с компьютера — название" autocomplete="off" spellcheck="false"><datalist id="cpSysList"></datalist><button class="cpb" id="cpSysAll" title="Показать список шрифтов этого компьютера">Список</button></div>
       <div class="cpr"><label>Цвет</label><div class="seg" id="cpCol"><button data-v="#ffffff">Белый</button><button data-v="#000000">Чёрный</button></div><input type="color" id="cpColor" title="Свой цвет"></div></div>
     <div id="cpPngBox"><button class="cpb" id="cpLoad">Загрузить PNG…</button><span class="cpi" id="cpPngInfo"></span></div>
     <div class="cpr"><label>Место</label><div class="cpg" id="cpPos">${POS.map(p=>'<button data-v="'+p+'" title="'+PN[p]+'"></button>').join('')}</div><span></span></div>
     <div class="cpr"><label>Размер</label><div id="cpSize"></div><span class="v" id="cpSizeV"></span></div>
     <div class="cpr"><label>Непрозр.</label><div id="cpOp"></div><span class="v" id="cpOpV"></span></div>
-    <canvas id="cpPrev"></canvas>`,
+   </div><div class="cpp"><canvas id="cpPrev"></canvas></div></div>`,
     [['Отмена'], ['Добавить на арт', ()=>{ if (!cpReady(c)){ toast(c.mode==='png'?'Загрузи PNG':'Напиши подпись'); return false; } cpSave(c); cpApply(c); }, true]]);
-  d.classList.add('dlgcp'); const q=s=>d.querySelector(s);
+  d.classList.add('dlgcp'); if (two) d.classList.add('wide','two'); const q=s=>d.querySelector(s);
   const on=(id,v)=>d.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on', b.dataset.v===v));
   // the picture under the mark: everything visible except the old copyright, once
   const old=cpOld(), ov=old&&old.visible; if (old) old.visible=false;
-  const PMAX=clamp(innerHeight-570,110,260); let PW=440, PH=Math.round(PW*doc.h/doc.w); if (PH>PMAX){ PH=PMAX; PW=Math.round(PH*doc.w/doc.h); } // fits a 1366×768 laptop
+  const PMAXW= two ? 300 : 440, PMAXH= two ? clamp(innerHeight-250,160,440) : clamp(innerHeight-690,110,260);
+  let PW=PMAXW, PH=Math.round(PW*doc.h/doc.w); if (PH>PMAXH){ PH=PMAXH; PW=Math.round(PH*doc.w/doc.h); }
   const k=2, base=compositeRegion({x:0,y:0,w:doc.w,h:doc.h}, PW*k, PH*k); if (old) old.visible=ov;
   const cv=q('#cpPrev'); cv.width=PW*k; cv.height=PH*k; cv.style.width=PW+'px'; cv.style.aspectRatio=PW+' / '+PH;
-  const prev=()=>{ const x=ctx2(cv); x.clearRect(0,0,cv.width,cv.height); x.drawImage(base,0,0); const t=mk(cv.width,cv.height); cpDraw(ctx2(t), cv.width, cv.height, c, cpImg); x.globalAlpha=clamp(c.op,1,100)/100; x.drawImage(t,0,0); x.globalAlpha=1; };
-  const info=()=>{ const png=c.mode==='png'; q('#cpTextBox').hidden=png; q('#cpPngBox').hidden=!png; on('cpMode',c.mode); on('cpFont',c.font); on('cpCol',c.color); on('cpPos',c.pos); q('#cpColor').value=c.color;
+  let seq=0;
+  const prev=async()=>{ const my=++seq; if (c.mode==='text') await cpFontReady(c.font); if (my!==seq || !cv.isConnected) return;
+    const x=ctx2(cv); x.clearRect(0,0,cv.width,cv.height); x.drawImage(base,0,0); const t=mk(cv.width,cv.height); cpDraw(ctx2(t), cv.width, cv.height, c, cpImg); x.globalAlpha=clamp(c.op,1,100)/100; x.drawImage(t,0,0); x.globalAlpha=1; };
+  const sample=()=>{ const t=String(c.text||'').trim(); return t ? (t.length>14 ? t.slice(0,13)+'…' : t) : 'Аа Bb @'; };
+  let own=[];
+  const fonts=()=>{ const box=q('#cpFonts'); box.textContent=''; const smp=sample();
+    const tile=(id,name,del)=>{ const b=document.createElement('button'); b.dataset.v=id; b.title=name; const sp=document.createElement('span'); sp.textContent=smp;
+      sp.style.font=cpFontStr(id).replace('100px','17px'); const sm=document.createElement('small'); sm.textContent=name; b.append(sp,sm);
+      b.classList.toggle('on', c.font===id); b.onclick=()=>{ c.font=id; ch(); fonts(); };
+      if (del){ const x=document.createElement('i'); x.textContent='×'; x.title='Убрать шрифт из Проявки'; x.onclick=async e=>{ e.stopPropagation(); await cpOwnDel(del); own=own.filter(n=>n!==del); if (c.font===id){ c.font='sans'; ch(); } fonts(); toast('Шрифт «'+del+'» убран',1400); }; b.append(x); }
+      box.append(b); if (!CP_FONTS[id] && !id.startsWith('sys:')) cpFontReady(id).then(()=>{ sp.style.font=cpFontStr(id).replace('100px','17px'); }); };
+    for (const [id,n] of CP_BASE) tile(id,n);
+    for (const w of CP_WEB) tile('w:'+w[0], w[1]);
+    for (const n of own) tile('own:'+n, n, n);
+    if (c.font.startsWith('sys:')) tile(c.font, c.font.slice(4));
+    const add=document.createElement('button'); add.className='add'; add.innerHTML='<span>＋ Свой шрифт</span><small>.ttf .otf .woff</small>'; add.onclick=()=>q('#cpOwnFile').click(); box.append(add); };
+  const ff=document.createElement('input'); ff.type='file'; ff.id='cpOwnFile'; ff.hidden=true; ff.accept='.ttf,.otf,.woff,.woff2,font/*'; ff.multiple=true; d.append(ff);
+  ff.onchange=async()=>{ let last=null;
+    for (const f of [...ff.files]){ const n=f.name.replace(/\.(ttf|otf|woff2?)$/i,'').trim().slice(0,60)||'Мой шрифт';
+      try{ const buf=await f.arrayBuffer(); const t=new FontFace('cpu '+cpFam(n), buf); await t.load(); document.fonts.add(t); await cpOwnPut(n, buf);
+        cpLoaded.set('own:'+n, Promise.resolve(true)); if (!own.includes(n)) own.push(n); last=n; }
+      catch(e){ toast('«'+f.name+'» не читается как шрифт — нужен .ttf, .otf или .woff',3000); } }
+    ff.value=''; if (last){ c.font='own:'+last; ch(); fonts(); toast('Шрифт «'+last+'» добавлен — запомнится в этом браузере',2200); } };
+  const info=()=>{ const png=c.mode==='png'; q('#cpTextBox').hidden=png; q('#cpPngBox').hidden=!png; on('cpMode',c.mode); on('cpCol',c.color); on('cpPos',c.pos); q('#cpColor').value=c.color;
     q('#cpPngInfo').textContent = cpImg ? (cpImg.naturalWidth||cpImg.width)+'×'+(cpImg.naturalHeight||cpImg.height)+' px — другой: загрузить ещё раз' : 'Лучше PNG с прозрачным фоном';
     q('#cpSizeV').textContent=Math.round(c.size)+' %'; q('#cpOpV').textContent=Math.round(c.op)+' %'; };
   const ch=()=>{ cpSave(c); info(); prev(); };
-  const txt=q('#cpTxt'); txt.value=c.text; txt.oninput=()=>{ c.text=txt.value; ch(); };
+  const txt=q('#cpTxt'); txt.value=c.text; let ft=0; txt.oninput=()=>{ c.text=txt.value; ch(); clearTimeout(ft); ft=setTimeout(fonts,250); };
   txt.addEventListener('keydown',e=>{ e.stopPropagation(); if (e.key==='Enter'){ e.preventDefault(); d.querySelector('.actions .pri').click(); } });
+  // a font installed on this computer, by name (the list itself — only where the browser lets us read it)
+  const sys=q('#cpSys'); sys.value=c.font.startsWith('sys:')?c.font.slice(4):''; sys.addEventListener('keydown',e=>{ e.stopPropagation(); if (e.key==='Enter'){ e.preventDefault(); sys.blur(); } });
+  sys.onchange=()=>{ const n=sys.value.trim(); if (!n) return; if (!cpSysHas(n)){ toast('Шрифта «'+n+'» на этом компьютере нет — проверь название (как в Фотошопе в списке шрифтов)',3200); return; } c.font='sys:'+n; ch(); fonts(); };
+  q('#cpSysAll').onclick=async()=>{ if (!window.queryLocalFonts){ toast('Список здесь недоступен — напиши название шрифта, как в Фотошопе',3000); sys.focus(); return; }
+    try{ const L=await window.queryLocalFonts(), fams=[...new Set(L.map(f=>f.family))].sort((a,b)=>a.localeCompare(b));
+      q('#cpSysList').innerHTML=fams.map(f=>'<option value="'+f.replace(/[&"<]/g,'')+'">').join(''); sys.focus(); toast('Шрифтов на компьютере: '+fams.length+' — начни печатать название',2200); }
+    catch(e){ toast('Компьютер не дал список — напиши название шрифта вручную',3000); sys.focus(); } };
   d.querySelectorAll('#cpMode button').forEach(b=>b.onclick=()=>{ c.mode=b.dataset.v; ch(); if (c.mode==='png' && !cpImg) q('#cpLoad').click(); });
-  d.querySelectorAll('#cpFont button').forEach(b=>b.onclick=()=>{ c.font=b.dataset.v; ch(); });
   d.querySelectorAll('#cpCol button').forEach(b=>b.onclick=()=>{ c.color=b.dataset.v; ch(); });
   q('#cpColor').oninput=e=>{ c.color=e.target.value; ch(); };
   d.querySelectorAll('#cpPos button').forEach(b=>b.onclick=()=>{ c.pos=b.dataset.v; ch(); });
@@ -6890,7 +6968,8 @@ function cpOpen(){ if (!doc || panelBusy()) return; const c=cpCfg(); cpLoadImg()
       const url=cc.toDataURL('image/png'); let kept=true; try{ localStorage.setItem(CP_PNG, url); }catch(_){ kept=false; }
       const n=new Image(); n.onload=()=>{ cpImg=n; cpImgSrc=kept?url:'mem:'+Date.now(); c.mode='png'; ch(); if (!kept) toast('PNG тяжёлый — запомнила только до перезапуска. Лучше поменьше, до 1–2 МБ',3000); }; n.src=url; };
     im.onerror=()=>{ URL.revokeObjectURL(u); toast('Не открылась картинка — нужен PNG или JPG'); }; im.src=u; }; i.click(); };
-  info(); prev(); dS(); dO();
+  info(); fonts(); prev(); dS(); dO();
+  cpLoadImg().then(()=>{ info(); prev(); }); cpOwnList().then(l=>{ own=l; fonts(); });
   if (c.mode==='text' && IS_DESK) setTimeout(()=>txt.focus(),30);
 }
 $('#bCrop').onclick=()=>cropOpen();
@@ -10401,7 +10480,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-28 · №156 копирайт на арт: текстом или своим PNG'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-28 · №157 шрифты для копирайта'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
