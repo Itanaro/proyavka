@@ -398,6 +398,8 @@ body{-webkit-font-smoothing:antialiased}
 .dlg{border-radius:18px}
 .dlg .actions button{border-radius:11px}
 #busy{-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+#bchip{position:absolute;left:50%;top:108px;transform:translateX(-50%);z-index:41;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 11px;border-radius:999px;font-size:12px;font-family:var(--mono);color:var(--fg);pointer-events:none;background:var(--glass-bg);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--glass-edge);box-shadow:var(--glass-hi),var(--glass-shadow)}
+#bchip i{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:bchipP 1s ease-in-out infinite} @keyframes bchipP{0%,100%{opacity:.35;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}} /* №153 */
 #sdq{position:absolute;left:50%;top:30px;transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 16px;border-radius:999px;background:var(--glass-bg);border:1px solid var(--glass-edge);color:var(--fg);font-size:13px;-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);box-shadow:var(--glass-hi),var(--glass-shadow);white-space:nowrap} /* №126: at the top of the canvas — the selection bar and the island live at the bottom */
 #stage.lyopen #sdq{left:calc((100% - 306px)/2)}
 #sdq[hidden]{display:none}#sdq span::before{content:'✦ ';color:var(--ai)}
@@ -1189,6 +1191,8 @@ const ctx2 = (c, opts) => c.getContext('2d', opts);
 let toastT;
 function toast(msg, ms=2400){ let t=$('#toast'); if(!t){t=document.createElement('div');t.id='toast';$('#app').appendChild(t);} t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,ms); }
 let quietBusy=false, busyLite=false; // №112 busyLite: brush-removal runs quietly — only a model download (in МБ) may cover the screen
+function busyChip(on, msg){ // №153: a small pill over the canvas instead of the blurred full-screen cover — the picture stays visible
+  let b=$('#bchip'); if (on){ if(!b){ b=document.createElement('div'); b.id='bchip'; b.innerHTML='<i></i><span></span>'; $('#app').appendChild(b); } b.lastChild.textContent=msg||'Работаю…'; b.hidden=false; } else if (b) b.hidden=true; }
 function busy(on, msg='Работаю…'){ if (quietBusy && on) return; let b=$('#busy'); if (busyLite && on && !/МБ/.test(msg)){ if(b) b.hidden=true; return; } if(on){ if(!b){b=document.createElement('div');b.id='busy';$('#app').appendChild(b);} b.textContent=msg; b.hidden=false; } else if(b) b.hidden=true; }
 const nextFrame = () => new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
 
@@ -3210,7 +3214,7 @@ function filtPreview(){ filtRaf=0; const f=filt; if(!f) return;
   ctx2(f.prev).putImageData(new ImageData(d,f.pw,f.ph),0,0); requestRender(); }
 function filtClose(){ filt=null; $('#filtbar').hidden=true; updateSelBar(); requestRender(); }
 async function filtApply(){
-  const f=filt; if(!f) return; busy(true, f.kind==='sharp'?'Добавляю резкость…':'Размываю слой…'); await nextFrame();
+  const f=filt; if(!f) return; busyChip(true, f.kind==='sharp'?'Добавляю резкость…':'Размываю слой…'); await nextFrame();
   if (f.kind==='lens'){
     try{ const L=f.layer, r=f.box, before=grab(L.canvas,r), m=Math.ceil(lensPx(f.t.r))+2, rr=clipRect(r.x-m,r.y-m,r.w+2*m,r.h+2*m);
       const src=mk(rr.w,rr.h); ctx2(src).drawImage(L.canvas,-rr.x,-rr.y);
@@ -3221,7 +3225,7 @@ async function filtApply(){
       L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(res,r.x,r.y);
       pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); markDirty();
     }catch(e){ console.error(e); toast('Не получилось: '+(e.message==='webgl'?'нужен WebGL2':'не хватило памяти')); }
-    busy(false); filtClose(); return; }
+    busyChip(false); filtClose(); return; }
   try{
     const L=f.layer, r=f.box, sig=filtSigma(f.kind,f.t), mg=Math.ceil(sig*3)+2, BAND=256, before=grab(L.canvas,r), lx=ctx2(L.canvas,{willReadFrequently:true});
     const work=mk(r.w,r.h), wx=ctx2(work); wx.drawImage(L.canvas,-r.x,-r.y);
@@ -3230,11 +3234,11 @@ async function filtApply(){
       if (f.useSel){ const md=ctx2(sel.mask,{willReadFrequently:true}).getImageData(x0,a,W,H).data; w=new Float32Array(W*H); for (let i=0;i<w.length;i++) w[i]=md[i*4+3]/255; }
       filtProcess(id.data,W,H,f.kind,f.t,sig,w);
       wx.putImageData(id, x0-r.x, a-r.y, r.x-x0, r.y+y0-a, r.w, y1-y0);
-      busy(true,(f.kind==='blur'?'Размываю слой… ':'Добавляю резкость… ')+Math.round(y1/r.h*100)+'%'); await nextFrame(); }
+      busyChip(true,(f.kind==='blur'?'Размываю слой… ':'Добавляю резкость… ')+Math.round(y1/r.h*100)+'%'); await nextFrame(); }
     L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(work,r.x,r.y);
     pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); markDirty();
   }catch(e){ console.error(e); toast('Не хватило памяти — попробуй с выделением'); }
-  busy(false); filtClose();
+  busyChip(false); filtClose();
 }
 /* ============ liquify («Пластика»): push, bloat, pinch, twirl and reconstruct with the Pencil ============
    A session keeps the layer as it was when liquify started plus a displacement field (a coarse grid of offsets);
@@ -9018,7 +9022,7 @@ function highPassInto(dst, src, sigma, gain=1){ // dst := 128 + (src − Гау�
 async function sharpAction(){
   if (!doc || panelBusy()) return; const X=AL();
   if (!X || isGroup(X) || X.kind==='adj'){ toast('Выбери обычный слой — экшен копирует его'); return; }
-  busy(true,'Резкость: Цветовой контраст '+SHARP_ACT_R+' px…'); await nextFrame();
+  busyChip(true,'Резкость · Цветовой контраст '+SHARP_ACT_R+' px…'); await nextFrame();
   try{
     const L=newLayer('Резкость'); highPassInto(L.canvas, X.canvas, SHARP_ACT_R, SHARP_ACT_GAIN);
     L.opacity=X.opacity; L.visible=X.visible; L.blend='overlay'; L.clip=false;
@@ -9027,7 +9031,7 @@ async function sharpAction(){
     structEdit(()=>{ G.parent=X.parent; L.parent=G; doc.layers.splice(e+1,0,L,G); doc.active=e+2; doc.editMask=false; },
       'Резкость: копия → Цветовой контраст '+SHARP_ACT_R+' px → Перекрытие, группа на '+Math.round(SHARP_ACT_OP*100)+' %. Сила — непрозрачностью группы');
   }catch(err){ console.error(err); toast('Не хватило памяти на копию слоя'); }
-  busy(false);
+  busyChip(false);
 }
 /* ============ №109 Смарт-объекты (урезанные). Слой помнит оригинал L.smart.src (в родном размере, никогда не меняется на месте)
    и матрицу L.smart.M (оригинал → документ, [a,b,c,d,e,f] как у canvas). L.canvas — всегда отрисовка оригинала по матрице,
@@ -10288,7 +10292,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-28 · №152 меню маски компактное, «Применить к слою» первым'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-28 · №153 резкость и фильтры без затемнения экрана'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

@@ -774,6 +774,21 @@ const steps = [
       check(r.closed, 'второе нажатие на кнопку маски не закрыло меню');
   }},
 
+  { name: 'Резкость и фильтры: без затемнения экрана — маленькая плашка над холстом', run: async page => {
+      const r = await page.evaluate(async () => {
+        if (sel) deselect(); const L = newLayer('Плашка'); L.ctx.fillStyle = '#888'; L.ctx.fillRect(100, 100, 400, 400); insertLayer(L, doc.layers.length);
+        const seen = { cover: 0, chip: 0 }, b0 = busy, c0 = busyChip;
+        busy = (on, m) => { if (on) seen.cover++; return b0(on, m); }; busyChip = (on, m) => { if (on) seen.chip++; return c0(on, m); };
+        try { const n = doc.layers.length; await sharpAction(); seen.sharp = doc.layers.length === n + 2; undo();
+          filtOpen('sharp'); await filtApply(); undo(); filtOpen('blur'); await filtApply(); undo(); }
+        finally { busy = b0; busyChip = c0; }
+        seen.hidden = !$('#bchip') || $('#bchip').hidden;
+        doc.active = doc.layers.indexOf(L); deleteLayer(); return seen; });
+      check(r.sharp, '«Резкость · экшен» не создала копию с группой');
+      check(r.cover === 0, `экран затемнялся ${r.cover} раз(а)`);
+      check(r.chip >= 3 && r.hidden, `плашка не показалась или не спряталась: показов ${r.chip}`);
+  }},
+
   { name: 'AI Edit: второе нажатие на значок прячет панель', run: async page => {
       const r = await page.evaluate(async () => {
         const b = document.querySelector('#airail [data-ai="aiedit"]'), w = $('#aiedit'); aeClose();
