@@ -521,7 +521,7 @@ const steps = [
   }},
 
   { name: 'Меню верхней панели (ПК)', desk: true, run: async page => {
-      for (const [btn, menu] of [['bMenu', 'menu'], ['bAI', 'aimenu'], ['bImg', 'imgmenu']]) {
+      for (const [btn, menu] of [['bMenu', 'menu'], ['bAI', 'aimenu'], ['bImg', 'imgmenu'], ['bFilt', 'filtmenu'], ['bView', 'viewmenu']]) {
         await page.click('#' + btn); await page.waitForTimeout(150);
         check(await page.evaluate(m => !document.getElementById(m).hidden, menu), `кнопка ${btn} не открыла меню`);
         await page.click('#' + btn); await page.waitForTimeout(100);
@@ -530,7 +530,7 @@ const steps = [
   }},
 
   { name: 'Второй экран (очки): окно, картина, рамка, рефы, Ч/Б', desk: true, run: async page => {
-      check(await page.evaluate(() => !!document.querySelector('#imgmenu [data-i="screen2"]')), 'в меню «Изображение» нет пункта «Второй экран»');
+      check(await page.evaluate(() => !!document.querySelector('#viewmenu [data-v="screen2"]') && !document.querySelector('#imgmenu [data-i="screen2"]')), '«Второй экран» должен быть в «Просмотр», а не в «Изображение»');
       const [pop] = await Promise.all([page.context().waitForEvent('page', { timeout: 15000 }), page.evaluate(() => { closePops(); s2Open(); })]);
       await until(page, () => s2Alive() && s2.key, null, 5000, 'окно второго экрана');
       // картина: центр окна не цвета фона
@@ -905,6 +905,21 @@ const steps = [
       check(r.greenGone, 'после отмены фильтра и мазка мазок вернулся «запечённым»');
       check(r.genGone && r.strokeKept, `✕ заливки: слой ушёл — ${r.genGone}, мазок цел — ${r.strokeKept}`);
       check(r.migrated && r.reload, `копирайт-PNG не переехал в IndexedDB (${r.migrated}) или не читается обратно (${r.reload})`);
+  }},
+
+  { name: '«Просмотр» на ПК: вид отдельно от «Изображения», копирайт в «Фильтре» своим разделом', desk: true, run: async page => {
+      const r = await page.evaluate(async () => {
+        const bf = $('#bFilt').getBoundingClientRect(), bv = $('#bView').getBoundingClientRect(), dn = $('#docName').getBoundingClientRect();
+        $('#bView').click(); const m = $('#viewmenu'), open = !m.hidden, items = [...m.querySelectorAll('[data-v]')].map(b => b.dataset.v).join(',');
+        const r0 = rulersOn; m.querySelector('[data-v="rulers"]').click(); const rul = rulersOn !== r0 && m.hidden; rulersToggle();
+        const img = [...$('#imgmenu').querySelectorAll('[data-i]')].map(b => b.dataset.i);
+        const h = $('#filtmenu .cph'), next = h && h.nextElementSibling;
+        return { right: bv.left > bf.right - 1, room: bv.right <= dn.left + 1, open, items, rul, img: img.some(i => ['safe', 'rulers', 'nav', 'screen2'].includes(i)), head: !!h && next && next.dataset.f === 'copy' }; });
+      check(r.right && r.room, '«Просмотр» не справа от «Фильтр» или наезжает на имя документа');
+      check(r.open && r.items === 'safe,rulers,nav,screen2', 'меню «Просмотр» не открылось или пункты не те: ' + r.items);
+      check(r.rul, 'пункт «Линейки» из «Просмотр» не сработал');
+      check(!r.img, 'вид остался и в «Изображение»');
+      check(r.head, 'в «Фильтре» нет заголовка «Подпись на арт» над копирайтом');
   }},
 
   { name: 'AI Edit: второе нажатие на значок прячет панель', run: async page => {

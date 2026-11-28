@@ -177,6 +177,8 @@ IndexedDB `kadr`, хранилище `doc`: `library` (список докуме
 (пиксели), `d:<id>:m<слой>` (маска), `d:<id>:s<слой>` (оригинал смарт-объекта), `d:<id>:thumb`,
 `d:<id>:fh` (файл на диске), `d:<id>:ref…` (рефы), `deliverDir`, `brushlib` (импортированные кисти).
 Модели нейросетей — отдельная база `proyavka-models`, частями.
+Копирайт (№156–159): настройки — localStorage `copy`, `copy.hidden`, `copy.png.has`, `mblur`; PNG — база `proyavka-cppng`
+(не localStorage: тяжёлый PNG вытеснял настройки), свои шрифты — база `proyavka-cpfonts`.
 
 ## Тесты
 
