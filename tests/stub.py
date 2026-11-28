@@ -68,24 +68,14 @@ class H(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self): self._send(204, {})
 
-    def _files(self):   # the bridge's own «Каты на ПК» functions over a temp folder
-        u = urllib.parse.urlsplit(self.path); q = urllib.parse.parse_qs(u.query); rel = (q.get('p') or [''])[0]; act = u.path[len('/k/test'):]
+    def _files(self):   # the bridge's own «Облако» code (cats_api) over a temp folder
+        u = urllib.parse.urlsplit(self.path); q = urllib.parse.parse_qs(u.query); act = u.path[len('/k/test'):]
         n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else b''
         if CATS['down']: self.close_connection = True; return self.connection.shutdown(2)
-        try:
-            if act == '/files/list': return self._send(200, BRIDGE.cats_list(rel))
-            if act == '/files/get':
-                _, f = BRIDGE.cats_path(rel); data = open(f, 'rb').read()
-                self.send_response(200); self.send_header('Content-Type', 'application/octet-stream'); self.send_header('Access-Control-Allow-Origin', '*')
-                self.send_header('Access-Control-Expose-Headers', 'X-Mtime'); self.send_header('X-Mtime', str(BRIDGE._mt(f))); self.send_header('Content-Length', str(len(data)))
-                self.end_headers(); self.wfile.write(data); return
-            if act == '/files/put':
-                code, o = BRIDGE.cats_put(rel, body, int((q.get('base') or ['0'])[0] or 0), (q.get('force') or ['0'])[0] == '1'); return self._send(code, o)
-            if act == '/files/mkdir':
-                _, d = BRIDGE.cats_path(rel); os.makedirs(d, exist_ok=True); return self._send(200, {'ok': True})
-        except FileNotFoundError as e: return self._send(404, {'error': str(e)})
-        except ValueError as e: return self._send(400, {'error': str(e)})
-        self._send(404, {'error': 'нет такой команды'})
+        code, data, ctype, hd = BRIDGE.cats_api(act, q, body, self.command, 'test')
+        self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Access-Control-Allow-Origin', '*')
+        for k, v in hd.items(): self.send_header(k, v)
+        self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data)
 
     def _auth(self):
         return 'or-good' in (self.headers.get('Authorization') or '')
@@ -95,7 +85,7 @@ class H(BaseHTTPRequestHandler):
         if p.startswith('/k/test/files/'): return self._files()
         if p == '/_log':
             with LOCK: return self._send(200, LOG)
-        if p == '/k/test/bridge/ping': return self._send(200, {'ok': True, 'host': 'stub', 'ml': False})
+        if p == '/k/test/bridge/ping': return self._send(200, {'ok': True, 'host': 'stub', 'ml': False, 'cats': 2})
         if p == '/k/test/proyavka/sdpreset': return self._send(200, {'prompt': 'STUBPROMPT smooth skin', 'neg': 'stub neg'})
         if p == '/k/test/sdapi/v1/sd-models': return self._send(502 if SD['down'] else 200, [{'title': 'stub.safetensors'}] if not SD['down'] else {'error': 'Automatic1111 не запущен на компьютере'})
         if p == '/k/test/sdapi/v1/progress': return self._send(200, {'progress': 0.5, 'state': {'sampling_step': 30, 'sampling_steps': 60, 'job_count': 1}})

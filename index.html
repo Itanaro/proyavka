@@ -274,6 +274,17 @@ kbd{font-family:var(--mono);font-size:11.5px;color:var(--accent);background:rgba
 .dlgcats .ctr:hover,.dlgcats .ctr.on{background:var(--panel-2)} .dlgcats .ctr i{flex:none;width:38px;font-style:normal;font-size:10px;font-weight:600;text-align:center;padding:3px 0;border-radius:6px;background:var(--panel-2);color:var(--muted)}
 .dlgcats .ctr.dir i{background:transparent;font-size:18px} .dlgcats .ctr b{flex:1;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .dlgcats .ctr small{flex:none;color:var(--muted);font-size:11px}
 .dlgcats .ctm{color:var(--muted);font-size:13px;padding:12px} .dlgcats .ctry{display:block;margin-top:10px;height:40px;padding:0 16px;border-radius:10px;background:var(--soft);color:var(--fg);box-shadow:inset 0 0 0 1px var(--line-soft)} .dlgcats .ctn{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-size:12px;color:var(--muted)}
+/* №164 облачная папка: точка связи, миниатюры, версии */
+.cdot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted);opacity:.45;vertical-align:middle}
+.cdot.ok{background:var(--ok);opacity:1} .cdot.ts{background:var(--accent);opacity:1} .cdot.off{background:var(--muted);opacity:.7;box-shadow:inset 0 0 0 1.5px var(--panel)} .cdot.wait{opacity:.3}
+#menu [data-m="cats"] .cdot{margin-right:8px} #home .hbtn .cdot{margin-left:auto} #home .hbtn .hcl{display:flex;flex-direction:column;gap:1px;min-width:0;line-height:1.2} #home .hbtn .hcl small{margin:0;font:11px var(--font,inherit);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dlgcats h3 .cdot{margin:0 9px 2px 0} .dlgcats .cst{margin:-4px 0 6px;font-size:12px;color:var(--muted)}
+.dlgcats .ctw{display:flex;align-items:center;gap:2px} .dlgcats .ctw .ctr{flex:1;min-width:0}
+.dlgcats .ctr i.th{width:52px;height:40px;padding:0;background:var(--panel-2);overflow:hidden;display:flex;align-items:center;justify-content:center}
+.dlgcats .ctr i.th img{max-width:100%;max-height:100%;display:block}
+.dlgcats .ctr.up i{background:transparent;font-size:20px;font-weight:400;color:var(--fg)} .dlgcats .ctr.up b{color:var(--muted)}
+.dlgcats .ctv{flex:none;width:40px;height:40px;border-radius:9px;color:var(--muted);display:flex;align-items:center;justify-content:center} .dlgcats .ctv:hover{background:var(--panel-2);color:var(--fg)}
+.dlgcats .ctv svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .dlgcats .ctn input{height:38px;border-radius:9px;border:1px solid var(--line);background:var(--field);color:var(--fg);padding:0 10px;font-size:14px}
 .dlg.narrow{width:min(400px,100%)}
 .dlg.wide{width:min(820px,100%)}
@@ -337,10 +348,10 @@ body{-webkit-font-smoothing:antialiased}
 #docName{max-width:200px;color:var(--muted);font-size:13px;gap:4px;padding:0 8px 0 10px}
 #docName span{overflow:hidden;text-overflow:ellipsis}
 #docName svg{width:14px;height:14px;opacity:.7}
-/* №161: where the document lives — on the PC (Каты на ПК, seen from the iPad too) or only on this device */
+/* №161: where the document lives — in the cloud folder on the PC (seen from the iPad too) or only on this device */
 .tpc{display:inline-flex;flex:none;width:14px;height:14px;color:var(--muted);opacity:.45}
 .tpc svg,#docName .tpc svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:1}
-.tpc:not(.on) svg rect{stroke-dasharray:3 2.4}
+.tpc:not(.on) svg *{stroke-dasharray:3 2.4}
 .tpc.on{color:var(--accent);opacity:1}
 #tabs .tab .tpc{margin-right:2px}
 #swatch{width:32px;height:32px;box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--line)}
@@ -1105,15 +1116,15 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
     <button data-m="new">Новый документ <small class="deskonly">Ctrl+N</small></button>
     <button data-m="open">Открыть… <small class="deskonly">Ctrl+O</small><small class="padonly">PSD, картинка</small></button>
     <button data-m="lib">Мои документы</button>
-    <button data-m="cats">Каты на ПК… <small id="mCats">рабочая папка компьютера</small></button>
+    <button data-m="cats"><span class="cdot"></span>Облачная папка… <small id="mCats">папка на компьютере</small></button>
     <button data-m="close">Закрыть документ <small class="deskonly">Ctrl+W</small></button>
     <button data-m="place">Поместить картинку слоем</button>
     <hr>
     <button data-m="save" class="deskonly">Сохранить <small>Ctrl+S</small></button>
     <button data-m="saveas" class="deskonly">Сохранить как… <small>Ctrl+Shift+S</small></button>
     <button data-m="psd" class="padonly">Сохранить PSD <small>со слоями</small></button>
-    <button data-m="catsquick">Сохранить в Каты <small class="deskonly">Ctrl+Alt+S</small><small class="padonly">сразу, без окна</small></button>
-    <button data-m="catssave">Сохранить на ПК… <small>в рабочую папку</small></button>
+    <button data-m="catsquick">Сохранить в облачную папку <small class="deskonly">Ctrl+Alt+S</small><small class="padonly">сразу, без окна</small></button>
+    <button data-m="catssave">Сохранить в облачную папку как… <small>выбрать папку и имя</small></button>
     <button data-m="psdzip" class="padonly">Отправить PSD в Телеграм <small>архивом — слои целы</small></button>
     <button data-m="deliver">Сдать кат… <small>PSD + PNG, с проверкой</small></button>
     <div class="mrow"><span>Экспорт</span><button data-m="png">PNG</button><button data-m="png50" title="PNG, 50% — превью">PNG ½</button><button data-m="jpg">JPG</button></div>
@@ -4355,9 +4366,9 @@ async function bridgePick(force){
   if (BR.busy) return BR.busy; if (!force && Date.now()-BR.at<20000) return BR.base;
   BR.busy=(async()=>{ const cand=[BR.local, clean(genCfg.sdUrl), clean(genCfg.sdRemote)].filter((u,i,a)=>u && a.indexOf(u)===i); let got='';
     for (const u of cand){ try{ const ctl=new AbortController(), T=setTimeout(()=>ctl.abort(),2500); const j=await (await fetch(u+'/bridge/ping',{signal:ctl.signal, cache:'no-store'})).json(); clearTimeout(T);
-        if (j && j.ok){ got=u; if (j.remote && clean(j.remote)!==clean(genCfg.sdRemote)){ genCfg.sdRemote=clean(j.remote); genSave(); toast('Запомнила адрес компьютера для связи из любой сети (Tailscale)',3000); } break; } }catch(e){} }
+        if (j && j.ok){ got=u; BR.cats=j.cats|0; if (j.remote && clean(j.remote)!==clean(genCfg.sdRemote)){ genCfg.sdRemote=clean(j.remote); genSave(); toast('Запомнила адрес компьютера для связи из любой сети (Tailscale)',3000); } break; } }catch(e){} }
     if (got!==BR.base){ const prev=BR.base; BR.base=got; if (got && prev!==undefined && BR.at) toast(got===clean(genCfg.sdRemote) && got!==clean(genCfg.sdUrl) ? 'Компьютер на связи через Tailscale' : 'Компьютер на связи по домашней сети',1800); if (typeof CLOUD!=='undefined') CLOUD.via=null; if (typeof PC!=='undefined'){ PC.alive=null; PC.failAt=0; } }
-    BR.at=Date.now(); BR.busy=null; return got; })();
+    BR.at=Date.now(); BR.busy=null; try{ catsStatusPaint(); }catch(_){} return got; })();
   return BR.busy; }
 setTimeout(()=>bridgePick(true), 1500); setInterval(()=>{ if (document.visibilityState==='visible') bridgePick(); }, 45000);
 document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='visible') bridgePick(true); }); window.addEventListener('online', ()=>bridgePick(true));
@@ -8373,17 +8384,32 @@ async function deliverGo(name, zip){ // zip (№131, iPad): both files in one .z
 }
 const safeName=()=> (doc.name||'proyavka').replace(/[\\/:*?"<>|]+/g,'_');
 
-/* ============ №132 «Каты на ПК»: the PC's working folder (bridge /files/…) is where the cut-scenes live.
-   Open from the iPad, Save goes back to the same file; the bridge keeps the previous version in _версии.
-   The file changed on the PC meanwhile (edited in Photoshop) — ask. The PC does not answer — the file waits on the iPad (IndexedDB)
-   and is sent by itself when the PC is back (a clash then — saved next to it as a copy, nothing is overwritten unasked). */
-const CATS_Q='catsQueue', CATS_DIR='proyavka.cats.dir';
+/* ============ «Облачная папка» (№132 «Каты на ПК», переименована в №164): the PC's working folder (bridge /files/…) is where the cut-scenes live.
+   Open from the iPad, Save goes back to the same file; the bridge keeps versions in _версии (№164: also a copy of every Proyavka save,
+   so a later Photoshop save on the PC cannot wipe the iPad's work). The file changed on the PC meanwhile — ask. The PC does not answer —
+   the file waits on the iPad (IndexedDB) and is sent by itself when the PC is back (a clash then — saved next to it as a copy).
+   №164: status dot (home / Tailscale / off / waiting), «‹ Наверх», thumbnails, versions, «поменяли на ПК» on return. */
+const CATS_Q='catsQueue', CATS_DIR='proyavka.cats.dir', CATS_SAVE_DIR='proyavka.cats.savedir';
+const CATS_NAME='Облачная папка', CATS_IN='в облачную папку', CATS_IN2='в облачной папке';
 const catsSize=n=> n>=1048576 ? (n/1048576).toFixed(n>=104857600?0:1).replace('.',',')+' МБ' : Math.max(1,Math.round(n/1024))+' КБ';
 const catsDate=t=>{ const d=new Date(t), hm=d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}); return d.toDateString()===new Date().toDateString() ? 'сегодня '+hm : d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})+' '+hm; };
 const catsJoin=(a,b)=> [a,b].filter(Boolean).join('/');
 const catsName=p=> String(p).split('/').pop();
+const catsEsc=t=> String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const catsLs=(k,v)=>{ try{ if (v===undefined) return localStorage.getItem(k)||''; localStorage.setItem(k,v); }catch(_){ return ''; } };
 const CATS_TRY=[]; // №162: what each try to the PC did — said in the window when the folder does not load
 const catsVia=b=> b && b===clean(genCfg.sdRemote) && b!==clean(genCfg.sdUrl) ? 'через Tailscale' : b===BR.local && BR.local ? 'этот компьютер' : 'по домашней сети';
+/* №164 status: where the folder is reachable from right now — painted on «Начало», in the menu and in the window */
+let catsQN=0;
+function catsState(){ const b=BR.base;
+  if (!BR.at) return {k:'wait', t:'проверяю связь…'};
+  if (!b) return {k:'off', t: (clean(genCfg.sdUrl)||clean(genCfg.sdRemote)||BR.local) ? 'компьютер не отвечает' : 'адрес компьютера не задан'};
+  const v=catsVia(b), ts=v==='через Tailscale'; return {k: ts ? 'ts' : 'ok', t:'на связи · '+v, s:'на связи · '+(ts?'Tailscale':v==='этот компьютер'?'этот ПК':'дома')}; }
+function catsStatusPaint(){ const s=catsState(), q=catsQN ? ' · ждут отправки: '+catsQN : '';
+  document.querySelectorAll('.cdot').forEach(el=>{ el.className='cdot '+s.k; el.title=s.t; });
+  const m=$('#mCats'); if (m) m.textContent=(s.s||s.t)+q;
+  const h=document.querySelector('#home [data-h="cats"] small'); if (h) h.textContent=(s.s||s.t)+q;
+  const w=document.querySelector('.dlgcats .cst'); if (w) w.textContent=s.t+q; }
 async function catsFetch(path, opt={}, ms=30000){
   let base=sdBase(); if (!base){ if (IS_DESK && typeof pcAutoConnect==='function') try{ await pcAutoConnect(); }catch(_){} base=sdBase()||await bridgePick(true); }
   if (!base){ CATS_TRY.push({via:'', why:(clean(genCfg.sdUrl)||clean(genCfg.sdRemote)) ? 'ни один адрес компьютера не ответил на проверку' : 'адрес компьютера не задан'}); throw new Error('nobridge'); }
@@ -8394,22 +8420,26 @@ async function catsFetch(path, opt={}, ms=30000){
   try{ return await go(base); }
   catch(e){ const nb=await bridgePick(true); if (nb && nb!==base){ try{ return await go(nb); }catch(_){} } throw new Error('offline'); } }
 const catsWhy=e=> e.message==='nobridge' ? 'Проявка ещё не знает адрес компьютера: ✦ ИИ → Настройки генерации → Свой ПК' : e.message==='offline' ? 'компьютер не отвечает — включён? мост запущен?' : (e.message||'ошибка');
-function catsBind(D, pc, name){ D.pc={path:pc.path, mtime:pc.mtime||0}; D.fileName=name||catsName(pc.path);
+function catsBind(D, pc, name){ D.pc={path:pc.path, mtime:pc.mtime||0}; D.fileName=name||catsName(pc.path); D.catsWarned=0;
   if (D.fileHandle){ D.fileHandle=null; idbPut({[PFX(D.id)+'fh']:null}).catch(()=>{}); } // №161: like Photoshop «Save As» — from now on Ctrl+S writes to the PC folder
   const t=TABS.list.find(x=>x.id===D.id); if (t){ t.file=D.fileName; t.pc=D.pc; }
   if (D===doc){ try{ setText('#docName span', docLabel(D)); }catch(_){} tabsRender(); markDirty(); } else D._metaDirty=true; }
+const catsThumbOk=()=> (BR.cats|0)>=2 && !!sdBase();
+const catsThumbUrl=(rel,mt,w)=> sdBase()+'/files/thumb?p='+encodeURIComponent(rel)+'&w='+(w||112)+'&m='+(mt||0);
 
 async function catsDialog(mode){
   if (mode==='save' && !doc){ toast('Сначала открой кат'); return; } if (xf){ toast('Сначала примени или отмени трансформ'); return; }
-  let cur=''; try{ cur=localStorage.getItem(CATS_DIR)||''; }catch(_){} if (mode==='save' && doc.pc) cur=doc.pc.path.split('/').slice(0,-1).join('/');
+  let cur=catsLs(CATS_DIR); if (mode==='save') cur = doc.pc ? doc.pc.path.split('/').slice(0,-1).join('/') : catsLs(CATS_SAVE_DIR);
   let items=[];
-  const d=dialog('<h3>'+(mode==='save'?'Сохранить на ПК':'Каты на ПК')+'</h3><div class="ctp"></div><div class="ctl"></div>'+(mode==='save'?'<label class="ctn">Имя файла<input type="text" spellcheck="false" autocomplete="off"></label>':''),
+  const d=dialog('<h3><span class="cdot"></span>'+(mode==='save'?'Сохранить '+CATS_IN:CATS_NAME)+'</h3><p class="cst"></p><div class="ctp"></div><div class="ctl"></div>'+(mode==='save'?'<label class="ctn">Имя файла<input type="text" spellcheck="false" autocomplete="off"></label>':''),
     [...(mode==='save'?[['Сохранить сюда', dd=>{ catsSaveAs(cur, dd.querySelector('.ctn input').value, items); }, true]]:[]),
      ['＋ Папка', ()=>{ catsMkdir(); return false; }], ['Закрыть', null]]);
-  d.classList.add('dlgcats');
+  d.classList.add('dlgcats'); catsStatusPaint();
   const crumbs=d.querySelector('.ctp'), list=d.querySelector('.ctl'), inp=d.querySelector('.ctn input');
   if (inp){ inp.value=doc.pc ? catsName(doc.pc.path).replace(/\.(png|jpe?g|webp)$/i,'.psd') : safeName()+'.psd'; inp.onkeydown=e=>{ e.stopPropagation(); if (e.key==='Enter') d.querySelector('.actions .pri').click(); }; }
   const msg=t=>{ list.innerHTML=''; const p=document.createElement('p'); p.className='ctm'; p.textContent=t; list.append(p); return p; };
+  const upRow=()=>{ const b=document.createElement('button'); b.className='ctr dir up'; b.innerHTML='<i>‹</i><b>Наверх</b><small></small>';
+    b.querySelector('small').textContent=cur.includes('/') ? cur.split('/').slice(0,-1).join(' › ') : CATS_NAME; b.onclick=()=>load(cur.split('/').slice(0,-1).join('/')); return b; };
   let gen=0;
   async function load(rel){
     const my=++gen; CATS_TRY.length=0; let j;
@@ -8418,25 +8448,52 @@ async function catsDialog(mode){
       j=await Promise.race([r.json().catch(()=>({})), new Promise((_,no)=>setTimeout(()=>no(new Error('компьютер начал отвечать и замолчал')), 9000))]);
       if (!r.ok) throw new Error(r.status===404 && /list/.test(r.url) && !j.error ? 'мост на компьютере старый — обнови его' : (j.error||'HTTP '+r.status)); }
     catch(e){ clearInterval(tick); if (my!==gen || !d.isConnected) return; if (rel && e.message!=='offline' && e.message!=='nobridge') return load('');
+      catsStatusPaint();
       const p=msg('Не открылось: '+catsWhy(e)); // №162: say what was tried, and let her try again without closing the window
       if (CATS_TRY.length){ const u=document.createElement('small'); u.style.cssText='display:block;margin-top:6px;opacity:.8';
         u.textContent=CATS_TRY.map(x=>(x.via?'Компьютер '+x.via+': ':'')+x.why).join(' · '); p.append(u); }
       const b=document.createElement('button'); b.className='ctry'; b.textContent='↻ Повторить';
       b.onclick=()=>{ BR.at=0; load(rel); }; p.append(b); return; }
-    clearInterval(tick); if (my!==gen || !d.isConnected) return;
-    cur=j.path||''; try{ localStorage.setItem(CATS_DIR, cur); }catch(_){}
+    clearInterval(tick); if (my!==gen || !d.isConnected) return; catsStatusPaint();
+    cur=j.path||''; if (mode==='open') catsLs(CATS_DIR, cur);
     crumbs.innerHTML=''; const parts=cur?cur.split('/'):[];
-    [j.root||'Каты', ...parts].forEach((n,i)=>{ if (i){ const s=document.createElement('span'); s.textContent='›'; crumbs.append(s); }
-      const b=document.createElement('button'); b.textContent=i?n:'🖥 '+n; b.onclick=()=>load(parts.slice(0,i).join('/')); crumbs.append(b); });
+    [CATS_NAME, ...parts].forEach((n,i)=>{ if (i){ const s=document.createElement('span'); s.textContent='›'; crumbs.append(s); }
+      const b=document.createElement('button'); b.textContent=i?n:'☁ '+n; b.onclick=()=>load(parts.slice(0,i).join('/')); crumbs.append(b); });
     items=(j.items||[]).sort((a,b)=> (b.dir-a.dir) || (a.dir ? a.name.localeCompare(b.name,'ru') : b.mtime-a.mtime));
-    list.innerHTML=''; if (!items.length){ msg(mode==='save'?'Папка пустая — сохрани сюда первый файл':'Здесь пока пусто. Сохрани кат сюда из Проявки или положи PSD в эту папку на компьютере'); }
-    for (const it of items){ const b=document.createElement('button'); b.className='ctr'+(it.dir?' dir':'');
-      b.innerHTML='<i></i><b></b><small></small>'; b.querySelector('i').textContent=it.dir?'📁':(it.name.split('.').pop()||'').toUpperCase(); b.querySelector('b').textContent=it.name;
+    list.innerHTML=''; if (cur) list.append(upRow());
+    if (!items.length){ const p=document.createElement('p'); p.className='ctm';
+      p.textContent = cur ? 'В папке «'+catsName(cur)+'» пусто'+(mode==='save'?' — можно сохранить сюда':'. Файлы — выше: «‹ Наверх»')
+        : (mode==='save'?'Папка пустая — сохрани сюда первый файл':'Здесь пока пусто. Сохрани кат сюда из Проявки или положи PSD в эту папку на компьютере');
+      list.append(p); }
+    const thumbs=catsThumbOk();
+    for (const it of items){ const rel=catsJoin(cur, it.name), row=document.createElement('div'); row.className='ctw';
+      const b=document.createElement('button'); b.className='ctr'+(it.dir?' dir':''); row.append(b);
+      b.innerHTML='<i></i><b></b><small></small>'; const ic=b.querySelector('i'); ic.textContent=it.dir?'📁':(it.name.split('.').pop()||'').toUpperCase();
+      if (!it.dir && thumbs && !/\.psb$/i.test(it.name)){ const im=new Image(); im.loading='lazy'; im.decoding='async'; im.alt='';
+        im.style.cssText='position:absolute;width:1px;height:1px;opacity:0'; im.onload=()=>{ ic.firstChild.nodeType===3 && ic.firstChild.remove(); im.style.cssText=''; ic.classList.add('th'); }; im.onerror=()=>im.remove(); ic.append(im); im.src=catsThumbUrl(rel, it.mtime); }
+      b.querySelector('b').textContent=it.name;
       b.querySelector('small').textContent=it.dir?'':catsSize(it.size)+' · '+catsDate(it.mtime);
-      b.onclick=()=>{ if (it.dir) return load(catsJoin(cur, it.name));
+      b.onclick=()=>{ if (it.dir) return load(rel);
         if (mode==='save'){ if (inp){ inp.value=it.name; list.querySelectorAll('.ctr.on').forEach(x=>x.classList.remove('on')); b.classList.add('on'); } return; }
-        d.closest('.scrim').remove(); catsOpenFile(catsJoin(cur, it.name), it); };
-      list.append(b); } }
+        d.closest('.scrim').remove(); catsOpenFile(rel, it); };
+      if (!it.dir && mode==='open' && (BR.cats|0)>=2){ const v=document.createElement('button'); v.className='ctv'; v.title='Версии файла: прошлые сохранения с айпада, с ПК и из Фотошопа';
+        v.innerHTML='<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4M12 7.5V12l3 2"/></svg>'; v.onclick=()=>catsVersions(rel, it); row.append(v); }
+      list.append(row); } }
+  async function catsVersions(rel, it){ // №164: past states of one file; open one as a separate document (the file itself is not touched)
+    const my=++gen; msg('Смотрю версии…'); let j;
+    try{ const r=await catsFetch('/files/versions?p='+encodeURIComponent(rel), {}, 9000); j=await r.json().catch(()=>({})); if (!r.ok) throw new Error(j.error||'HTTP '+r.status); }
+    catch(e){ if (my===gen) msg('Версии не открылись: '+catsWhy(e)); return; }
+    if (my!==gen || !d.isConnected) return;
+    crumbs.innerHTML=''; const bk=document.createElement('button'); bk.textContent='‹ '+(cur?catsName(cur):CATS_NAME); bk.onclick=()=>load(cur); crumbs.append(bk);
+    const s=document.createElement('span'); s.textContent='› версии «'+it.name+'»'; crumbs.append(s);
+    list.innerHTML=''; const vs=(j.items||[]).filter(x=>!x.current);
+    const p=document.createElement('p'); p.className='ctm'; p.textContent= vs.length
+      ? 'Откроется отдельным документом — сам файл не изменится. Нужна именно эта — сохрани её поверх через «Сохранить '+CATS_IN+'…».'
+      : 'Прошлых версий пока нет. Они появляются, когда файл пересохраняют (с айпада, с ПК или в Фотошопе).'; list.append(p);
+    for (const v of vs){ const b=document.createElement('button'); b.className='ctr'; b.innerHTML='<i>🕘</i><b></b><small></small>';
+      b.querySelector('b').textContent=catsDate(v.mtime)+' · '+(/Проявка/.test(v.who)?v.who:'на компьютере (Фотошоп или Проводник)');
+      b.querySelector('small').textContent=catsSize(v.size);
+      b.onclick=()=>{ d.closest('.scrim').remove(); catsOpenVersion(rel, v); }; list.append(b); } }
   async function catsMkdir(){ const n=await askText('Новая папка', ''); if (!n) return; const name=n.replace(/[\\/:*?"<>|]+/g,'_').trim(); if (!name) return;
     try{ const r=await catsFetch('/files/mkdir?p='+encodeURIComponent(catsJoin(cur,name)),{method:'POST'}); if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error||'HTTP '+r.status); load(catsJoin(cur,name)); }
     catch(e){ toast('Папка не создалась: '+catsWhy(e),3500); } }
@@ -8447,14 +8504,22 @@ function askText(title, v){ return new Promise(res=>{ let done=false; const d=di
   d.querySelector('h3').textContent=title; const i=d.querySelector('input'); i.value=v||''; i.onkeydown=e=>{ e.stopPropagation(); if (e.key==='Enter') d.querySelector('.actions .pri').click(); };
   const s=d.closest('.scrim'); new MutationObserver((_,o)=>{ if (!s.isConnected){ o.disconnect(); if (!done) res(''); } }).observe($('#app'),{childList:true}); setTimeout(()=>i.focus(),50); }); }
 
-async function catsOpenFile(rel, it){
-  for (const t of TABS.list) if (t.doc && t.doc.pc && t.doc.pc.path===rel){ if (t!==TABS.cur) await tabSwitch(t); toast(catsName(rel)+' уже открыт — переключила на него',2200); return; }
+async function catsOpenFile(rel, it, fresh){
+  if (!fresh) for (const t of TABS.list) if (t.doc && t.doc.pc && t.doc.pc.path===rel){ if (t!==TABS.cur) await tabSwitch(t); toast(catsName(rel)+' уже открыт — переключила на него',2200); return; }
   busy(true,'Скачиваю с компьютера'+(it&&it.size?' · '+catsSize(it.size):'')+'…'); await nextFrame();
   let f;
   try{ const r=await catsFetch('/files/get?p='+encodeURIComponent(rel),{},600000); if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error||'HTTP '+r.status);
     const b=await r.blob(); f=new File([b], catsName(rel), {type: /\.ps[db]$/i.test(rel)?'image/vnd.adobe.photoshop':(b.type||'')}); f._pc={path:rel, mtime:+r.headers.get('X-Mtime')||it&&it.mtime||0}; }
   catch(e){ busy(false); toast('Не скачалось: '+catsWhy(e),4000); return; }
   busy(false); await openFilesAsDocs([f]);
+}
+async function catsOpenVersion(rel, v){ // a past version — its own document, not bound to the file (Save goes to a new place, nothing is overwritten unasked)
+  busy(true,'Скачиваю версию · '+catsSize(v.size)+'…'); await nextFrame(); let f;
+  try{ const r=await catsFetch('/files/getver?p='+encodeURIComponent(rel)+'&v='+encodeURIComponent(v.v),{},600000); if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error||'HTTP '+r.status);
+    const d=new Date(v.mtime), tag=' (версия '+String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+'-'+String(d.getMinutes()).padStart(2,'0')+')';
+    const nm=catsName(rel).replace(/(\.[^.]+)?$/, m=>tag+(m||'')); f=new File([await r.blob()], nm, {type: /\.ps[db]$/i.test(rel)?'image/vnd.adobe.photoshop':''}); }
+  catch(e){ busy(false); toast('Версия не скачалась: '+catsWhy(e),4000); return; }
+  busy(false); await openFilesAsDocs([f]); toast('Открыла версию отдельным документом — файл '+CATS_IN2+' не тронут',3200);
 }
 async function catsBlob(path){ // the document as the file at path: PSD, or a flat PNG / JPEG
   if (/\.ps[db]$/i.test(path)) return new Blob([psdBuffer()]);
@@ -8464,29 +8529,28 @@ async function catsSave(){
   let path=doc.pc.path, base=doc.pc.mtime||0;
   if (!/\.ps[db]$/i.test(path) && docLayered()){ path=path.replace(/\.[^./]+$/,'')+'.psd'; base=-1; } // like Photoshop: layers do not go into a PNG — PSD next to it
   return catsWrite(doc, path, base); }
-/* №161 «Сохранить в Каты» (Ctrl+Alt+S): one press, no window. Already from the PC folder — the same file.
-   Otherwise — into the folder used last in «Каты на ПК», under the document's name as PSD; the name is taken — ask. */
-const PC_ICO='<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
+/* №161 «Сохранить в облачную папку» (Ctrl+Alt+S): one press, no window. Already from the folder — the same file.
+   Otherwise — №164: into the folder last saved to through the window (not the one last browsed — that confused), by default the top one. */
+const PC_ICO='<svg viewBox="0 0 24 24"><path d="M7 18.5h10.2a4.3 4.3 0 0 0 .7-8.55A6.2 6.2 0 0 0 6 9.3a4.6 4.6 0 0 0 1 9.2z"/></svg>';
 function pcMarkSet(el, pc){ if (!el) return; const on=!!(pc&&pc.path), key=on?pc.path:'';
-  if (el._pc===key && el.innerHTML) return; el._pc=key; el.className='tpc'+(on?' on':''); if (!el.innerHTML) el.innerHTML=PC_ICO;
-  el.title= on ? 'В «Каты на ПК»: '+pc.path.replace(/\//g,' › ')+' — открывается и с айпада, и с ПК' : 'Только на этом устройстве. Чтобы открыть с другого — «Файл → Сохранить в Каты» ('+(IS_DESK?'Ctrl+Alt+S':'без окна')+')'; }
+  if (el._pc===key && el.innerHTML) return; el._pc=key; el.className='tpc'+(on?' on':''); el.innerHTML=PC_ICO;
+  el.title= on ? 'В облачной папке: '+pc.path.replace(/\//g,' › ')+' — открывается и с айпада, и с ПК' : 'Только на этом устройстве. Чтобы открыть с другого — «Файл → Сохранить '+CATS_IN+'» ('+(IS_DESK?'Ctrl+Alt+S':'без окна')+')'; }
 async function catsQuick(){
   if (!doc){ toast('Сначала открой кат'); return; } if (xf){ toast('Сначала примени или отмени трансформ'); return; }
   if (doc.pc) return catsSave();
-  let dir=''; try{ dir=localStorage.getItem(CATS_DIR)||''; }catch(_){}
+  let dir=catsLs(CATS_SAVE_DIR);
   const stem=String(doc.fileName||safeName()).replace(/\.[^.]+$/,'').replace(/[\\/:*?"<>|]+/g,'_').trim()||'Без названия';
   let items=[];
   const list=async rel=>{ const r=await catsFetch('/files/list?p='+encodeURIComponent(rel)); const j=await r.json().catch(()=>({})); if (!r.ok) throw new Error(j.error||'HTTP '+r.status); return j; };
   try{ let j; try{ j=await list(dir); }catch(e){ if (!dir || e.message==='offline' || e.message==='nobridge') throw e; j=await list(''); } dir=j.path||''; items=j.items||[]; }
   catch(e){ if (e.message==='offline') return catsWrite(doc, catsJoin(dir, stem+'.psd'), -1); // waits on this device and goes by itself
-    toast('Не сохранилось в Каты: '+catsWhy(e),4000); return; }
+    toast('Не сохранилось '+CATS_IN+': '+catsWhy(e),4000); return; }
   const has=n=>items.some(x=>!x.dir && x.name.toLowerCase()===n.toLowerCase());
   const name=stem+'.psd', path=catsJoin(dir,name), where=(dir?dir.replace(/\//g,' › ')+' › ':'');
   if (!has(name)) return catsWrite(doc, path, -1);
   let k=2; while (has(stem+' '+k+'.psd')) k++; const alt=stem+' '+k+'.psd', ex=items.find(x=>!x.dir && x.name.toLowerCase()===name.toLowerCase());
-  const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
-  dialog('<h3>В Катах уже есть «'+esc(where+name)+'»</h3><p>Это другой файл, не этот документ. Заменишь — прежний отложится в «_версии» рядом.</p>',
-    [['Сохранить рядом: «'+esc(alt)+'»', ()=>{ catsWrite(doc, catsJoin(dir,alt), -1); }, true],
+  dialog('<h3>В облачной папке уже есть «'+catsEsc(where+name)+'»</h3><p>Это другой файл, не этот документ. Заменишь — прежний останется в версиях (кнопка 🕘 у файла).</p>',
+    [['Сохранить рядом: «'+catsEsc(alt)+'»', ()=>{ catsWrite(doc, catsJoin(dir,alt), -1); }, true],
      ['Заменить', ()=>{ catsWrite(doc, path, ex.mtime); }],
      ['Выбрать папку…', ()=>{ setTimeout(()=>catsDialog('save'),0); }], ['Отмена', null]]);
 }
@@ -8494,8 +8558,9 @@ function catsSaveAs(dir, name, items){
   name=String(name||'').replace(/[\\/:*?"<>|]+/g,'_').trim(); if (!name){ toast('Нужно имя файла'); return; }
   if (!/\.(psd|psb|png|jpe?g)$/i.test(name)) name+='.psd';
   if (!/\.ps[db]$/i.test(name) && docLayered()) toast('В '+name.split('.').pop().toUpperCase()+' слои сольются — со слоями сохраняет PSD',3000);
+  catsLs(CATS_SAVE_DIR, dir||'');
   const ex=(items||[]).find(x=>!x.dir && x.name.toLowerCase()===name.toLowerCase()), path=catsJoin(dir,name);
-  if (ex) dialog('<h3>Заменить «'+name.replace(/</g,'&lt;')+'»?</h3><p>Такой файл уже есть в этой папке. Прежний отложится в папку «_версии» рядом.</p>',
+  if (ex) dialog('<h3>Заменить «'+catsEsc(name)+'»?</h3><p>Такой файл уже есть в этой папке. Прежний останется в версиях (кнопка 🕘 у файла).</p>',
     [['Заменить', ()=>{ catsWrite(doc, path, ex.mtime); }, true], ['Отмена', null]]);
   else catsWrite(doc, path, -1);
 }
@@ -8504,15 +8569,15 @@ async function catsWrite(D, path, base, force){ // base: mtime the file had when
   busy(true,'Собираю файл…'); await nextFrame(); let blob;
   try{ blob=await catsBlob(path); }catch(e){ busy(false); console.error(e); toast('Не собралось: '+(e.message||'ошибка'),4000); return; }
   const r=await catsPut(path, blob, base, force, true);
-  if (r.ok){ catsBind(D, {path, mtime:r.mtime}, catsName(path)); D.catsSaved=Date.now(); toast('Сохранено в «Каты на ПК»: '+path.replace(/\//g,' › ')+' · '+catsSize(blob.size),2600); return true; }
+  if (r.ok){ catsBind(D, {path, mtime:r.mtime}, catsName(path)); D.catsSaved=Date.now(); toast('Сохранено '+CATS_IN+': '+path.replace(/\//g,' › ')+' · '+catsSize(blob.size),2600); return true; }
   if (r.clash){ const nm=catsName(path);
-    dialog('<h3>Файл на компьютере изменился</h3><p>«'+nm.replace(/</g,'&lt;')+'» поменяли после того, как он был открыт здесь'+(r.mtime?' — '+catsDate(r.mtime):'')+' (в Фотошопе?).</p>',
+    dialog('<h3>Файл на компьютере изменился</h3><p>«'+catsEsc(nm)+'» поменяли после того, как он был открыт здесь'+(r.mtime?' — '+catsDate(r.mtime):'')+' (в Фотошопе?).</p>',
       [['Сохранить копией', ()=>{ catsWrite(D, catsCopyName(path), -1); }, true], ['Заменить его этим', ()=>{ catsWrite(D, path, 0, true); }], ['Отмена', null]]); return false; }
   if (r.offline){ await catsEnqueue({path, base, name:catsName(path), docId:D.id, t:Date.now()}, blob);
-    toast('Компьютер не отвечает — «'+catsName(path)+'» ждёт на айпаде и уйдёт на ПК сам, как только он появится',4200); return false; }
-  toast('Не сохранилось на ПК: '+r.error,4500); return false;
+    toast('Компьютер не отвечает — «'+catsName(path)+'» ждёт на '+(IS_DESK?'этом компьютере':'айпаде')+' и уйдёт '+CATS_IN+' сам, как только связь появится',4200); catsKeepWarn(); return false; }
+  toast('Не сохранилось '+CATS_IN+': '+r.error,4500); return false;
 }
-const catsCopyName=path=>{ const d=new Date(), tag=' (айпад '+String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+'-'+String(d.getMinutes()).padStart(2,'0')+')';
+const catsCopyName=path=>{ const d=new Date(), tag=' ('+(IS_DESK?'Проявка ПК':'айпад')+' '+String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+'-'+String(d.getMinutes()).padStart(2,'0')+')';
   return path.replace(/(\.[^./]+)?$/, m=>tag+(m||'.psd')); };
 async function catsPut(path, blob, base, force, loud){
   if (loud) busy(true,'Отправляю на компьютер · '+catsSize(blob.size)+'…');
@@ -8524,12 +8589,19 @@ async function catsPut(path, blob, base, force, loud){
   catch(e){ return e.message==='offline'||e.message==='nobridge' ? {offline:true} : {error:catsWhy(e)}; }
   finally{ if (loud) busy(false); } }
 // base -1 for a new file means «must not exist»: the bridge checks only when base>0, so a new name that appeared meanwhile is caught here
+/* №164: what waits for the PC lives in the browser's storage. Safari may clear the storage of a site opened in a tab (not from the Home Screen)
+   after a week without visits — ask the browser to keep it, and say once how to be safe. */
+const catsStandalone=()=> !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)) || (typeof IS_ELECTRON!=='undefined' && IS_ELECTRON);
+async function catsPersist(){ try{ if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) return await navigator.storage.persist(); return true; }catch(_){ return false; } }
+async function catsKeepWarn(){ const kept=await catsPersist(); if (kept || catsStandalone() || IS_DESK || catsLs('proyavka.cats.keepwarn')) return;
+  catsLs('proyavka.cats.keepwarn','1');
+  setTimeout(()=>dialog('<h3>Файл пока только на этом айпаде</h3><p>Проявка открыта во вкладке Safari. Такие вкладки Safari может очистить, если неделю не заходить, — тогда неотправленное пропадёт.</p><p>Надёжнее открыть Проявку с иконки на экране «Домой»: «Поделиться» → «На экран „Домой“».</p>', [['Понятно', null, true]]), 4600); }
 async function catsQueueGet(){ try{ const q=await idbGet(CATS_Q); return Array.isArray(q)?q:[]; }catch(_){ return []; } }
 async function catsEnqueue(item, blob){
   const q=await catsQueueGet(), old=q.filter(x=>x.path===item.path), keep=q.filter(x=>x.path!==item.path);
   item.id=Date.now().toString(36)+Math.random().toString(36).slice(2,6); if (old.length) item.base=old[0].base; // the base of the first unsent save — what the PC file was when opened
   keep.push(item); await idbTx({[CATS_Q]:keep, ['catsQ:'+item.id]:blob}, old.map(x=>'catsQ:'+x.id)); catsMark(keep.length); }
-function catsMark(n){ const m=$('#mCats'); if (m) m.textContent = n ? 'ждут отправки на ПК: '+n : 'рабочая папка компьютера'; }
+function catsMark(n){ catsQN=n|0; catsStatusPaint(); }
 let catsBusy=false;
 async function catsFlush(){
   if (catsBusy) return; const q=await catsQueueGet(); catsMark(q.length); if (!q.length) return; catsBusy=true;
@@ -8540,10 +8612,19 @@ async function catsFlush(){
       if (r.clash){ path=catsCopyName(it.path); r=await catsPut(path, blob, -1, false, false); if (r.ok) toast('«'+it.name+'» на ПК успели поменять — отправила рядом копией: '+catsName(path),5000); }
       if (r.ok || r.error){ const rest=(await catsQueueGet()).filter(x=>x.id!==it.id); await idbTx({[CATS_Q]:rest}, ['catsQ:'+it.id]); catsMark(rest.length);
         const D=TABS.list.map(t=>t.doc).find(x=>x && x.id===it.docId); if (r.ok && D) catsBind(D, {path, mtime:r.mtime}, catsName(path));
-        if (r.error) toast('Не отправилось на ПК «'+it.name+'»: '+r.error,5000); else if (path===it.path) toast('Отправлено на ПК: '+it.name,2200); } } }
+        if (r.error) toast('Не отправилось на ПК «'+it.name+'»: '+r.error,5000); else if (path===it.path) toast('Отправлено '+CATS_IN+': '+it.name,2200); } } }
   finally{ catsBusy=false; } }
-setTimeout(catsFlush, 4000); setInterval(()=>{ if (document.visibilityState==='visible') catsFlush(); }, 30000);
-document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='visible') setTimeout(catsFlush, 1500); }); window.addEventListener('online', ()=>setTimeout(catsFlush, 2000));
+/* №164: the open document's file was saved on the PC (Photoshop) after it was opened here — say so when she comes back, not only at Save */
+let catsFreshAt=0;
+async function catsFreshCheck(force){
+  const D=doc; if (!D || !D.pc || (BR.cats|0)<2 || !sdBase() || catsBusy) return; if (!force && Date.now()-catsFreshAt<20000) return; catsFreshAt=Date.now();
+  try{ const r=await catsFetch('/files/stat?p='+encodeURIComponent(D.pc.path), {}, 6000); if (!r.ok) return; const j=await r.json();
+    if (D!==doc || !D.pc || !j.mtime || Math.abs(j.mtime-(D.pc.mtime||0))<=2 || D.catsWarned===j.mtime) return; D.catsWarned=j.mtime;
+    toastAct('«'+catsName(D.pc.path)+'» поменяли на компьютере ('+catsDate(j.mtime)+'). Здесь — версия до этого.', 'Открыть свежий', ()=>catsOpenFile(D.pc.path, {size:j.size}, true), 9000); }
+  catch(_){} }
+setTimeout(catsFlush, 4000); setInterval(()=>{ if (document.visibilityState==='visible'){ catsFlush(); catsFreshCheck(); } }, 30000);
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='visible') setTimeout(()=>{ catsFlush(); catsFreshCheck(true); }, 1500); }); window.addEventListener('online', ()=>setTimeout(catsFlush, 2000));
+if (!IS_DESK) setTimeout(()=>catsQueueGet().then(q=>{ if (q.length) catsPersist(); }), 5000);
 document.querySelectorAll('#menu [data-m]').forEach(b=>b.onclick=()=>{ closePops(); const m=b.dataset.m;
   if (m==='noop') return;
   if (acctNeedsLogin() && !['help','store','penpick','finger','look','hovercross'].includes(m)){ toast('Сначала войди'); return; }
@@ -10590,13 +10671,13 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-28 · №163 кнопка «Каты на ПК» на «Начале»'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-29 · №164 «Облачная папка» вместо «Каты на ПК»: состояние связи, миниатюры, версии'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
    The state survives a restart (localStorage proyavka.home). */
 let homeOn=false, homeUrls=[];
-const HOME_ICONS={ pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', help:'<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2-2.4 3.6"/><path d="M12 17h.01"/>', look:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor" stroke="none"/>', new:'<path d="M12 5v14M5 12h14"/>', open:'<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 11l2.5 2.5"/>', lib:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>' };
+const HOME_ICONS={ cloud:'<path d="M7 18.5h10.2a4.3 4.3 0 0 0 .7-8.55A6.2 6.2 0 0 0 6 9.3a4.6 4.6 0 0 0 1 9.2z"/>', pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', help:'<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2-2.4 3.6"/><path d="M12 17h.01"/>', look:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor" stroke="none"/>', new:'<path d="M12 5v14M5 12h14"/>', open:'<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 11l2.5 2.5"/>', lib:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>' };
 function homeEl(){ const h=$('#home'); if (h.dataset.ready) return h; h.dataset.ready='1';
   const ic=k=>'<svg viewBox="0 0 24 24">'+HOME_ICONS[k]+'</svg>';
   h.innerHTML='<div class="hw"><aside class="hside"><h1><img class="hlogo" src="icons/icon-192.png?v=3" alt="" draggable="false">Проявка</h1><p class="hdev"></p>'
@@ -10604,7 +10685,7 @@ function homeEl(){ const h=$('#home'); if (h.dataset.ready) return h; h.dataset.
     +'<button class="hbtn pri" data-h="open">'+ic('open')+'Открыть файл…<small class="deskonly">Ctrl+O</small></button>'
     +'<button class="hbtn" data-h="new">'+ic('new')+'Новый документ<small class="deskonly">Ctrl+N</small></button>'
     +'<button class="hbtn" data-h="lib">'+ic('lib')+'Все документы</button>'
-    +'<button class="hbtn" data-h="cats">'+ic('pc')+'Каты на ПК</button>' // №163
+    +'<button class="hbtn" data-h="cats">'+ic('cloud')+'<span class="hcl">Облачная папка<small>проверяю связь…</small></span><span class="cdot"></span></button>' // №163, №164
     +'<div class="hacct" hidden><span></span><button data-h="logout">Выйти</button></div>'
     +'<div class="hdrop">'+(IS_DESK?'Перетащи сюда PSD или картинки — каждая откроется своим документом. Ctrl+V — картинка из буфера.':'Открывает PSD, PNG и JPG. Картинка, вставленная из буфера, тоже откроется документом.')+'</div>'
     +'<div class="hfoot"><button class="hmini" data-h="help" title="'+(IS_DESK?'Клавиши, мышь и инструменты':'Жесты, клавиши и инструменты')+'">'+ic('help')+'<span>'+'Справка'+'</span></button><button class="hmini" data-h="look" title="Оформление">'+ic('look')+'<span>Оформление</span></button></div>'+'</aside>'

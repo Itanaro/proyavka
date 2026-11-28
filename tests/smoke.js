@@ -616,7 +616,7 @@ const steps = [
       check(r.name === 'Кат1.zip' && r.inside.join() === 'Кат1.png,Кат1.psd', 'не тот архив: ' + r.name + ' / ' + (r.inside || []).join(','));
   }},
 
-  { name: 'Каты на ПК: сохранить, конфликт → копия, без связи → очередь, открыть', run: async page => {
+  { name: 'Облачная папка: сохранить, конфликт → копия, без связи → очередь, открыть', run: async page => {
       const r = await page.evaluate(async stub => {
         const out = {}, B = stub + '/k/test', wait = async (f, ms = 8000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await new Promise(r => setTimeout(r, 50)); } return true; };
         const keepUrl = genCfg.sdUrl; genCfg.sdUrl = B; BR.base = B; BR.at = Date.now();
@@ -631,7 +631,7 @@ const steps = [
           await catsSave();
           const dlg = [...document.querySelectorAll('.dlg')].find(d => /изменился/.test(d.textContent)); out.clashDlg = !!dlg;
           if (dlg) [...dlg.querySelectorAll('.actions button')].find(b => /копией/.test(b.textContent)).click();
-          out.copy = await wait(() => doc.pc && /айпад/.test(doc.pc.path));
+          out.copy = await wait(() => doc.pc && /айпад|Проявка ПК/.test(doc.pc.path));
           out.twoFiles = (await list(dir)).length === 2;
           await fetch(stub + '/_catsdown1', { method: 'POST' });
           const m0 = doc.pc.mtime; await catsWrite(doc, doc.pc.path, doc.pc.mtime);
@@ -644,17 +644,17 @@ const steps = [
           if (doc !== D0) { tabClose(); await new Promise(r => setTimeout(r, 300)); const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0); }
         } finally { await fetch(stub + '/_catsdown0', { method: 'POST' }); D0.pc = null; D0.fileName = null; genCfg.sdUrl = keepUrl; BR.base = ''; document.querySelectorAll('.scrim').forEach(x => x.remove()); }
         out.back = doc === D0; return out; }, STUB);
-      for (const [k, v] of Object.entries(r)) check(v, 'Каты на ПК: не так — ' + k);
+      for (const [k, v] of Object.entries(r)) check(v, 'Облачная папка: не так — ' + k);
   }},
 
-  { name: 'Сохранить в Каты: одной кнопкой, значок ПК, Ctrl+S туда же, имя занято → рядом', run: async page => {
+  { name: 'Сохранить в облачную папку: одной кнопкой, значок ПК, Ctrl+S туда же, имя занято → рядом', run: async page => {
       const r = await page.evaluate(async stub => {
         const out = {}, B = stub + '/k/test', wait = async (f, ms = 8000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await new Promise(r => setTimeout(r, 50)); } return true; };
         const keepUrl = genCfg.sdUrl; genCfg.sdUrl = B; BR.base = B; BR.at = Date.now();
         const list = async rel => (await (await fetch(B + '/files/list?p=' + encodeURIComponent(rel || ''))).json()).items.map(x => x.name);
         if (xf) xfCancel();
         const D0 = doc, keepName = doc.fileName, dir = 'б' + Date.now(); await fetch(B + '/files/mkdir?p=' + encodeURIComponent(dir), { method: 'POST' });
-        let keepDir = null; try { keepDir = localStorage.getItem(CATS_DIR); localStorage.setItem(CATS_DIR, dir); } catch (_) {}
+        let keepDir = null; try { keepDir = localStorage.getItem(CATS_SAVE_DIR); localStorage.setItem(CATS_SAVE_DIR, dir); } catch (_) {}
         try {
           D0.pc = null; D0.fileName = 'Быстрый.png'; D0.fileHandle = { name: 'Быстрый.png' }; tabsRender(); updateStatus();
           const tabMark = () => { const t = document.querySelector('#tabs .tab.on .tpc'); return t ? t.classList.contains('on') : null; };
@@ -664,7 +664,7 @@ const steps = [
           out.handleDropped = !doc.fileHandle;
           out.inList = (await list(dir)).includes('Быстрый.psd');
           out.markOn = await wait(() => { updateStatus(); return $('#docPc').classList.contains('on'); }) && tabMark() !== false;
-          out.title = /Каты на ПК/.test($('#docPc').title);
+          out.title = /облачной папке/.test($('#docPc').title);
           const m0 = doc.pc.mtime; await new Promise(r => setTimeout(r, 30));
           document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, bubbles: true }));
           out.ctrlS = await wait(() => doc.pc && doc.pc.mtime > m0 && doc.pc.path === dir + '/Быстрый.psd');
@@ -675,12 +675,50 @@ const steps = [
           out.askDlg = dlg;
           if (dlg) [...[...document.querySelectorAll('.dlg')].find(d => /уже есть/.test(d.textContent)).querySelectorAll('.actions button')].find(b => /рядом/.test(b.textContent)).click();
           out.side = await wait(() => doc.pc && doc.pc.path === dir + '/Быстрый 2.psd');
-        } finally { D0.pc = null; D0.fileName = keepName; D0.fileHandle = null; genCfg.sdUrl = keepUrl; BR.base = ''; try { if (keepDir == null) localStorage.removeItem(CATS_DIR); else localStorage.setItem(CATS_DIR, keepDir); } catch (_) {} document.querySelectorAll('.scrim').forEach(x => x.remove()); tabsRender(); }
+        } finally { D0.pc = null; D0.fileName = keepName; D0.fileHandle = null; genCfg.sdUrl = keepUrl; BR.base = ''; try { if (keepDir == null) localStorage.removeItem(CATS_SAVE_DIR); else localStorage.setItem(CATS_SAVE_DIR, keepDir); } catch (_) {} document.querySelectorAll('.scrim').forEach(x => x.remove()); tabsRender(); }
         return out; }, STUB);
-      for (const [k, v] of Object.entries(r)) check(v, 'Сохранить в Каты: не так — ' + k);
+      for (const [k, v] of Object.entries(r)) check(v, 'Сохранить в облачную папку: не так — ' + k);
   }},
 
-  { name: 'Вкладка с ✕ и при одном документе; «Каты на ПК» без связи — причина и «Повторить»', run: async page => {
+  { name: 'Облачная папка (№164): точка связи, «Наверх», миниатюры, версии, «поменяли на ПК»', run: async page => {
+      const r = await page.evaluate(async stub => {
+        const out = {}, B = stub + '/k/test', wait = async (f, ms = 8000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await new Promise(r => setTimeout(r, 50)); } return true; };
+        const keep = [genCfg.sdUrl, BR.base, BR.at, BR.cats]; genCfg.sdUrl = B; BR.base = B; BR.at = Date.now(); BR.cats = 2;
+        if (xf) xfCancel();
+        const D0 = doc, nTabs = TABS.list.length, keepName = doc.fileName, dir = 'в' + Date.now(), nm = dir + '/Мини.png';
+        let keepDir = null; try { keepDir = localStorage.getItem(CATS_DIR); } catch (_) {}
+        await fetch(B + '/files/mkdir?p=' + encodeURIComponent(dir + '/пусто'), { method: 'POST' });
+        try {
+          homeEl(); catsStatusPaint();
+          out.dot = document.querySelector('#home [data-h="cats"] .cdot').classList.contains('ok') && /на связи/.test($('#mCats').textContent);
+          out.saved = await catsWrite(doc, nm, -1);
+          await new Promise(r => setTimeout(r, 1100)); out.saved2 = await catsWrite(doc, nm, doc.pc.mtime);   // second save — the first one is a version now
+          localStorage.setItem(CATS_DIR, dir); catsDialog('open');
+          out.up = await wait(() => !!document.querySelector('.dlgcats .ctr.up'));
+          out.thumb = await wait(() => !!document.querySelector('.dlgcats .ctr i.th img'));
+          const vb = await wait(() => !!document.querySelector('.dlgcats .ctv')); out.verBtn = vb;
+          if (vb) document.querySelector('.dlgcats .ctv').click();
+          out.verList = await wait(() => [...document.querySelectorAll('.dlgcats .ctl .ctr')].some(b => /Проявка/.test(b.textContent)));
+          const row = [...document.querySelectorAll('.dlgcats .ctl .ctr')].find(b => /Проявка/.test(b.textContent));
+          if (row) row.click();
+          out.verOpened = await wait(() => doc !== D0 && /версия/.test(docLabel(doc)) && !doc.pc);
+          if (doc !== D0) { tabClose(); await wait(() => TABS.list.length === nTabs, 5000); const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0); }
+          out.backTabs = TABS.list.length === nTabs;
+          localStorage.setItem(CATS_DIR, dir + '/пусто'); catsDialog('open');
+          out.emptyHint = await wait(() => { const l = document.querySelector('.dlgcats .ctl'); return !!l && /пусто/.test(l.textContent) && !!l.querySelector('.ctr.up'); });
+          const upb = document.querySelector('.dlgcats .ctr.up'); if (upb) upb.click();
+          out.wentUp = await wait(() => [...document.querySelectorAll('.dlgcats .ctl b')].some(b => b.textContent === 'Мини.png'));
+          document.querySelectorAll('.scrim').forEach(x => x.remove());
+          await fetch(stub + '/_catsedit?p=' + encodeURIComponent(nm), { method: 'POST' });
+          await catsFreshCheck(true);
+          out.fresh = /поменяли на компьютере/.test(($('#toast') || {}).textContent || '') && !!document.querySelector('#toast .tact');
+        } finally { D0.pc = null; D0.fileName = keepName; [genCfg.sdUrl, BR.base, BR.at, BR.cats] = keep; try { if (keepDir == null) localStorage.removeItem(CATS_DIR); else localStorage.setItem(CATS_DIR, keepDir); } catch (_) {}
+          document.querySelectorAll('.scrim').forEach(x => x.remove()); const t = $('#toast'); if (t) t.hidden = true; tabsRender(); }
+        return out; }, STUB);
+      for (const [k, v] of Object.entries(r)) check(v, 'Облачная папка №164: не так — ' + k);
+  }},
+
+  { name: 'Вкладка с ✕ и при одном документе; облачная папка без связи — причина и «Повторить»', run: async page => {
       const r = await page.evaluate(async () => {
         const out = {}; tabsRender(); out.tabs = !$('#tabs').hidden && !!document.querySelector('#tabs .tab.on .tx');
         homeEl(); out.homeBtn = !!document.querySelector('#home [data-h="cats"]');

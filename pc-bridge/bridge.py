@@ -340,7 +340,7 @@ def net_proxy(h, body):
 
 # ---------- «Выделить объект» на видеокарте: BiRefNet_HR (birefnet/subject.py) ----------
 _subj = None
-# ---------- «Каты на ПК»: рабочая папка, которую Проявка на iPad открывает и куда сохраняет ----------
+# ---------- «Облако» (бывш. «Каты на ПК»): рабочая папка, которую Проявка на iPad открывает и куда сохраняет ----------
 # Папка по умолчанию — Документы\Проявка; другую можно вписать одной строкой в cats-folder.txt рядом с мостом.
 # Перед перезаписью прежний файл откладывается в _версии (последние 5 на файл) — страховка от случайной перезаписи.
 CATS_EXT = ('.psd', '.psb', '.png', '.jpg', '.jpeg', '.webp')
@@ -364,30 +364,131 @@ def cats_list(rel):
     if not os.path.isdir(d): raise FileNotFoundError('папки нет')
     items = []
     for e in os.scandir(d):
-        if e.name.startswith('.') or e.name == VERSIONS or e.name.endswith('.part'): continue
+        if e.name.endswith('.part'):
+            try:
+                if time.time() - e.stat().st_mtime > 3600: os.remove(e.path)
+            except OSError: pass
+            continue
+        if e.name.startswith('.') or e.name == VERSIONS: continue
         try:
             if e.is_dir(): items.append({'name': e.name, 'dir': True, 'mtime': _mt(e.path)})
             elif e.name.lower().endswith(CATS_EXT): st = e.stat(); items.append({'name': e.name, 'dir': False, 'size': st.st_size, 'mtime': int(st.st_mtime * 1000)})
         except OSError: pass
     return {'root': os.path.basename(root), 'path': '' if d == root else os.path.relpath(d, root).replace('\\', '/'), 'items': items}
-def cats_put(rel, data, base, force):
+_cats_locks = {}
+VER_KEEP = 6  # версий на файл в _версии
+def _verdir(f): return os.path.join(os.path.dirname(f), VERSIONS)
+def _vername(f, ms):
+    stem, ext = os.path.splitext(os.path.basename(f)); return stem + time.strftime(' %Y-%m-%d %H-%M-%S', time.localtime(ms / 1000)) + ext
+def _vermeta(vd, upd=None):  # кто сохранил версию: «Проявка» (айпад / этот ПК) — остальное записал кто-то на ПК (Фотошоп)
+    mf = os.path.join(vd, '.who.json')
+    try: m = json.load(open(mf, encoding='utf-8'))
+    except Exception: m = {}
+    if upd is not None:
+        m.update(upd); live = set(os.listdir(vd)); m = {k: v for k, v in m.items() if k in live}
+        try: json.dump(m, open(mf, 'w', encoding='utf-8'), ensure_ascii=False)
+        except Exception: pass
+    return m
+def _verkeep(f, ms, who=None):  # копия файла в _версии; имя по времени файла — одна и та же версия не плодится
+    vd = _verdir(f); os.makedirs(vd, exist_ok=True); nm = _vername(f, ms)
+    import shutil; shutil.copy2(f, os.path.join(vd, nm))
+    stem, ext = os.path.splitext(os.path.basename(f))
+    old = sorted(x for x in os.listdir(vd) if x.startswith(stem + ' ') and x.endswith(ext) and len(x) == len(stem) + 20 + len(ext))
+    for x in old[:-VER_KEEP]:
+        try: os.remove(os.path.join(vd, x))
+        except OSError: pass
+    _vermeta(vd, {nm: who} if who else {})
+def cats_put(rel, data, base, force, who='iPad'):
     root, f = cats_path(rel)
+    with _lock: lk = _cats_locks.setdefault(os.path.normcase(f), __import__('threading').Lock())
+    with lk: return _cats_put(root, f, data, base, force, who)
+def _cats_put(root, f, data, base, force, who):
     if not f.lower().endswith(CATS_EXT): raise ValueError('сохраняются только PSD и картинки')
     if os.path.isfile(f):
         cur = _mt(f)
         if not force and abs(cur - base) > 2: return 409, {'error': 'файл на компьютере изменился', 'mtime': cur, 'size': os.path.getsize(f)}
-        vd = os.path.join(os.path.dirname(f), VERSIONS); os.makedirs(vd, exist_ok=True)
-        stem, ext = os.path.splitext(os.path.basename(f))
-        try: import shutil; shutil.copy2(f, os.path.join(vd, stem + time.strftime(' %Y-%m-%d %H-%M-%S', time.localtime(cur / 1000)) + ext))
+        try: _verkeep(f, cur)  # то, что лежало, — в _версии (если это прошлое сохранение Проявки, копия уже там под тем же именем)
         except Exception as e: p('Не отложила прежнюю версию:', e)
-        old = sorted(x for x in os.listdir(vd) if x.startswith(stem + ' ') and x.endswith(ext))
-        for x in old[:-5]:
-            try: os.remove(os.path.join(vd, x))
-            except OSError: pass
     else: os.makedirs(os.path.dirname(f), exist_ok=True)
-    open(f + '.part', 'wb').write(data); os.replace(f + '.part', f)
-    p(time.strftime('%H:%M:%S'), 'Каты: сохранено с iPad', os.path.relpath(f, root), f'{len(data) / 1048576:.1f} МБ')
-    return 200, {'ok': True, 'mtime': _mt(f), 'size': len(data)}
+    tmp = f + '.' + secrets.token_hex(3) + '.part'
+    try:
+        with open(tmp, 'wb') as fh: fh.write(data)
+        os.replace(tmp, f)
+    except Exception:
+        try: os.remove(tmp)
+        except OSError: pass
+        raise
+    ms = _mt(f)
+    try: _verkeep(f, ms, 'Проявка · ' + who)  # 29.11: и само сохранение — в _версии: если Фотошоп потом затрёт файл, работа с айпада не пропадёт
+    except Exception as e: p('Не отложила копию сохранения:', e)
+    p(time.strftime('%H:%M:%S'), 'Облако: сохранено с ' + who, os.path.relpath(f, root), f'{len(data) / 1048576:.1f} МБ')
+    return 200, {'ok': True, 'mtime': ms, 'size': len(data)}
+def cats_versions(rel):
+    _, f = cats_path(rel); vd = _verdir(f)
+    if not os.path.isdir(vd): return {'items': []}
+    stem, ext = os.path.splitext(os.path.basename(f)); meta = _vermeta(vd)
+    cur = _mt(f) if os.path.isfile(f) else 0; out = []
+    for x in sorted(os.listdir(vd), reverse=True):
+        if not (x.startswith(stem + ' ') and x.endswith(ext) and len(x) == len(stem) + 20 + len(ext)): continue
+        try: t = int(time.mktime(time.strptime(x[len(stem) + 1:len(stem) + 20], '%Y-%m-%d %H-%M-%S')) * 1000)
+        except ValueError: continue
+        out.append({'v': x, 'mtime': t, 'size': os.path.getsize(os.path.join(vd, x)), 'who': meta.get(x) or 'на компьютере', 'current': abs(t - cur) < 1000})
+    return {'items': out}
+def cats_ver_path(rel, v):
+    _, f = cats_path(rel); stem, ext = os.path.splitext(os.path.basename(f))
+    if not v or '/' in v or '\\' in v or v.startswith('.') or not (v.startswith(stem + ' ') and v.endswith(ext)): raise ValueError('нет такой версии')
+    fv = os.path.join(_verdir(f), v)
+    if not os.path.isfile(fv): raise FileNotFoundError('версии нет')
+    return fv
+_thumb_sem = __import__('threading').Semaphore(2)
+def cats_thumb(rel, w):  # миниатюра JPEG из сведённой картинки PSD / PNG / JPEG; кэш рядом с мостом
+    import hashlib
+    _, f = cats_path(rel)
+    if not os.path.isfile(f): raise FileNotFoundError('файла нет')
+    w = max(64, min(int(w or 240), 512)); key = hashlib.sha1(f'{os.path.normcase(f)}|{_mt(f)}|{w}'.encode()).hexdigest()
+    td = os.path.join(HERE, 'thumbs'); tf = os.path.join(td, key + '.jpg')
+    if os.path.isfile(tf): return open(tf, 'rb').read()
+    with _thumb_sem:
+        from PIL import Image
+        im = Image.open(f); im.draft('RGB', (w * 2, w * 2))
+        if im.mode in ('RGBA', 'LA', 'P', 'PA'):
+            im = im.convert('RGBA'); bg = Image.new('RGB', im.size, (255, 255, 255)); bg.paste(im, mask=im.split()[3]); im = bg
+        else: im = im.convert('RGB')
+        im.thumbnail((w, w)); import io; b = io.BytesIO(); im.save(b, 'JPEG', quality=82); data = b.getvalue()
+    try:
+        os.makedirs(td, exist_ok=True); open(tf, 'wb').write(data)
+        old = sorted((os.path.getmtime(os.path.join(td, x)), x) for x in os.listdir(td))
+        for _, x in old[:-800]: os.remove(os.path.join(td, x))
+    except Exception: pass
+    return data
+def cats_api(act, q, body, method, who):
+    """«Облако» (папка на ПК). → (код, байты, тип, доп. заголовки). Тот же код гоняют тесты (tests/stub.py)."""
+    rel = (q.get('p') or [''])[0]
+    J = lambda code, o: (code, json.dumps(o, ensure_ascii=False).encode(), 'application/json', {})
+    try:
+        if act == '/files/list': return J(200, cats_list(rel))
+        if act == '/files/stat':
+            _, f = cats_path(rel)
+            if not os.path.isfile(f): return J(404, {'error': 'файла нет'})
+            return J(200, {'mtime': _mt(f), 'size': os.path.getsize(f)})
+        if act == '/files/get':
+            _, f = cats_path(rel)
+            if not os.path.isfile(f): return J(404, {'error': 'файла нет'})
+            return 200, open(f, 'rb').read(), 'application/octet-stream', {'X-Mtime': str(_mt(f)), 'Access-Control-Expose-Headers': 'X-Mtime'}
+        if act == '/files/thumb':
+            return 200, cats_thumb(rel, (q.get('w') or ['240'])[0]), 'image/jpeg', {'Cache-Control': 'max-age=86400'}
+        if act == '/files/versions': return J(200, cats_versions(rel))
+        if act == '/files/getver':
+            fv = cats_ver_path(rel, (q.get('v') or [''])[0])
+            return 200, open(fv, 'rb').read(), 'application/octet-stream', {}
+        if act == '/files/put' and method == 'POST':
+            code, o = cats_put(rel, body or b'', int((q.get('base') or ['0'])[0] or 0), (q.get('force') or ['0'])[0] == '1', who); return J(code, o)
+        if act == '/files/mkdir' and method == 'POST':
+            _, d = cats_path(rel); os.makedirs(d, exist_ok=True); return J(200, {'ok': True})
+        return J(404, {'error': 'нет такой команды'})
+    except FileNotFoundError as e: return J(404, {'error': str(e)})
+    except ValueError as e: return J(400, {'error': str(e)})
+    except Exception as e: p('Облако — ошибка:', act, e); return J(500, {'error': str(e)})
 
 def subject_mod():
     global _subj
@@ -414,6 +515,9 @@ class H(BaseHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Headers', self.headers.get('Access-Control-Request-Headers') or 'Content-Type')
         self.send_header('Access-Control-Allow-Private-Network', 'true'); self.send_header('Access-Control-Max-Age', '600')
     def reply(self, code, body=b'', ctype='application/json'):
+        if code >= 400 and '/files/' in self.path:  # 29.11: ошибки «Катов» видны в логе (без ключа)
+            try: p(time.strftime('%H:%M:%S'), 'Облако:', self.command, self.path.replace(TOKEN, '…').split('?')[0][-30:], '→', code, body[:120].decode('utf-8', 'replace'), '· с', self.client_address[0])
+            except Exception: pass
         self.send_response(code); self.cors(); self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(body))); self.end_headers()
         if body: self.wfile.write(body)
     def do_OPTIONS(self):
@@ -429,7 +533,7 @@ class H(BaseHTTPRequestHandler):
             return self.reply(403, json.dumps({'error': 'нужен адрес с ключом моста'}, ensure_ascii=False).encode())
         path = self.path[len(PREFIX):]
         if path == '/bridge/ping':
-            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': True, 'lama': direct_state('lama')}, ensure_ascii=False).encode())
+            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 2, 'lama': direct_state('lama')}, ensure_ascii=False).encode())
         if path == '/proyavka/sdstart':
             try: st = sd_start(); return self.reply(200, json.dumps({'state': st}).encode())
             except Exception as e: return self.reply(500, json.dumps({'error': str(e)}, ensure_ascii=False).encode())
@@ -445,25 +549,13 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 p('Выделение объекта — ошибка:', e); return self.reply(500, json.dumps({'error': str(e)}, ensure_ascii=False).encode())
         n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else None
-        if path.startswith('/files/'):  # «Каты на ПК»
-            q = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query); rel = (q.get('p') or [''])[0]; act = urllib.parse.urlsplit(path).path
-            J = lambda code, o: self.reply(code, json.dumps(o, ensure_ascii=False).encode())
-            try:
-                if act == '/files/list': return J(200, cats_list(rel))
-                if act == '/files/get':
-                    _, f = cats_path(rel)
-                    if not os.path.isfile(f): return J(404, {'error': 'файла нет'})
-                    data = open(f, 'rb').read()
-                    self.send_response(200); self.cors(); self.send_header('Content-Type', 'application/octet-stream'); self.send_header('Content-Length', str(len(data)))
-                    self.send_header('X-Mtime', str(_mt(f))); self.send_header('Access-Control-Expose-Headers', 'X-Mtime'); self.end_headers(); self.wfile.write(data); return
-                if act == '/files/put' and self.command == 'POST':
-                    code, o = cats_put(rel, body or b'', int((q.get('base') or ['0'])[0] or 0), (q.get('force') or ['0'])[0] == '1'); return J(code, o)
-                if act == '/files/mkdir' and self.command == 'POST':
-                    _, d = cats_path(rel); os.makedirs(d, exist_ok=True); return J(200, {'ok': True})
-                return J(404, {'error': 'нет такой команды'})
-            except FileNotFoundError as e: return J(404, {'error': str(e)})
-            except ValueError as e: return J(400, {'error': str(e)})
-            except Exception as e: p('Каты — ошибка:', e); return J(500, {'error': str(e)})
+        if path.startswith('/files/'):  # «Облако» — рабочая папка на ПК
+            u = urllib.parse.urlsplit(path)
+            code, data, ctype, hd = cats_api(u.path, urllib.parse.parse_qs(u.query), body, self.command, 'этого ПК' if self.client_address[0] in ('127.0.0.1', '::1') else 'iPad')
+            if not hd: return self.reply(code, data, ctype)
+            self.send_response(code); self.cors(); self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(data)))
+            for k, v in hd.items(): self.send_header(k, v)
+            self.end_headers(); self.wfile.write(data); return
         if path.startswith('/plugin/'):
             parts = [urllib.parse.unquote(x) for x in path.split('?')[0].split('/')[2:]]
             pid = parts[0] if parts else ''
