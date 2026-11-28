@@ -6417,7 +6417,7 @@ function layersChanged(){ structVer++; try{ maskColorSync(); }catch(e){} try{ if
         const nm=document.createElement('div'); nm.style.minWidth='0'; let mcg=null;
         if (L.mask){ mcg=thumbFor(L,true); mcg.classList.toggle('sel', i===doc.active && doc.editMask); mcg.style.opacity=L.mask.enabled?1:.4;
           mcg.onclick=e=>{ e.stopPropagation(); doc.active=doc.layers.indexOf(L); doc.editMask=true; layersChanged(); toast('Рисуешь по маске группы: чёрный скрывает, белый и ластик возвращают',2600); };
-          mcg.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); if (e.pointerType==='touch' || panelBusy()) return; pickClear(); doc.active=doc.layers.indexOf(L); doc.editMask=true; layersChanged(); openMaskMenu(); }); }
+          mcg.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); if (e.pointerType==='touch' || panelBusy()) return; pickClear(); doc.active=doc.layers.indexOf(L); doc.editMask=true; layersChanged(); openMaskMenu(e.clientX, e.clientY); }); }
         else nm.style.gridColumn='span 2';
         nm.innerHTML='<div class="nm"></div><div class="meta"></div>';
         nm.firstChild.textContent=L.name; nm.lastChild.textContent=n+' сл. · '+Math.round(L.opacity*100)+'% · '+(L.blend==='pass'?'Сквозной':(BLENDS.find(b=>b[0]===L.blend)||BLENDS[0])[1]);
@@ -6430,7 +6430,7 @@ function layersChanged(){ structVer++; try{ maskColorSync(); }catch(e){} try{ if
       row.append(eye, tc);
       if (L.mask){ const mc=thumbFor(L,true); mc.classList.toggle('sel', i===doc.active && doc.editMask); mc.style.opacity=L.mask.enabled?1:.4;
         mc.onclick=e=>{ e.stopPropagation(); if (e.ctrlKey||e.metaKey){ selFromLayer(L,true, e.shiftKey?'add':e.altKey?'sub':'new'); return; } if (e.shiftKey){ setProp(L.mask,'enabled',!L.mask.enabled); layersChanged(); requestRender(); return; } doc.active=doc.layers.indexOf(L); doc.editMask=true; layersChanged(); toast('Рисуешь по маске: чёрный скрывает, белый и ластик возвращают',2600); };
-        mc.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); if (e.pointerType==='touch' || panelBusy()) return; pickClear(); doc.active=doc.layers.indexOf(L); doc.editMask=true; layersChanged(); openMaskMenu(); }); // №151 like Photoshop: right click on the mask
+        mc.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); if (e.pointerType==='touch' || panelBusy()) return; pickClear(); doc.active=doc.layers.indexOf(L); doc.editMask=true; layersChanged(); openMaskMenu(e.clientX, e.clientY); }); // №151 like Photoshop: right click on the mask
         row.append(mc); }
       const nm=document.createElement('div'); nm.style.minWidth='0'; if (!L.mask) nm.style.gridColumn='span 2';
       nm.innerHTML='<div class="nm"></div><div class="meta"></div>';
@@ -6481,21 +6481,21 @@ $('#lyAdd').onclick=()=>insertLayer(newLayer('Слой '+(doc.layers.filter(x=>!
 $('#lyGroup').onclick=makeGroup;
 $('#lyDup').onclick=dupLayer; $('#lyDel').onclick=deleteLayer; $('#lyMore').onclick=e=>{ if (!$('#lyCtx').hidden){ $('#lyCtx').hidden=true; return; } const r=e.currentTarget.getBoundingClientRect(); layerMore(r.left, r.bottom+4); };
 $('#lyMerge').onclick=mergeDown; 
-$('#lyMask').onclick=()=>{ if(!AL().mask){ toggleMask(); return; } openMaskMenu(); };
-function openMaskMenu(){
-  const L=AL(), onMask=doc.editMask, g=isGroup(L);
-  const items=[[onMask?(g?'Закончить с маской':'Рисовать по слою'):'Рисовать по маске', ()=>{ doc.editMask=!onMask; layersChanged(); if(!onMask) toast('Рисуешь по маске: чёрный скрывает, белый и ластик возвращают',2600); }, '', onMask?(g?'Вернуться к группе':'Кисть снова рисует по картинке'):'Кисть скрывает, ластик возвращает'],
-     ['Инвертировать', ()=>invertMask(), '', 'Скрытое станет видимым и наоборот · ⌘I'],
-     [L.mask.enabled?'Выключить маску':'Включить маску', ()=>{ setProp(L.mask,'enabled',!L.mask.enabled); layersChanged(); }, '', L.mask.enabled?(g?'Временно показать группу целиком':'Временно показать слой целиком'):'Снова скрыть замаскированное'],
-     ['Размытие маски…', ()=>maskBlurOpen(), '', 'Растушевать край маски: ползунок в пикселях, видно сразу'],
-     ...(g||L.kind==='adj'?[]:[['Применить к слою', ()=>removeMask(true), '', 'Скрытое стирается со слоя, маска исчезает']]),
-     ['Удалить маску', ()=>removeMask(false), 'dg', g?'Группа снова видна целиком':'Слой снова виден целиком'],
-     ['Закрыть', null, 'close']];
-  const d=dialog(`<div class="mhead"><div class="mprev"></div><div><h3>${g?'Маска группы':'Маска слоя'}</h3><p class="mname"></p></div></div>`, items, {list:true});
-  d.querySelector('.mname').textContent='«'+L.name+'»'+(L.mask.enabled?'':' · выключена');
-  const k=Math.min(144/doc.w, 144/doc.h), c=mk(Math.max(1,Math.round(doc.w*k)), Math.max(1,Math.round(doc.h*k))), x=ctx2(c);
-  x.fillStyle='#000'; x.fillRect(0,0,c.width,c.height); x.imageSmoothingQuality='high'; x.drawImage(L.mask.canvas,0,0,c.width,c.height);
-  d.querySelector('.mprev').append(c);
+$('#lyMask').onclick=e=>{ if(!AL().mask){ toggleMask(); return; } if (!$('#lyCtx').hidden && $('#lyCtx .aih[data-mm]')){ $('#lyCtx').hidden=true; return; } openMaskMenu(0,0,e.currentTarget); };
+function openMaskMenu(x, y, anchor){ // №152: a compact menu at the mask (was a full-screen window); «Применить к слою» first
+  const L=AL(); if (!L || !L.mask) return; const onMask=doc.editMask, g=isGroup(L), m=$('#lyCtx'); m.textContent='';
+  const head=document.createElement('div'); head.className='aih'; head.dataset.mm='1'; head.textContent=(g?'Маска группы':'Маска')+' «'+L.name+'»'+(L.mask.enabled?'':' · выключена'); m.append(head);
+  const B=(t,k,fn,cls)=>{ const b=document.createElement('button'); b.innerHTML='<span></span><small></small>'; b.firstChild.textContent=t; b.lastChild.textContent=k||''; if (cls) b.className=cls;
+    b.onclick=()=>{ m.hidden=true; if (!panelBusy()) fn(); }; m.append(b); };
+  if (!g && L.kind!=='adj') B('Применить к слою','',()=>removeMask(true));
+  B('Размытие маски…','',maskBlurOpen);
+  B(onMask?(g?'Закончить с маской':'Рисовать по слою'):'Рисовать по маске','',()=>{ doc.editMask=!onMask; layersChanged(); if(!onMask) toast('Рисуешь по маске: чёрный скрывает, белый и ластик возвращают',2600); });
+  B('Инвертировать', IS_DESK?'Ctrl+I':'', ()=>invertMask());
+  B(L.mask.enabled?'Выключить маску':'Включить маску', IS_DESK?'Shift+клик':'', ()=>{ setProp(L.mask,'enabled',!L.mask.enabled); layersChanged(); requestRender(); });
+  B('Удалить маску','',()=>removeMask(false),'dg');
+  closePops('lyCtx'); m.hidden=false; const r=m.getBoundingClientRect();
+  if (anchor){ const a=anchor.getBoundingClientRect(); x=a.left+a.width/2-r.width/2; y=a.top-r.height-6; if (y<8) y=a.bottom+6; }
+  m.style.left=Math.max(8,Math.min(x, innerWidth-r.width-8))+'px'; m.style.top=Math.max(8,Math.min(y, innerHeight-r.height-8))+'px';
 }
 const escapeHtml = s => s.replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function showLayers(on){ const p=$('#layers'); p.hidden=!on; setTimeout(()=>{ try{ tabsLayout(); }catch(_){} },30); stage.classList.toggle('lyopen', on); for(const b of ['#bLayers','#bLayers2']) $(b).classList.toggle('on',on); if(on&&doc){ doc.layers.forEach(L=>{ if(!isGroup(L)) thumbFor(L,false); if(L.mask)thumbFor(L,true);}); layersChanged(); } }
@@ -6772,7 +6772,7 @@ $('#bAI').onclick=e=>{ e.stopPropagation(); closePops('aimenu'); const m=$('#aim
 document.querySelectorAll('#aimenu [data-a]').forEach(b=>b.onclick=()=>{ closePops(); const a=b.dataset.a; if (!doc) return; if (a!=='set' && aip && !aiSettle()) return;
   if (xf){ toast('Сначала примени или отмени трансформ'); return; }
   ({gen:()=>genOpen(), sd:()=>genOpen('sd'), sdq:()=>sdQuick(), sdq2:()=>sdQuick({x1:true}), sketch:sketchRender, lift:objLift, ai:()=>inpaintFromSel(), fit:fitIntoScene, expand:expandDialog, detail:()=>cropOpen({detail:true}), critic:artDirector, aiedit:()=>{ if ($('#aiedit').hidden) aeOpen(); else aeClose(); }, rmbg:rmbgOpen, pose:poseRefOpen, set:genSettings})[a](); });
-document.addEventListener('pointerdown',e=>{ if(!e.target.closest('.pop,#swatch,#bMenu,#bAI,#bImg,.tgm,.pickHere,#lyMore')) closePops(); },true);
+document.addEventListener('pointerdown',e=>{ if(!e.target.closest('.pop,#swatch,#bMenu,#bAI,#bImg,.tgm,.pickHere,#lyMore,#lyMask')) closePops(); },true);
 document.addEventListener('pointerdown',e=>{ const a=document.activeElement; if (a && a.matches && a.matches('input,textarea') && !e.target.closest('input,textarea,select,label,.dlg') && (e.target.closest('#stage canvas,.ly,#layers') || e.target.tagName==='CANVAS')) a.blur(); },true);
 document.addEventListener('keydown',e=>{ if (e.key==='Escape' && !$('#lyCtx').hidden) $('#lyCtx').hidden=true; });
 $('#bImg').onclick=e=>{ e.stopPropagation(); closePops('imgmenu'); const m=$('#imgmenu'); if (!m.hidden){ m.hidden=true; return; }
@@ -10288,7 +10288,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-28 · №151 Ctrl+X, маска: применить и размыть, AI Edit прячется вторым нажатием'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-28 · №152 меню маски компактное, «Применить к слою» первым'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

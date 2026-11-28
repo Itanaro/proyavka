@@ -763,6 +763,17 @@ const steps = [
       check(r.applied && r.maskBack, '«Применить маску» не стёрла скрытое или отмена не вернула маску');
   }},
 
+  { name: 'Меню маски: маленькое у кнопки, первый пункт «Применить к слою», второе нажатие закрывает', run: async page => {
+      const r = await page.evaluate(async () => {
+        if (sel) deselect(); const L = newLayer('Меню маски'); insertLayer(L, doc.layers.length); L.mask = newMask(L); layersChanged(); showLayers(true);
+        const b = $('#lyMask'); b.click(); const m = $('#lyCtx'), first = m.querySelector('button span').textContent, h = m.getBoundingClientRect().height, open = !m.hidden;
+        b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.click(); const closed = m.hidden;
+        L.mask = null; doc.active = doc.layers.indexOf(L); deleteLayer(); return { first, h, open, closed, vh: innerHeight }; });
+      check(r.open && r.first === 'Применить к слою', 'первый пункт не «Применить к слою»: ' + r.first);
+      check(r.h < r.vh * 0.6, `меню слишком высокое: ${Math.round(r.h)} px из ${r.vh}`);
+      check(r.closed, 'второе нажатие на кнопку маски не закрыло меню');
+  }},
+
   { name: 'AI Edit: второе нажатие на значок прячет панель', run: async page => {
       const r = await page.evaluate(async () => {
         const b = document.querySelector('#airail [data-ai="aiedit"]'), w = $('#aiedit'); aeClose();
