@@ -273,7 +273,7 @@ kbd{font-family:var(--mono);font-size:11.5px;color:var(--accent);background:rgba
 .dlgcats .ctr{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 10px;border-radius:9px;min-height:44px}
 .dlgcats .ctr:hover,.dlgcats .ctr.on{background:var(--panel-2)} .dlgcats .ctr i{flex:none;width:38px;font-style:normal;font-size:10px;font-weight:600;text-align:center;padding:3px 0;border-radius:6px;background:var(--panel-2);color:var(--muted)}
 .dlgcats .ctr.dir i{background:transparent;font-size:18px} .dlgcats .ctr b{flex:1;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .dlgcats .ctr small{flex:none;color:var(--muted);font-size:11px}
-.dlgcats .ctm{color:var(--muted);font-size:13px;padding:12px} .dlgcats .ctn{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-size:12px;color:var(--muted)}
+.dlgcats .ctm{color:var(--muted);font-size:13px;padding:12px} .dlgcats .ctry{display:block;margin-top:10px;height:40px;padding:0 16px;border-radius:10px;background:var(--soft);color:var(--fg);box-shadow:inset 0 0 0 1px var(--line-soft)} .dlgcats .ctn{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-size:12px;color:var(--muted)}
 .dlgcats .ctn input{height:38px;border-radius:9px;border:1px solid var(--line);background:var(--field);color:var(--fg);padding:0 10px;font-size:14px}
 .dlg.narrow{width:min(400px,100%)}
 .dlg.wide{width:min(820px,100%)}
@@ -7779,7 +7779,7 @@ async function tabsBoot(){ // documents that were open last time come back as ta
   tabsRender(); tabsPersist();
 }
 function tabsRender(){
-  const box=$('#tabs'); if (!box) return; const show = TABS.list.length>1 || (IS_DESK && TABS.list.length>0);
+  const box=$('#tabs'); if (!box) return; const show = TABS.list.length>0; // №162: on the iPad too — the ✕ closes to «Начало», the badge says where the document lives
   box.hidden=!show; if (!show){ tabsLayout(); return; } box.textContent='';
   for (const t of TABS.list){ const b=document.createElement('div'); b.className='tab'+(t===TABS.cur?' on':'')+(t.parked||!t.doc?' parked':''); b.title=(t.name||'Без названия')+(t.parked?' · не в памяти, откроется с диска':'');
     const nm=document.createElement('span'); nm.className='tn'; nm.textContent=(t===TABS.cur&&doc?docLabel(doc):(t.file||t.name))||'Без названия';
@@ -8382,10 +8382,15 @@ const catsSize=n=> n>=1048576 ? (n/1048576).toFixed(n>=104857600?0:1).replace('.
 const catsDate=t=>{ const d=new Date(t), hm=d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}); return d.toDateString()===new Date().toDateString() ? 'сегодня '+hm : d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})+' '+hm; };
 const catsJoin=(a,b)=> [a,b].filter(Boolean).join('/');
 const catsName=p=> String(p).split('/').pop();
+const CATS_TRY=[]; // №162: what each try to the PC did — said in the window when the folder does not load
+const catsVia=b=> b && b===clean(genCfg.sdRemote) && b!==clean(genCfg.sdUrl) ? 'через Tailscale' : b===BR.local && BR.local ? 'этот компьютер' : 'по домашней сети';
 async function catsFetch(path, opt={}, ms=30000){
   let base=sdBase(); if (!base){ if (IS_DESK && typeof pcAutoConnect==='function') try{ await pcAutoConnect(); }catch(_){} base=sdBase()||await bridgePick(true); }
-  if (!base) throw new Error('nobridge');
-  const go=async b=>{ const ctl=new AbortController(), T=setTimeout(()=>ctl.abort(), ms); try{ return await fetch(b+path, Object.assign({cache:'no-store'}, opt, {signal:ctl.signal})); } finally{ clearTimeout(T); } };
+  if (!base){ CATS_TRY.push({via:'', why:(clean(genCfg.sdUrl)||clean(genCfg.sdRemote)) ? 'ни один адрес компьютера не ответил на проверку' : 'адрес компьютера не задан'}); throw new Error('nobridge'); }
+  const go=async b=>{ const ctl=new AbortController(), T=setTimeout(()=>ctl.abort(), ms), t0=Date.now();
+    try{ const r=await fetch(b+path, Object.assign({cache:'no-store'}, opt, {signal:ctl.signal})); return r; }
+    catch(e){ CATS_TRY.push({via:catsVia(b), why: e.name==='AbortError' ? 'не ответил за '+Math.round((Date.now()-t0)/1000)+' с' : 'не пускает — сеть или сертификат ('+(e.message||e.name)+')'}); throw e; }
+    finally{ clearTimeout(T); } };
   try{ return await go(base); }
   catch(e){ const nb=await bridgePick(true); if (nb && nb!==base){ try{ return await go(nb); }catch(_){} } throw new Error('offline'); } }
 const catsWhy=e=> e.message==='nobridge' ? 'Проявка ещё не знает адрес компьютера: ✦ ИИ → Настройки генерации → Свой ПК' : e.message==='offline' ? 'компьютер не отвечает — включён? мост запущен?' : (e.message||'ошибка');
@@ -8404,11 +8409,21 @@ async function catsDialog(mode){
   d.classList.add('dlgcats');
   const crumbs=d.querySelector('.ctp'), list=d.querySelector('.ctl'), inp=d.querySelector('.ctn input');
   if (inp){ inp.value=doc.pc ? catsName(doc.pc.path).replace(/\.(png|jpe?g|webp)$/i,'.psd') : safeName()+'.psd'; inp.onkeydown=e=>{ e.stopPropagation(); if (e.key==='Enter') d.querySelector('.actions .pri').click(); }; }
-  const msg=t=>{ list.innerHTML=''; const p=document.createElement('p'); p.className='ctm'; p.textContent=t; list.append(p); };
+  const msg=t=>{ list.innerHTML=''; const p=document.createElement('p'); p.className='ctm'; p.textContent=t; list.append(p); return p; };
+  let gen=0;
   async function load(rel){
-    msg('Загружаю…'); let j;
-    try{ const r=await catsFetch('/files/list?p='+encodeURIComponent(rel)); j=await r.json().catch(()=>({})); if (!r.ok) throw new Error(r.status===404 && /list/.test(r.url) && !j.error ? 'мост на компьютере старый — обнови его' : (j.error||'HTTP '+r.status)); }
-    catch(e){ if (rel && e.message!=='offline' && e.message!=='nobridge') return load(''); msg('Не открылось: '+catsWhy(e)); return; }
+    const my=++gen; CATS_TRY.length=0; let j;
+    const p0=msg('Связываюсь с компьютером…'), t0=Date.now(), tick=setInterval(()=>{ if (my===gen && p0.isConnected) p0.textContent='Связываюсь с компьютером… '+Math.round((Date.now()-t0)/1000)+' с'; }, 1000);
+    try{ const r=await catsFetch('/files/list?p='+encodeURIComponent(rel), {}, 9000); if (my!==gen) return; p0.textContent='Читаю папку…';
+      j=await Promise.race([r.json().catch(()=>({})), new Promise((_,no)=>setTimeout(()=>no(new Error('компьютер начал отвечать и замолчал')), 9000))]);
+      if (!r.ok) throw new Error(r.status===404 && /list/.test(r.url) && !j.error ? 'мост на компьютере старый — обнови его' : (j.error||'HTTP '+r.status)); }
+    catch(e){ clearInterval(tick); if (my!==gen || !d.isConnected) return; if (rel && e.message!=='offline' && e.message!=='nobridge') return load('');
+      const p=msg('Не открылось: '+catsWhy(e)); // №162: say what was tried, and let her try again without closing the window
+      if (CATS_TRY.length){ const u=document.createElement('small'); u.style.cssText='display:block;margin-top:6px;opacity:.8';
+        u.textContent=CATS_TRY.map(x=>(x.via?'Компьютер '+x.via+': ':'')+x.why).join(' · '); p.append(u); }
+      const b=document.createElement('button'); b.className='ctry'; b.textContent='↻ Повторить';
+      b.onclick=()=>{ BR.at=0; load(rel); }; p.append(b); return; }
+    clearInterval(tick); if (my!==gen || !d.isConnected) return;
     cur=j.path||''; try{ localStorage.setItem(CATS_DIR, cur); }catch(_){}
     crumbs.innerHTML=''; const parts=cur?cur.split('/'):[];
     [j.root||'Каты', ...parts].forEach((n,i)=>{ if (i){ const s=document.createElement('span'); s.textContent='›'; crumbs.append(s); }
@@ -10575,7 +10590,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-28 · №161 значок «Каты на ПК», «Сохранить в Каты» одной кнопкой'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-28 · №162 айпад: ✕ у документа, «Каты на ПК» — причина и «Повторить»'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

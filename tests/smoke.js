@@ -680,6 +680,19 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Сохранить в Каты: не так — ' + k);
   }},
 
+  { name: 'Вкладка с ✕ и при одном документе; «Каты на ПК» без связи — причина и «Повторить»', run: async page => {
+      const r = await page.evaluate(async () => {
+        const out = {}; tabsRender(); out.tabs = !$('#tabs').hidden && !!document.querySelector('#tabs .tab.on .tx');
+        const keep = [genCfg.sdUrl, genCfg.sdRemote, BR.base, BR.at, BR.local];
+        genCfg.sdUrl = 'https://127.0.0.1:9/k/x'; genCfg.sdRemote = ''; BR.base = ''; BR.at = 0; BR.local = '';
+        try { catsDialog('open'); const t0 = Date.now(); let b = null;
+          while (!(b = document.querySelector('.dlgcats .ctry')) && Date.now() - t0 < 25000) await new Promise(r => setTimeout(r, 200));
+          out.retry = !!b; out.why = /Не открылось/.test(document.querySelector('.dlgcats .ctl').textContent);
+        } finally { [genCfg.sdUrl, genCfg.sdRemote, BR.base, BR.at, BR.local] = keep; document.querySelectorAll('.scrim').forEach(x => x.remove()); }
+        return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'не так — ' + k);
+  }},
+
   { name: 'AI Edit: панель мельче, A−/A+ меняют размер', run: async page => {
       const r = await page.evaluate(async () => {
         try{ localStorage.removeItem(AE_K); }catch(e){}
