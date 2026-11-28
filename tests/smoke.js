@@ -842,15 +842,24 @@ const steps = [
         await cpOwnPut('Тестовый', buf); cpLoaded.delete('own:Тестовый'); const ownOk = await cpFontReady('own:Тестовый'); const listed = (await cpOwnList()).includes('Тестовый');
         const xx = ctx2(mk(10, 10)); xx.font = cpFontStr('w:lobster').replace('100px', '60px'); const wl = xx.measureText('@test_tg').width; xx.font = CP_FONTS.sans.replace('100px', '60px'); const ws = xx.measureText('@test_tg').width;
         await cpOwnDel('Тестовый');
+        // №158: крестик прячет плитку, «Вернуть скрытые» возвращает
+        const keepH = localStorage.getItem('proyavka.copy.hidden'); localStorage.removeItem('proyavka.copy.hidden');
+        cpOpen(); await new Promise(r => setTimeout(r, 80)); const D = document.querySelector('.dlgcp');
+        D.querySelector('.cpf [data-v="w:lobster"] i').click(); const gone = !D.querySelector('.cpf [data-v="w:lobster"]'), saved = cpHidden().includes('w:lobster');
+        const rb = [...D.querySelectorAll('.cpf button.add')].find(b => /Вернуть/.test(b.textContent)); rb && rb.click();
+        const backT = !!D.querySelector('.cpf [data-v="w:lobster"]') && !cpHidden().length; D.closest('.scrim').remove();
+        if (keepH) localStorage.setItem('proyavka.copy.hidden', keepH);
         if (keep) localStorage.setItem('proyavka.copy', keep); else localStorage.removeItem('proyavka.copy');
         if (keepP) localStorage.setItem('proyavka.copy.png', keepP); else localStorage.removeItem('proyavka.copy.png');
-        return { opened, op, ink, right, n2, pp, n3, n0, back, webOk, ownOk, listed, differ: Math.abs(wl - ws) > 1 }; });
+        return { opened, op, ink, right, n2, pp, n3, n0, back, webOk, ownOk, listed, differ: Math.abs(wl - ws) > 1, gone, saved, backT }; });
       check(r.opened, 'без настроек «Копирайт на арт» не открыл окно настройки');
       check(Math.abs(r.op - 0.5) < 1e-6, `непрозрачность слоя ${r.op}, а не 50 %`);
       check(r.ink > 50 && r.right > r.ink * 0.9, `текст не лёг в правый нижний угол (точек ${r.ink}, справа ${r.right})`);
       check(r.n2 === 1, `второе нажатие задвоило копирайт: ${r.n2}`);
       check(r.pp > 0, 'PNG-копирайт не лёг в левый верхний угол');
       check(r.webOk && r.differ, 'встроенный шрифт Lobster не загрузился или рисует как обычный');
+      check(r.gone && r.saved, 'крестик не спрятал плитку шрифта');
+      check(r.backT, '«Вернуть скрытые» не вернул плитку');
       check(r.ownOk && r.listed, 'свой шрифт файлом не запомнился или не загрузился');
       check(r.n3 === r.n0 + 1 && r.back === r.n0, `отмена не вернула слои: было ${r.n0}, с копирайтом ${r.n3}, после отмены ${r.back}`);
   }},

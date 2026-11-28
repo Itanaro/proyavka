@@ -654,9 +654,10 @@ body.home #menu [data-m=place],body.home #menu [data-m=save],body.home #menu [da
 .dlgcp .cpwrap{display:flex;flex-direction:column} .dlgcp.two .cpwrap{flex-direction:row;gap:20px;align-items:flex-start} .dlgcp .cpl{flex:1;min-width:0} .dlgcp .cpp{flex:none} .dlgcp.two canvas{margin:4px 0 0} /* №157 */
 .dlgcp .cpf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-height:min(212px,28vh);overflow:auto;margin:8px 0 4px;padding:2px}
 .dlgcp .cpf button{position:relative;height:50px;border-radius:10px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line);padding:3px 8px;color:var(--fg);display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:1px;min-width:0}
-.dlgcp .cpf button span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25} .dlgcp .cpf button small{font:10px var(--mono);color:var(--muted);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dlgcp .cpf button span{max-width:calc(100% - 12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25} .dlgcp .cpf button small{font:10px var(--mono);color:var(--muted);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dlgcp .cpf button.on{box-shadow:inset 0 0 0 2px var(--accent)} .dlgcp .cpf button.add{background:none;box-shadow:inset 0 0 0 1px var(--line);border:1px dashed var(--line)} .dlgcp .cpf button.add span{font-size:13px;color:var(--accent)}
-.dlgcp .cpf button i{position:absolute;top:2px;right:5px;font-style:normal;color:var(--muted);font-size:14px;line-height:1;padding:2px} .dlgcp .cpf button i:hover{color:var(--fg)}
+.dlgcp .cpf button i{position:absolute;top:1px;right:3px;font-style:normal;color:var(--muted);font-size:15px;line-height:1;padding:3px 4px;border-radius:6px} .dlgcp .cpf button i:hover{color:var(--fg);background:var(--soft)}
+body.desk .dlgcp .cpf button i{opacity:0} body.desk .dlgcp .cpf button:hover i{opacity:1} /* №158: ПК — крестик при наведении, айпад — всегда */
 .dlgcp .cpsys{display:flex;gap:8px;align-items:center} body.desk .dlgcp .cpsys{display:flex!important} .dlgcp .cpsys input{margin:4px 0;flex:1;width:auto;min-width:0} .dlgcp .cpsys .cpb{margin:4px 0;flex:none}
 #imgmenu,#filtmenu{top:72px;left:200px;width:330px;display:flex;flex-direction:column;border-radius:20px;padding:8px}
 /* the stage's cursor (none for the brush, crosshair…) must not leak into the panels that live inside it */
@@ -6853,6 +6854,8 @@ function cpFontStr(id){ id=id||'sans'; if (CP_FONTS[id]) return CP_FONTS[id];
   return CP_FONTS.sans; }
 function cpFontName(id){ id=id||'sans'; const b=CP_BASE.find(x=>x[0]===id); if (b) return b[1]; if (id.startsWith('w:')){ const w=cpWeb(id.slice(2)); if (w) return w[1]; } return id.replace(/^(own|sys):/,''); }
 const cpLoaded=new Map();
+function cpHidden(v){ if (v){ try{ localStorage.setItem('proyavka.copy.hidden', JSON.stringify(v)); }catch(_){} return v; } // №158: tiles hidden from the font list
+  try{ const a=JSON.parse(localStorage.getItem('proyavka.copy.hidden')||'[]'); return Array.isArray(a)?a:[]; }catch(_){ return []; } }
 let cpDbP=null;
 function cpDb(){ return cpDbP || (cpDbP=new Promise((res,rej)=>{ const r=indexedDB.open('proyavka-cpfonts',1); r.onupgradeneeded=()=>r.result.createObjectStore('f'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); })); }
 async function cpOwnList(){ try{ const d=await cpDb(); return await new Promise((res,rej)=>{ const out=[], q=d.transaction('f').objectStore('f').openCursor();
@@ -6926,16 +6929,25 @@ function cpOpen(){ if (!doc || panelBusy()) return; const c=cpCfg();
   const sample=()=>{ const t=String(c.text||'').trim(); return t ? (t.length>14 ? t.slice(0,13)+'…' : t) : 'Аа Bb @'; };
   let own=[];
   const fonts=()=>{ const box=q('#cpFonts'); box.textContent=''; const smp=sample();
-    const tile=(id,name,del)=>{ const b=document.createElement('button'); b.dataset.v=id; b.title=name; const sp=document.createElement('span'); sp.textContent=smp;
+    const hid=cpHidden();
+    const tile=(id,name,del)=>{ if (!del && hid.includes(id) && c.font!==id) return; const b=document.createElement('button'); b.dataset.v=id; b.title=name; const sp=document.createElement('span'); sp.textContent=smp;
       sp.style.font=cpFontStr(id).replace('100px','17px'); const sm=document.createElement('small'); sm.textContent=name; b.append(sp,sm);
       b.classList.toggle('on', c.font===id); b.onclick=()=>{ c.font=id; ch(); fonts(); };
-      if (del){ const x=document.createElement('i'); x.textContent='×'; x.title='Убрать шрифт из Проявки'; x.onclick=async e=>{ e.stopPropagation(); await cpOwnDel(del); own=own.filter(n=>n!==del); if (c.font===id){ c.font='sans'; ch(); } fonts(); toast('Шрифт «'+del+'» убран',1400); }; b.append(x); }
+      { const x=document.createElement('i'); x.textContent='×'; x.title=del?'Удалить свой шрифт из Проявки':'Спрятать из списка (вернуть — плитка «Вернуть скрытые»)';
+        x.onclick=async e=>{ e.stopPropagation();
+          if (del){ await cpOwnDel(del); own=own.filter(n=>n!==del); toast('Шрифт «'+del+'» удалён',1400); }
+          else if (id.startsWith('sys:')){ sys.value=''; }
+          else { cpHidden([...hid.filter(v=>v!==id), id]); }
+          if (c.font===id){ const vis=[...CP_BASE.map(b=>b[0]), ...CP_WEB.map(w=>'w:'+w[0]), ...own.map(n=>'own:'+n)].filter(v=>v!==id && !cpHidden().includes(v)); c.font=vis[0]||'sans'; ch(); }
+          fonts(); }; b.append(x); }
       box.append(b); if (!CP_FONTS[id] && !id.startsWith('sys:')) cpFontReady(id).then(()=>{ sp.style.font=cpFontStr(id).replace('100px','17px'); }); };
     for (const [id,n] of CP_BASE) tile(id,n);
     for (const w of CP_WEB) tile('w:'+w[0], w[1]);
     for (const n of own) tile('own:'+n, n, n);
     if (c.font.startsWith('sys:')) tile(c.font, c.font.slice(4));
-    const add=document.createElement('button'); add.className='add'; add.innerHTML='<span>＋ Свой шрифт</span><small>.ttf .otf .woff</small>'; add.onclick=()=>q('#cpOwnFile').click(); box.append(add); };
+    const add=document.createElement('button'); add.className='add'; add.innerHTML='<span>＋ Свой шрифт</span><small>.ttf .otf .woff</small>'; add.onclick=()=>q('#cpOwnFile').click(); box.append(add);
+    const nh=hid.filter(v=>v!==c.font).length; if (nh){ const r=document.createElement('button'); r.className='add'; r.innerHTML='<span>Вернуть скрытые</span><small></small>'; r.lastChild.textContent='спрятано: '+nh;
+      r.onclick=()=>{ cpHidden([]); fonts(); toast('Все шрифты снова в списке',1400); }; box.append(r); } };
   const ff=document.createElement('input'); ff.type='file'; ff.id='cpOwnFile'; ff.hidden=true; ff.accept='.ttf,.otf,.woff,.woff2,font/*'; ff.multiple=true; d.append(ff);
   ff.onchange=async()=>{ let last=null;
     for (const f of [...ff.files]){ const n=f.name.replace(/\.(ttf|otf|woff2?)$/i,'').trim().slice(0,60)||'Мой шрифт';
@@ -10480,7 +10492,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-28 · №157 шрифты для копирайта'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-28 · №158 крестик на шрифтах копирайта'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
