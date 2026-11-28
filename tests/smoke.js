@@ -789,6 +789,20 @@ const steps = [
       check(r.chip >= 3 && r.hidden, `плашка не показалась или не спряталась: показов ${r.chip}`);
   }},
 
+  { name: 'Кисть: размер до 3000 и свой у каждого инструмента', run: async page => {
+      const r = await page.evaluate(() => {
+        const t0 = S.tool, keep = JSON.stringify(S.toolSizes || {}), e0 = S.eraserSize;
+        setTool('brush'); setCurSize(120); setTool('eraser'); setCurSize(500); setTool('clone'); setCurSize(2400);
+        setTool('dodge'); setCurSize(900);
+        setTool('brush'); const b = curSize(); setTool('eraser'); const e = curSize(); setTool('clone'); const c = curSize(); setTool('dodge'); const d = curSize();
+        setTool('brush'); const top = vToSize(1), back = vToSize(sizeToV(40));
+        S.toolSizes = JSON.parse(keep); S.eraserSize = e0; setTool(t0, true); syncSliders();
+        return { b, e, c, d, top, back }; });
+      check(r.b === 120 && r.e === 500 && r.c === 2400 && r.d === 900, `размеры перепутались: кисть ${r.b}, ластик ${r.e}, штамп ${r.c}, осветлитель ${r.d}`);
+      check(r.top === 3000, `ползунок вверху даёт ${r.top}, а не 3000`);
+      check(r.back === 40, `40 px на ползунке превращается в ${r.back}`);
+  }},
+
   { name: 'AI Edit: второе нажатие на значок прячет панель', run: async page => {
       const r = await page.evaluate(async () => {
         const b = document.querySelector('#airail [data-ai="aiedit"]'), w = $('#aiedit'); aeClose();

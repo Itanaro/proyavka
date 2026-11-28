@@ -1218,7 +1218,7 @@ const S = {
   wandTol:0.13, wandContig:true, wandSoft:true, wandAll:false,
   retouchAll:false, cloneAligned:true, cloneFlow:1, penHoldPick:true,
   dbRange:'mid', dbExp:0.35, dbProtect:true, blurAmt:0.35, sharpAmt:0.4, fxFlow:0.6, spMode:'desat', spAmt:0.4, spVib:true, smudge:0.6, fxAll:false,
-  liqMode:'push', liqSize:260, liqAmt:0.6, brushId:'round', eraserBrush:'round',
+  liqMode:'push', liqSize:260, liqAmt:0.6, brushId:'round', eraserBrush:'round', toolSizes:{}, // №154: свой размер у каждого инструмента
   gradType:'linear', gradMode:'fgbg', gradRev:false, gradDither:true
 };
 let doc = null;          // {w,h,name,layers:[], active, editMask}
@@ -1713,7 +1713,7 @@ function clipRect(x,y,w,h){ const x0=clamp(Math.floor(x),0,doc.w), y0=clamp(Math
 /* ============ brush ============ */
 let sprite=null, spriteKey='';
 function getSprite(color, hard){
-  const big = curSize()>256 ? 512 : 256, hd=hard??S.hardness;
+  const big = curSize()>1000 ? 1024 : curSize()>256 ? 512 : 256, hd=hard??S.hardness;
   const key = color+'|'+hd+'|'+big; if (key===spriteKey) return sprite;
   const c=mk(big,big), x=ctx2(c), r=big/2, g=x.createRadialGradient(r,r,0,r,r,r);
   const h=clamp(hd,0,0.98);
@@ -1722,7 +1722,8 @@ function getSprite(color, hard){
   x.fillStyle=g; x.fillRect(0,0,big,big); sprite=c; spriteKey=key; return c;
 }
 function hexA(hex,a){ const n=parseInt(hex.slice(1),16); return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`; }
-const curSize = () => S.tool==='eraser' ? S.eraserSize : S.tool==='liquify' ? S.liqSize : S.size;
+const curSize = () => S.tool==='eraser' ? S.eraserSize : S.tool==='liquify' ? S.liqSize : ((S.toolSizes||{})[S.tool] ?? S.size);
+function setCurSize(s){ s=Math.round(s); if(S.tool==='eraser') S.eraserSize=s; else if(S.tool==='liquify') S.liqSize=Math.max(8,s); else { if(!S.toolSizes||typeof S.toolSizes!=='object') S.toolSizes={}; S.toolSizes[S.tool]=s; } spriteKey=''; }
 function penAzimuth(ev, prev){ if (!ev || ev.pointerType!=='pen') return prev;
   let a = typeof ev.azimuthAngle==='number' ? ev.azimuthAngle : (ev.tiltX||ev.tiltY ? Math.atan2(ev.tiltY||0, ev.tiltX||0) : null);
   return a==null ? prev : a-view.r; }
@@ -6709,9 +6710,9 @@ function vslider(el, get, set, label){
   el.addEventListener('pointercancel',()=>{ active=false; });
   return draw;
 }
-const SIZE_MAX=1000;
-const sizeToV = s => Math.pow((s-1)/(SIZE_MAX-1),1/2.2), vToSize = v => Math.max(1,Math.round(1+(SIZE_MAX-1)*Math.pow(v,2.2)));
-const drawSize = vslider($('#vsSize'), ()=>sizeToV(curSize()), v=>{ const s=vToSize(v); if(S.tool==='eraser') S.eraserSize=s; else if(S.tool==='liquify') S.liqSize=Math.max(8,s); else S.size=s; spriteKey=''; },
+const SIZE_MAX=3000, SIZE_G=2.8; // №154: до 3000 px; кривая круче — мелкие размеры на ползунке там же, где были
+const sizeToV = s => Math.pow(clamp((s-1)/(SIZE_MAX-1),0,1),1/SIZE_G), vToSize = v => Math.max(1,Math.round(1+(SIZE_MAX-1)*Math.pow(v,SIZE_G)));
+const drawSize = vslider($('#vsSize'), ()=>sizeToV(curSize()), v=>{ setCurSize(vToSize(v)); },
   ()=>{ $('#lSize').textContent=curSize(); hover=hover||null; renderOverlay(); });
 const drawOpac = vslider($('#vsOpac'), ()=>S.tool==='liquify'?S.liqAmt:S.opacity, v=>{ if(S.tool==='liquify') S.liqAmt=Math.max(0.02,v); else S.opacity=Math.max(0.01,v); }, ()=>{ $('#lOpac').textContent=Math.round((S.tool==='liquify'?S.liqAmt:S.opacity)*100)+'%'; });
 function syncSliders(){ drawSize(); drawOpac(); }
@@ -9928,7 +9929,7 @@ document.addEventListener('keydown', e=>{
   if (e.shiftKey && (C==='Equal'||C==='Minus'||k==='+'||k==='_')){ e.preventDefault(); blendStep(C==='Minus'||k==='_'?-1:1); return; }
   if (C==='BracketLeft'||C==='BracketRight'){ const up=C==='BracketRight';
     if (e.shiftKey){ S.hardness=clamp(Math.round((S.hardness+(up?0.25:-0.25))*4)/4,0,1); spriteKey=''; syncSliders(); renderOpts(); savePrefs(); toast('Жёсткость '+Math.round(S.hardness*100)+'%',900); return; }
-    const f=up?1.15:1/1.15; const s=clamp(Math.round(curSize()*f+(up?1:-1)),1,SIZE_MAX); if(S.tool==='eraser') S.eraserSize=s; else if(S.tool==='liquify') S.liqSize=Math.max(8,s); else S.size=s; spriteKey=''; syncSliders(); return; }
+    const f=up?1.15:1/1.15; setCurSize(clamp(Math.round(curSize()*f+(up?1:-1)),1,SIZE_MAX)); syncSliders(); savePrefs(); return; }
   if (mblur && k==='enter'){ e.preventDefault(); maskBlurApply(); return; }
   if (mblur && k==='escape'){ e.preventDefault(); maskBlurClose(true); return; }
   if (edge && k==='enter'){ edgeApply(); return; }
@@ -10041,7 +10042,7 @@ document.addEventListener('gesturestart', e=>e.preventDefault());
 document.addEventListener('contextmenu', e=>e.preventDefault());
 
 /* ============ prefs & autosave ============ */
-function savePrefs(){ try{ localStorage.setItem('kadr.prefs', JSON.stringify({color:S.color,bgColor:S.bgColor,size:S.size,eraserSize:S.eraserSize,opacity:S.opacity,hardness:S.hardness,flow:S.flow,smooth:S.smooth,pSize:S.pSize,pOpac:S.pOpac,fingerDraw:S.fingerDraw,wandTol:S.wandTol,wandContig:S.wandContig,wandSoft:S.wandSoft,wandAll:S.wandAll,retouchAll:S.retouchAll,cloneAligned:S.cloneAligned,cloneFlow:S.cloneFlow,penHoldPick:S.penHoldPick,dbRange:S.dbRange,dbExp:S.dbExp,dbProtect:S.dbProtect,blurAmt:S.blurAmt,sharpAmt:S.sharpAmt,fxFlow:S.fxFlow,spMode:S.spMode,spAmt:S.spAmt,spVib:S.spVib,smudge:S.smudge,fxAll:S.fxAll,liqMode:S.liqMode,liqSize:S.liqSize,liqAmt:S.liqAmt,brushId:S.brushId,eraserBrush:S.eraserBrush,gradType:S.gradType,gradMode:S.gradMode,gradRev:S.gradRev,gradDither:S.gradDither,recent})); }catch(e){} }
+function savePrefs(){ try{ localStorage.setItem('kadr.prefs', JSON.stringify({color:S.color,bgColor:S.bgColor,size:S.size,eraserSize:S.eraserSize,opacity:S.opacity,hardness:S.hardness,flow:S.flow,smooth:S.smooth,pSize:S.pSize,pOpac:S.pOpac,fingerDraw:S.fingerDraw,wandTol:S.wandTol,wandContig:S.wandContig,wandSoft:S.wandSoft,wandAll:S.wandAll,retouchAll:S.retouchAll,cloneAligned:S.cloneAligned,cloneFlow:S.cloneFlow,penHoldPick:S.penHoldPick,dbRange:S.dbRange,dbExp:S.dbExp,dbProtect:S.dbProtect,blurAmt:S.blurAmt,sharpAmt:S.sharpAmt,fxFlow:S.fxFlow,spMode:S.spMode,spAmt:S.spAmt,spVib:S.spVib,smudge:S.smudge,fxAll:S.fxAll,liqMode:S.liqMode,liqSize:S.liqSize,toolSizes:S.toolSizes,liqAmt:S.liqAmt,brushId:S.brushId,eraserBrush:S.eraserBrush,gradType:S.gradType,gradMode:S.gradMode,gradRev:S.gradRev,gradDither:S.gradDither,recent})); }catch(e){} }
 function loadPrefs(){ try{ const p=JSON.parse(localStorage.getItem('kadr.prefs')||'null'); if(p){ const {recent:r,...rest}=p; Object.assign(S,rest); if(r) recent.push(...r); } }catch(e){} }
 const DB='kadr', STORE='doc';
 function idb(){ return new Promise((res,rej)=>{ const r=indexedDB.open(DB,1); r.onupgradeneeded=()=>r.result.createObjectStore(STORE); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
@@ -10292,7 +10293,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-28 · №153 резкость и фильтры без затемнения экрана'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-28 · №154 кисть до 3000 px, размер свой у каждого инструмента'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
