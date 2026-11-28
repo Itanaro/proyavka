@@ -817,6 +817,36 @@ const steps = [
       check(r.blur, '«Размытие по Гауссу» из меню не открылось');
   }},
 
+  { name: 'Копирайт: текстом и PNG, 50 %, второй раз заменяет', run: async page => {
+      const r = await page.evaluate(async () => {
+        const keep = localStorage.getItem('proyavka.copy'), keepP = localStorage.getItem('proyavka.copy.png');
+        localStorage.removeItem('proyavka.copy'); localStorage.removeItem('proyavka.copy.png'); cpImg = null; cpImgSrc = '';
+        const n0 = doc.layers.length;
+        $('#bFilt').click(); $('#filtmenu [data-f="copy"]').click(); await new Promise(r => setTimeout(r, 80));
+        const dlg = document.querySelector('.dlgcp'); const opened = !!dlg;
+        dlg.querySelector('#cpTxt').value = '@test_tg'; dlg.querySelector('#cpTxt').dispatchEvent(new Event('input'));
+        dlg.querySelector('.actions .pri').click(); await new Promise(r => setTimeout(r, 80));
+        const L = doc.layers.find(x => x.name === 'Копирайт'), op = L && L.opacity;
+        const px = L ? ctx2(L.canvas).getImageData(0, 0, doc.w, doc.h).data : []; let ink = 0, right = 0;
+        for (let i = 3; i < px.length; i += 4) if (px[i] > 0) { ink++; if (((i - 3) / 4) % doc.w > doc.w / 2) right++; }
+        await cpApply(); const n2 = doc.layers.filter(x => x.name === 'Копирайт').length;
+        // PNG
+        const c = mk(200, 100), x = ctx2(c); x.fillStyle = '#f0f'; x.fillRect(0, 0, 200, 100);
+        localStorage.setItem('proyavka.copy.png', c.toDataURL('image/png'));
+        localStorage.setItem('proyavka.copy', JSON.stringify({ mode: 'png', pos: 'tl', size: 25, op: 50 }));
+        await cpApply(); const P = doc.layers.find(x => x.name === 'Копирайт'); const pp = ctx2(P.canvas).getImageData(doc.w * 0.1 | 0, doc.h * 0.03 | 0, 1, 1).data[3];
+        const n3 = doc.layers.length; undo(); undo(); undo(); const back = doc.layers.length;
+        if (keep) localStorage.setItem('proyavka.copy', keep); else localStorage.removeItem('proyavka.copy');
+        if (keepP) localStorage.setItem('proyavka.copy.png', keepP); else localStorage.removeItem('proyavka.copy.png');
+        return { opened, op, ink, right, n2, pp, n3, n0, back, top: doc.layers.indexOf(P) }; });
+      check(r.opened, 'без настроек «Копирайт на арт» не открыл окно настройки');
+      check(Math.abs(r.op - 0.5) < 1e-6, `непрозрачность слоя ${r.op}, а не 50 %`);
+      check(r.ink > 50 && r.right > r.ink * 0.9, `текст не лёг в правый нижний угол (точек ${r.ink}, справа ${r.right})`);
+      check(r.n2 === 1, `второе нажатие задвоило копирайт: ${r.n2}`);
+      check(r.pp > 0, 'PNG-копирайт не лёг в левый верхний угол');
+      check(r.n3 === r.n0 + 1 && r.back === r.n0, `отмена не вернула слои: было ${r.n0}, с копирайтом ${r.n3}, после отмены ${r.back}`);
+  }},
+
   { name: 'AI Edit: второе нажатие на значок прячет панель', run: async page => {
       const r = await page.evaluate(async () => {
         const b = document.querySelector('#airail [data-ai="aiedit"]'), w = $('#aiedit'); aeClose();
