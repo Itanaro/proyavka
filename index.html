@@ -10590,13 +10590,13 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-28 · №162 айпад: ✕ у документа, «Каты на ПК» — причина и «Повторить»'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-28 · №163 кнопка «Каты на ПК» на «Начале»'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
    The state survives a restart (localStorage proyavka.home). */
 let homeOn=false, homeUrls=[];
-const HOME_ICONS={ help:'<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2-2.4 3.6"/><path d="M12 17h.01"/>', look:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor" stroke="none"/>', new:'<path d="M12 5v14M5 12h14"/>', open:'<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 11l2.5 2.5"/>', lib:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>' };
+const HOME_ICONS={ pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', help:'<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2-2.4 3.6"/><path d="M12 17h.01"/>', look:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor" stroke="none"/>', new:'<path d="M12 5v14M5 12h14"/>', open:'<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 11l2.5 2.5"/>', lib:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>' };
 function homeEl(){ const h=$('#home'); if (h.dataset.ready) return h; h.dataset.ready='1';
   const ic=k=>'<svg viewBox="0 0 24 24">'+HOME_ICONS[k]+'</svg>';
   h.innerHTML='<div class="hw"><aside class="hside"><h1><img class="hlogo" src="icons/icon-192.png?v=3" alt="" draggable="false">Проявка</h1><p class="hdev"></p>'
@@ -10604,13 +10604,14 @@ function homeEl(){ const h=$('#home'); if (h.dataset.ready) return h; h.dataset.
     +'<button class="hbtn pri" data-h="open">'+ic('open')+'Открыть файл…<small class="deskonly">Ctrl+O</small></button>'
     +'<button class="hbtn" data-h="new">'+ic('new')+'Новый документ<small class="deskonly">Ctrl+N</small></button>'
     +'<button class="hbtn" data-h="lib">'+ic('lib')+'Все документы</button>'
+    +'<button class="hbtn" data-h="cats">'+ic('pc')+'Каты на ПК</button>' // №163
     +'<div class="hacct" hidden><span></span><button data-h="logout">Выйти</button></div>'
     +'<div class="hdrop">'+(IS_DESK?'Перетащи сюда PSD или картинки — каждая откроется своим документом. Ctrl+V — картинка из буфера.':'Открывает PSD, PNG и JPG. Картинка, вставленная из буфера, тоже откроется документом.')+'</div>'
     +'<div class="hfoot"><button class="hmini" data-h="help" title="'+(IS_DESK?'Клавиши, мышь и инструменты':'Жесты, клавиши и инструменты')+'">'+ic('help')+'<span>'+'Справка'+'</span></button><button class="hmini" data-h="look" title="Оформление">'+ic('look')+'<span>Оформление</span></button></div>'+'</aside>'
     +'<section class="hmain"><h2>Недавние <span></span><button class="hclr" data-h="clear" hidden title="Убрать всё из «Недавних» — документы останутся в «Все документы»">Очистить</button><button data-h="lib" hidden>Все документы →</button></h2><div class="hgrid"></div></section></div>';
   h.addEventListener('click', e=>{ const b=e.target.closest('[data-h]'); if (!b) return; const a=b.dataset.h;
     if (acctNeedsLogin() && a!=='login') return;
-    if (a==='help') showHelp(); else if (a==='look') appearanceDialog(); else if (a==='new') newDocDialog(); else if (a==='open') openDialog(); else if (a==='lib') openLibrary(); else if (a==='clear') recentClearAsk(); else if (a==='logout') acctLogout(); else if (a==='login') homeLogin(); });
+    if (a==='help') showHelp(); else if (a==='look') appearanceDialog(); else if (a==='new') newDocDialog(); else if (a==='open') openDialog(); else if (a==='lib') openLibrary(); else if (a==='cats') catsDialog('open'); else if (a==='clear') recentClearAsk(); else if (a==='logout') acctLogout(); else if (a==='login') homeLogin(); });
   h.addEventListener('dragover', e=>{ e.preventDefault(); h.classList.add('drop'); });
   h.addEventListener('dragleave', e=>{ if (!h.contains(e.relatedTarget)) h.classList.remove('drop'); });
   h.addEventListener('drop', async e=>{ e.preventDefault(); h.classList.remove('drop'); if (acctNeedsLogin()) return; const fs=await dropFiles(e); if (fs.length) openFilesAsDocs(fs); });

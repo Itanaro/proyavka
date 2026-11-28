@@ -683,6 +683,7 @@ const steps = [
   { name: 'Вкладка с ✕ и при одном документе; «Каты на ПК» без связи — причина и «Повторить»', run: async page => {
       const r = await page.evaluate(async () => {
         const out = {}; tabsRender(); out.tabs = !$('#tabs').hidden && !!document.querySelector('#tabs .tab.on .tx');
+        homeEl(); out.homeBtn = !!document.querySelector('#home [data-h="cats"]');
         const keep = [genCfg.sdUrl, genCfg.sdRemote, BR.base, BR.at, BR.local];
         genCfg.sdUrl = 'https://127.0.0.1:9/k/x'; genCfg.sdRemote = ''; BR.base = ''; BR.at = 0; BR.local = '';
         try { catsDialog('open'); const t0 = Date.now(); let b = null;
