@@ -1708,9 +1708,9 @@ function renderOverlay(){ if(!doc) return;
   if (crop){ cropOverlay(ox); return; }
   if (xf){
     const M=xfMatrix(), w=xf.float.width, h=xf.float.height;
-    polyPath([[0,0],[w,0],[w,h],[0,h]], M); ox.strokeStyle=cssVar('--accent'); ox.lineWidth=1.5; ox.stroke();
-    for (const hd of xfHandles()){ ox.beginPath(); ox.arc(hd.sx,hd.sy, hd.kind==='rot'?7:6, 0, Math.PI*2); ox.fillStyle=hd.kind==='rot'?cssVar('--accent'):'#fff'; ox.fill(); ox.strokeStyle='#000'; ox.lineWidth=1; ox.stroke(); }
-    const top=toScr(w/2,0,M), rot=xfHandles().find(h=>h.kind==='rot'); ox.beginPath(); ox.moveTo(top[0],top[1]); ox.lineTo(rot.sx,rot.sy); ox.strokeStyle=cssVar('--accent'); ox.stroke();
+    // №165: thin, unobtrusive frame like Photoshop — 1 px line, small square handles, no rotation stalk (rotate by dragging outside the frame)
+    polyPath([[0,0],[w,0],[w,h],[0,h]], M); ox.strokeStyle='rgba(0,0,0,.45)'; ox.lineWidth=2; ox.stroke(); ox.strokeStyle='rgba(255,255,255,.9)'; ox.lineWidth=1; ox.stroke();
+    const hs=IS_DESK?2.5:3.5; for (const hd of xfHandles()){ ox.fillStyle='#fff'; ox.fillRect(hd.sx-hs,hd.sy-hs,hs*2,hs*2); ox.strokeStyle='rgba(0,0,0,.7)'; ox.lineWidth=1; ox.strokeRect(hd.sx-hs,hd.sy-hs,hs*2,hs*2); }
   }
   if (wandPrev){ const m=viewM(); ox.save(); ox.setTransform(dpr*m[0],dpr*m[1],dpr*m[2],dpr*m[3],dpr*m[4],dpr*m[5]); ox.imageSmoothingEnabled=true; ox.drawImage(wandPrev,0,0,doc.w,doc.h); ox.restore(); ox.setTransform(dpr,0,0,dpr,0,0); }
   if (tapSess && S.tool==='tap'){ for (const [x,y,l] of tapSess.points){ const [a,b]=toScr(x,y); ox.beginPath(); ox.arc(a,b,7,0,7); ox.fillStyle=l?'#3fb950':'#f85149'; ox.fill(); ox.lineWidth=2; ox.strokeStyle='#fff'; ox.stroke(); ox.fillStyle='#fff'; ox.fillRect(a-3.5,b-1,7,2); if(l) ox.fillRect(a-1,b-3.5,2,7); } }
@@ -2259,6 +2259,21 @@ let selMv={skip:false};
 function selHit(x,y){ if (!sel || sel.inverted) return false; x=Math.floor(x); y=Math.floor(y); if (x<0||y<0||x>=doc.w||y>=doc.h) return false;
   const b=sel.box; if (b && b.w && (x<b.x||y<b.y||x>b.x+b.w||y>b.y+b.h)) return false;
   try{ return ctx2(sel.mask).getImageData(x,y,1,1).data[3]>127; }catch(e){ return false; } }
+/* №165: the outline moves only when grabbed by its edge (the marching ants), not anywhere inside — iPad and PC alike */
+function selEdgeR(){ return Math.min(80, (IS_DESK?6:16)/Math.max(view.s,1e-3)); } // grab width: screen px → doc px
+function selEdgeHit(x,y){ if (!sel || sel.inverted) return false; const r=selEdgeR();
+  const x0=Math.max(0,Math.floor(x-r)), y0=Math.max(0,Math.floor(y-r)), x1=Math.min(doc.w,Math.ceil(x+r)+1), y1=Math.min(doc.h,Math.ceil(y+r)+1);
+  if (x1<=x0||y1<=y0) return false; let d; try{ d=ctx2(sel.mask).getImageData(x0,y0,x1-x0,y1-y0).data; }catch(e){ return false; }
+  const w=x1-x0, r2=r*r; let inn=false, out=false;
+  for (let Y=y0;Y<y1;Y++) for (let X=x0;X<x1;X++){ const dx=X+.5-x, dy=Y+.5-y; if (dx*dx+dy*dy>r2) continue;
+    if (d[((Y-y0)*w+(X-x0))*4+3]>127) inn=true; else out=true; if (inn&&out) return true; }
+  if (inn && (x-r<0||y-r<0||x+r>doc.w||y+r>doc.h)) return true; // the edge lies on the canvas border
+  return false; }
+function selEdgeHitFast(x,y){ if (!sel || sel.inverted) return false; selHitFast(x,y); /* builds the small copy */ const h=sel._hit; if (!h) return false;
+  const R=Math.max(1,Math.ceil(selEdgeR()*h.k)), X=Math.floor(x*h.k), Y=Math.floor(y*h.k); let inn=false, out=false;
+  for (let j=-R;j<=R;j++) for (let i=-R;i<=R;i++){ if (i*i+j*j>R*R) continue; const a=X+i, b=Y+j;
+    const v=(a<0||b<0||a>=h.w||b>=h.h) ? false : h.d[(b*h.w+a)*4+3]>127; if (v) inn=true; else out=true; if (inn&&out) return true; }
+  return false; }
 function selShift(dx,dy){ dx=Math.round(dx); dy=Math.round(dy); if (!sel){ return; } delete sel.mv; if (!dx && !dy){ requestOverlay(); return; }
   const before=snapshotSel(), nm=mk(doc.w,doc.h), x=ctx2(nm); x.drawImage(sel.mask,dx,dy);
   sel={mask:nm, polys:sel.polys.map(p=>p.map(([a,b])=>[a+dx,b+dy])), inverted:false, segs:null, box:sel.box?{x:sel.box.x+dx,y:sel.box.y+dy,w:sel.box.w,h:sel.box.h}:null};
@@ -6011,14 +6026,16 @@ function xfHandles(){
   for (const [hx,hy] of [[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]]){
     const [sx,sy]=toScr((hx+1)/2*w,(hy+1)/2*h,M); out.push({kind:hx&&hy?'corner':'side',hx,hy,sx,sy});
   }
-  const top=toScr(w/2,0,M), ctr=toScr(w/2,h/2,M), dx=top[0]-ctr[0], dy=top[1]-ctr[1], L=Math.hypot(dx,dy)||1;
-  out.push({kind:'rot', sx:top[0]+dx/L*36, sy:top[1]+dy/L*36});
   return out;
 }
+function xfInside(x,y){ // is the doc point inside the transformed frame? outside it — the drag rotates, like Photoshop
+  const c=Math.cos(-xf.rot), s=Math.sin(-xf.rot), vx=x-xf.cx, vy=y-xf.cy, lx=vx*c-vy*s, ly=vx*s+vy*c;
+  const m=(IS_DESK?0:18)/Math.max(view.s,1e-3); // iPad: a finger-wide margin still moves, so a small object is easy to drag
+  return Math.abs(lx)<=Math.abs(xf.float.width*xf.sx)/2+m && Math.abs(ly)<=Math.abs(xf.float.height*xf.sy)/2+m; }
 function xfDown(px,py){
-  const hit = xfHandles().find(h=>Math.hypot(h.sx-px,h.sy-py)<24);
+  const hit = xfHandles().find(h=>Math.hypot(h.sx-px,h.sy-py)<(IS_DESK?12:24));
   const [x,y]=toDoc(px,py);
-  xf.drag = { kind: hit?hit.kind:'move', h:hit, x0:x, y0:y, st:{cx:xf.cx,cy:xf.cy,sx:xf.sx,sy:xf.sy,rot:xf.rot} };
+  xf.drag = { kind: hit?hit.kind:(xfInside(x,y)?'move':'rot'), h:hit, x0:x, y0:y, st:{cx:xf.cx,cy:xf.cy,sx:xf.sx,sy:xf.sy,rot:xf.rot} };
 }
 function xfMove(px,py){
   const d=xf.drag; if(!d) return; const [x,y]=toDoc(px,py), st=d.st;
@@ -9604,7 +9621,7 @@ stage.addEventListener('pointermove', e=>{
   if (panDrag && e.pointerId===panDrag.id){ navStart(); view.x=panDrag.vx+e.clientX-panDrag.x; view.y=panDrag.vy+e.clientY-panDrag.y; requestRender(); return; }
   if (e.pointerId===toolPtr){ if (e.buttons===0 && e.pointerType!=='touch'){ toolUp(e); hover=stagePos(e); renderOverlay(); return; } lastPenT=Date.now(); toolMove(e); return; } // pen already lifted (lost pointerup, Pencil hover)
   if (e.pointerType==='pen' || e.pointerType==='mouse'){ hover = (e.buttons===0) ? stagePos(e) : null; requestOverlay();
-    if (hover && (S.tool==='lasso'||S.tool==='rect'||S.tool==='wand')){ const [x,y]=toDoc(...hover), inn=!!sel && !xf && selHitFast(x,y); if (inn!==selHoverIn){ selHoverIn=inn; updateCursor(); } }
+    if (hover && (S.tool==='lasso'||S.tool==='rect'||S.tool==='wand')){ const [x,y]=toDoc(...hover), inn=!!sel && !xf && selEdgeHitFast(x,y); if (inn!==selHoverIn){ selHoverIn=inn; updateCursor(); } }
     else if (selHoverIn){ selHoverIn=false; updateCursor(); } }
 });
 function endTouch(e){
@@ -9665,7 +9682,7 @@ function toolDown(e,p){
   const t = activeTool = (altDown && !isSelT && !['transform','clone','heal'].includes(S.tool)) ? 'picker' : S.tool;
   if ((t==='clone'||t==='heal') && (altDown || clonePick)){ const [x,y]=toDoc(...p); setCloneSrc(x,y); toolPtr=null; return; }
   if ((t==='clone'||t==='heal') && cloneSrc && srcHit(p)){ const [x,y]=toDoc(...p); try{ retouchSource(); }catch(_){} srcDrag={gx:cloneSrc.x-x, gy:cloneSrc.y-y, p}; renderOverlay(); return; }
-  if ((t==='lasso'||t==='rect'||t==='wand') && !selMv.skip && sel && !e.shiftKey && !altDown && !(e.ctrlKey||e.metaKey) && e.button!==2){ const [x,y]=toDoc(...p); if (selHit(x,y)){ selMv={x0:x, y0:y, p, ev:e, on:false, dx:0, dy:0}; return; } }
+  if ((t==='lasso'||t==='rect'||t==='wand') && !selMv.skip && sel && !e.shiftKey && !altDown && !(e.ctrlKey||e.metaKey) && e.button!==2){ const [x,y]=toDoc(...p); if (selEdgeHit(x,y)){ selMv={x0:x, y0:y, p, ev:e, on:false, dx:0, dy:0}; return; } }
   if (t==='patch'){ patchDown(p); return; }
   if (t==='liquify'){ if(!liqBegin(p,penPressure(e))) toolPtr=null; return; }
   if (t==='brush'||t==='eraser'||t==='clone'||t==='heal'||t==='spot'||t==='remove'||FX_TOOLS.includes(t)){ if(!strokeBegin(p)){ toolPtr=null; return; } strokeMove(p[0],p[1],penPressure(e),e); }
@@ -10671,7 +10688,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-29 · №164 «Облачная папка» вместо «Каты на ПК»: состояние связи, миниатюры, версии'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-29 · №165 выделение двигается только за край; тонкая рамка трансформа'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

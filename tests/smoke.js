@@ -1016,6 +1016,29 @@ const steps = [
       check(r.c, 'второе нажатие не спрятало панель');
   }},
 
+  { name: '№165: выделение двигается только за край, рамка трансформа без «язычка», снаружи — вращение', run: async page => {
+      await page.evaluate(() => { deselect(); setTool('rect'); });
+      await penDrag(page, [[300, 400], [800, 1000]]);
+      const b0 = await page.evaluate(() => selBBox());
+      await penDrag(page, [[550, 700], [650, 800]]);            // тянем изнутри — должно стать новым выделением, а не сдвигом
+      const b1 = await page.evaluate(() => selBBox());
+      check(!(b1.x === b0.x + 100 && b1.y === b0.y + 100), 'выделение сдвинулось, хотя тянули изнутри');
+      await page.evaluate(() => deselect());
+      await penDrag(page, [[300, 400], [800, 1000]]);
+      const e0 = await page.evaluate(() => selBBox());
+      await penDrag(page, [[e0.x + 1, 700], [e0.x + 101, 800]]); // за край (пунктир) — сдвиг
+      const e1 = await page.evaluate(() => selBBox());
+      check(e1.w === e0.w && Math.abs(e1.x - (e0.x + 100)) <= 2 && Math.abs(e1.y - (e0.y + 100)) <= 2, `за край выделение не сдвинулось: было ${JSON.stringify(e0)}, стало ${JSON.stringify(e1)}`);
+      const r = await page.evaluate(() => { deselect(); doc.active = doc.layers.length - 1; layersChanged(); AL().ctx.fillStyle = '#3080ff'; AL().ctx.fillRect(400, 500, 300, 300); beginTransform();
+        if (!xf) return null; const kinds = xfHandles().map(h => h.kind); const [px, py] = toScr(xf.cx, xf.cy);
+        xfDown(px, py); const mid = xf.drag.kind; xf.drag = null;
+        const M = xfMatrix(), c = toScr(0, 0, M); xfDown(c[0] - 60, c[1] - 60); const out = xf.drag.kind; xf.drag = null; xfCancel();
+        return { rot: kinds.includes('rot'), n: kinds.length, mid, out }; });
+      check(r, 'трансформ не включился');
+      check(!r.rot && r.n === 8, 'у рамки остался «язычок» вращения');
+      check(r.mid === 'move' && r.out === 'rot', `внутри рамки должно двигать, снаружи вращать: ${r.mid} / ${r.out}`);
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });
