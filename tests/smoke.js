@@ -1184,6 +1184,33 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Цветовой баланс: не так — ' + k);
   }},
 
+  { name: '№173: обтравка — по группе, группа по слою, сдвиг вправо со стрелкой, курсор с Alt', run: async page => {
+      const r = await page.evaluate(async () => {
+        const out = {}, n0 = doc.layers.length, act0 = doc.active, px = (x, y) => { const d = ctx2(flatten(1)).getImageData(x, y, 1, 1).data; return [d[0], d[1], d[2]].join(','); };
+        const A = newLayer('Т·квадрат'); A.ctx.fillStyle = '#f00'; A.ctx.fillRect(10, 10, 40, 40); insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); makeGroup(); const G = AL();
+        const B = newLayer('Т·синий'); B.ctx.fillStyle = '#00f'; B.ctx.fillRect(0, 0, doc.w, doc.h); insertLayer(B, doc.layers.length); toggleClip(B);
+        out.onGroup = clipBase(B) === G && px(20, 20) === '0,0,255' && px(doc.w - 5, doc.h - 5) !== '0,0,255';
+        const D = newLayer('Т·жёлтый'); D.ctx.fillStyle = '#ff0'; D.ctx.fillRect(0, 0, doc.w, doc.h); insertLayer(D, doc.layers.length); doc.active = doc.layers.indexOf(D); makeGroup(); const G2 = AL(); toggleClip(G2);
+        out.groupClipped = G2.clip && clipBase(G2) === G && px(20, 20) === '255,255,0' && px(doc.w - 5, doc.h - 5) !== '255,255,0';
+        if ($('#layers').hidden) { $('#layers').hidden = false; } layersChanged();
+        const rowOf = L => document.querySelector('#lyList .ly[data-idx="' + doc.layers.indexOf(L) + '"]');
+        const rb = rowOf(B), ra = rowOf(G);
+        out.arrow = !!rb.querySelector('.clarr') && !!rowOf(G2).querySelector('.clarr') && !ra.querySelector('.clarr');
+        out.shifted = rb.querySelector('.th').getBoundingClientRect().left > rowOf(G).querySelector('.fold').getBoundingClientRect().left + 8;
+        out.noPrefix = !/↳/.test(rb.textContent);
+        lyAlt(true); out.cursor = /^url\(/.test(getComputedStyle(rb).cursor) && rb.dataset.clip === 'off'; lyAlt(false); out.cursorOff = !/^url\(/.test(getComputedStyle(rb).cursor);
+        // Alt+click on the group's row releases it, again — clips it
+        rowOf(G2).dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true })); out.altUnclip = !G2.clip;
+        rowOf(G2).dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true })); out.altClip = G2.clip;
+        undo(); out.undo = !G2.clip;
+        // the PSD keeps it
+        const psd = agPsd.readPsd(psdBuffer(), { skipLayerImageData: true, skipThumbnail: true }); const flat = []; const walk = a => a.forEach(c => { flat.push(c); if (c.children) walk(c.children); }); walk(psd.children || []);
+        out.psd = !!flat.find(c => c.name === 'Т·синий' && c.clipping);
+        for (const L of [G2, D, B, G, A]) { const i = doc.layers.indexOf(L); if (i >= 0) doc.layers.splice(i, 1); }
+        doc.active = Math.min(act0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'Обтравка: не так — ' + k);
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });
