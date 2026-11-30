@@ -354,6 +354,8 @@ body{-webkit-font-smoothing:antialiased}
 .tpc svg,#docName .tpc svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:1}
 .tpc:not(.on) svg *{stroke-dasharray:3 2.4}
 .tpc.on{color:var(--accent);opacity:1}
+.tpc.sync{animation:pcSync 1s ease-in-out infinite alternate}@keyframes pcSync{from{opacity:1}to{opacity:.3}}
+.hcard .nm .tpc{margin-right:5px;vertical-align:-2px;opacity:1;color:var(--accent)}
 #tabs .tab .tpc{margin-right:2px}
 #swatch{width:32px;height:32px;box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--line)}
 .seg{border-radius:9px}
@@ -1127,6 +1129,7 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
     <button data-m="psd" class="padonly">Сохранить PSD <small>со слоями</small></button>
     <button data-m="catsquick">Сохранить в облачную папку <small class="deskonly">Ctrl+Alt+S</small><small class="padonly">сразу, без окна</small></button>
     <button data-m="catssave">Сохранить в облачную папку как… <small>выбрать папку и имя</small></button>
+    <button data-m="catsauto">Автосохранение в облачную папку <small id="mCatsAuto">вкл</small></button>
     <button data-m="psdzip" class="padonly">Отправить PSD в Телеграм <small>архивом — слои целы</small></button>
     <button data-m="deliver">Сдать кат… <small>PSD + PNG, с проверкой</small></button>
     <div class="mrow"><span>Экспорт</span><button data-m="png">PNG</button><button data-m="png50" title="PNG, 50% — превью">PNG ½</button><button data-m="jpg">JPG</button></div>
@@ -1752,8 +1755,9 @@ function pushHist(e){
   for (const r of redoStack) histBytes-=r.bytes||0; redoStack=[];
   const lim=histLimit(); while (histBytes>lim && undoStack.length>1){ const o=undoStack.shift(); histBytes-=o.bytes||0; if (doc) doc.histFull=false; }
   if (undoStack.length>80){ const o=undoStack.shift(); histBytes-=o.bytes||0; if (doc) doc.histFull=false; }
-  if (!e.sel) markDirty(); // selection changes do not touch pixels
+  if (!e.sel){ markDirty(); pcTouch(); } // selection changes do not touch pixels
 }
+function pcTouch(){ if (doc && doc.pc){ doc.pcDirty=true; doc.pcEdit=(doc.pcEdit|0)+1; doc.pcEditAt=Date.now(); } } // №168: the file in the cloud folder is behind this document
 function pxEntry(canvas, x,y,w,h, before){
   // swap-based: undo and redo both exchange stored pixels with the canvas
   let stored = before;
@@ -1761,8 +1765,8 @@ function pxEntry(canvas, x,y,w,h, before){
   return { undo:swap, redo:swap, bytes:w*h*4, canvas }; // canvas: №109 — the auto-rasterising check finds smart objects by it
 }
 const compound = (...es) => ({ es, undo(){ for(let i=es.length-1;i>=0;i--) es[i].undo(); }, redo(){ for(const e of es) e.redo(); }, bytes: es.reduce((a,e)=>a+(e.bytes||0),0) });
-function undo(){ if (filtBusyNow()) return; if (crop){ toast('Сначала заверши кадрирование: Enter или Esc',1600); return; } if (pup){ toast('В марионетке: убери булавку или нажми «Сбросить»',1600); return; } if(edge){ edgeCancel(); return; } if (mblur){ maskBlurClose(true); toast('Размытие маски отменено',900); return; } if (adjEdit) adjClose(); if(stroke||xf||liqStroke) return; const e=undoStack.pop(); if(!e){ toast('Нечего отменять'); return; } e.undo(); redoStack.push(e); afterHist('Отменено', e.sel); if (e.liq && liq===e.liq) liq.cv=contentVer; }
-function redo(){ if (filtBusyNow()) return; if (pup||crop) return; if (adjEdit) adjClose(); if(stroke||xf||liqStroke) return; const e=redoStack.pop(); if(!e){ toast("Нечего возвращать"); return; } e.redo(); undoStack.push(e); afterHist("Возвращено", e.sel); if (e.liq && liq===e.liq) liq.cv=contentVer; }
+function undo(){ if (filtBusyNow()) return; if (crop){ toast('Сначала заверши кадрирование: Enter или Esc',1600); return; } if (pup){ toast('В марионетке: убери булавку или нажми «Сбросить»',1600); return; } if(edge){ edgeCancel(); return; } if (mblur){ maskBlurClose(true); toast('Размытие маски отменено',900); return; } if (adjEdit) adjClose(); if(stroke||xf||liqStroke) return; const e=undoStack.pop(); if(!e){ toast('Нечего отменять'); return; } e.undo(); redoStack.push(e); if (!e.sel) pcTouch(); afterHist('Отменено', e.sel); if (e.liq && liq===e.liq) liq.cv=contentVer; }
+function redo(){ if (filtBusyNow()) return; if (pup||crop) return; if (adjEdit) adjClose(); if(stroke||xf||liqStroke) return; const e=redoStack.pop(); if(!e){ toast("Нечего возвращать"); return; } e.redo(); undoStack.push(e); if (!e.sel) pcTouch(); afterHist("Возвращено", e.sel); if (e.liq && liq===e.liq) liq.cv=contentVer; }
 function afterHist(msg, selOnly){ if(selOnly){ requestRender(); toast(msg,900); return; } doc.active=clamp(doc.active,0,doc.layers.length-1); if(!AL().mask) doc.editMask=false; doc.layers.forEach(L=>L.dirty=true); layersChanged(); requestRender(); markDirty(); toast(msg,900); }
 function grab(canvas,r){ return ctx2(canvas).getImageData(r.x,r.y,r.w,r.h); }
 function clipRect(x,y,w,h){ const x0=clamp(Math.floor(x),0,doc.w), y0=clamp(Math.floor(y),0,doc.h), x1=clamp(Math.ceil(x+w),0,doc.w), y1=clamp(Math.ceil(y+h),0,doc.h); return {x:x0,y:y0,w:x1-x0,h:y1-y0}; }
@@ -7767,7 +7771,7 @@ function tabBusy(){
   return false;
 }
 async function tabSwitch(t){
-  if (!t || t===TABS.cur || tabBusy()) return; docLeaveTransient();
+  if (!t || t===TABS.cur || tabBusy()) return; pcAutoTick('leave').catch(()=>{}); docLeaveTransient();
   if (t.parked || !t.doc){ // parked: open from storage (restore stashes the current one itself)
     try{ localStorage.setItem('proyavka.booting','1'); }catch(_){}
     const ok=await restore(t.id); try{ localStorage.removeItem('proyavka.booting'); }catch(_){}
@@ -7882,7 +7886,7 @@ async function openFilesAsDocs(files){
         doc.layers.length=1; doc.active=0; clearHistory(); } // №127: like Photoshop — an opened picture is one layer, no empty one on top
       else continue;
       if (f._h) docBindFile(doc, f._h);
-      if (f._pc) catsBind(doc, f._pc, f.name); // №132
+      if (f._pc){ catsBind(doc, f._pc, f.name); doc.pcDirty=false; } // №132
       layersChanged(); requestRender(); markDirty(); n++;
     }catch(err){ console.error(err); toast('Не открылся '+f.name+': '+(err.message==='mem'?'не хватает памяти':'формат не прочитался'),4000); }
   }
@@ -8526,12 +8530,24 @@ function askText(title, v){ return new Promise(res=>{ let done=false; const d=di
 
 async function catsOpenFile(rel, it, fresh){
   if (!fresh) for (const t of TABS.list) if (t.doc && t.doc.pc && t.doc.pc.path===rel){ if (t!==TABS.cur) await tabSwitch(t); toast(catsName(rel)+' уже открыт — переключила на него',2200); return; }
+  // №168: this file already has a document on this device — open it instead of a new copy each time (there were three of one file)
+  let olds=[]; if (!fresh) try{ olds=libMine(await libGet()).filter(e=>e.pc===rel && !TABS.list.some(t=>t.id===e.id && t.doc)).sort((a,b)=>b.t-a.t); }catch(_){}
+  if (olds.length){ let fm=it&&it.mtime||0;
+    if (!fm) try{ const r=await catsFetch('/files/stat?p='+encodeURIComponent(rel),{},8000); if (r.ok) fm=(await r.json()).mtime||0; }catch(_){}
+    const metas=[]; for (const e of olds){ let m=null; try{ m=await idbGet(PFX(e.id)+'meta'); }catch(_){} metas.push([e,m]); }
+    const same=metas.find(([e,m])=>m && m.pc && fm && Math.abs((m.pc.mtime||0)-fm)<=2);
+    if (same){ try{ localStorage.setItem('proyavka.booting','1'); }catch(_){} const ok=await restore(same[0].id); try{ localStorage.removeItem('proyavka.booting'); }catch(_){}
+      if (ok){ toast('Открыла «'+catsName(rel)+'» — '+(same[1].pcDirty?'с твоими правками, которые ещё не ушли на ПК (уйдут автосохранением)':'он такой же, как на ПК'),3200); return; } }
+    var oldClean=metas.filter(([e,m])=>m && m.pcDirty===false).map(([e])=>e.id), oldKept=metas.length-oldClean.length; }
   busy(true,'Скачиваю с компьютера'+(it&&it.size?' · '+catsSize(it.size):'')+'…'); await nextFrame();
   let f;
   try{ const r=await catsFetch('/files/get?p='+encodeURIComponent(rel),{},600000); if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error||'HTTP '+r.status);
     const b=await r.blob(); f=new File([b], catsName(rel), {type: /\.ps[db]$/i.test(rel)?'image/vnd.adobe.photoshop':(b.type||'')}); f._pc={path:rel, mtime:+r.headers.get('X-Mtime')||it&&it.mtime||0}; }
   catch(e){ busy(false); toast('Не скачалось: '+catsWhy(e),4000); return; }
   busy(false); await openFilesAsDocs([f]);
+  // the file on the PC is newer: older copies with nothing unsent are just older versions of it (they are in _версии too) — they go
+  if (typeof oldClean!=='undefined' && doc && doc.pc && doc.pc.path===rel){ for (const id of oldClean) try{ await deleteDoc(id); }catch(_){}
+    if (oldKept) toast('На этом устройстве осталась и прежняя копия «'+catsName(rel)+'» с правками — она в «Все документы»',4500); }
 }
 async function catsOpenVersion(rel, v){ // a past version — its own document, not bound to the file (Save goes to a new place, nothing is overwritten unasked)
   busy(true,'Скачиваю версию · '+catsSize(v.size)+'…'); await nextFrame(); let f;
@@ -8586,22 +8602,22 @@ function catsSaveAs(dir, name, items){
 }
 async function catsWrite(D, path, base, force){ // base: mtime the file had when opened; -1 — new file (must not exist), 0 — no check
   if (D!==doc) return;
-  busy(true,'Собираю файл…'); await nextFrame(); let blob;
+  busy(true,'Собираю файл…'); await nextFrame(); let blob; const n0=D.pcEdit|0;
   try{ blob=await catsBlob(path); }catch(e){ busy(false); console.error(e); toast('Не собралось: '+(e.message||'ошибка'),4000); return; }
   const r=await catsPut(path, blob, base, force, true);
-  if (r.ok){ catsBind(D, {path, mtime:r.mtime}, catsName(path)); D.catsSaved=Date.now(); toast('Сохранено '+CATS_IN+': '+path.replace(/\//g,' › ')+' · '+catsSize(blob.size),2600); return true; }
+  if (r.ok){ catsBind(D, {path, mtime:r.mtime}, catsName(path)); D.catsSaved=Date.now(); if ((D.pcEdit|0)===n0) D.pcDirty=false; D.pcAutoOff=false; pcAutoMark(); toast('Сохранено '+CATS_IN+': '+path.replace(/\//g,' › ')+' · '+catsSize(blob.size),2600); return true; }
   if (r.clash){ const nm=catsName(path);
     dialog('<h3>Файл на компьютере изменился</h3><p>«'+catsEsc(nm)+'» поменяли после того, как он был открыт здесь'+(r.mtime?' — '+catsDate(r.mtime):'')+' (в Фотошопе?).</p>',
       [['Сохранить копией', ()=>{ catsWrite(D, catsCopyName(path), -1); }, true], ['Заменить его этим', ()=>{ catsWrite(D, path, 0, true); }], ['Отмена', null]]); return false; }
-  if (r.offline){ await catsEnqueue({path, base, name:catsName(path), docId:D.id, t:Date.now()}, blob);
+  if (r.offline){ await catsEnqueue({path, base, name:catsName(path), docId:D.id, t:Date.now(), edit:n0}, blob); if ((D.pcEdit|0)===n0) D.pcDirty=false;
     toast('Компьютер не отвечает — «'+catsName(path)+'» ждёт на '+(IS_DESK?'этом компьютере':'айпаде')+' и уйдёт '+CATS_IN+' сам, как только связь появится',4200); catsKeepWarn(); return false; }
   toast('Не сохранилось '+CATS_IN+': '+r.error,4500); return false;
 }
 const catsCopyName=path=>{ const d=new Date(), tag=' ('+(IS_DESK?'Проявка ПК':'айпад')+' '+String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+'-'+String(d.getMinutes()).padStart(2,'0')+')';
   return path.replace(/(\.[^./]+)?$/, m=>tag+(m||'.psd')); };
-async function catsPut(path, blob, base, force, loud){
+async function catsPut(path, blob, base, force, loud, auto){
   if (loud) busy(true,'Отправляю на компьютер · '+catsSize(blob.size)+'…');
-  try{ const r=await catsFetch('/files/put?p='+encodeURIComponent(path)+'&base='+(base>0?Math.round(base):0)+(force||base===0?'&force=1':''), {method:'POST', body:blob, headers:{'Content-Type':'application/octet-stream'}}, Math.max(120000, blob.size/30)); // ≥30 KB/s
+  try{ const r=await catsFetch('/files/put?p='+encodeURIComponent(path)+'&base='+(base>0?Math.round(base):0)+(force||base===0?'&force=1':'')+(auto?'&auto=1':''), {method:'POST', body:blob, headers:{'Content-Type':'application/octet-stream'}}, Math.max(120000, blob.size/30)); // ≥30 KB/s
     const j=await r.json().catch(()=>({}));
     if (r.ok) return {ok:true, mtime:j.mtime};
     if (r.status===409) return {clash:true, mtime:j.mtime};
@@ -8626,13 +8642,13 @@ let catsBusy=false;
 async function catsFlush(){
   if (catsBusy) return; const q=await catsQueueGet(); catsMark(q.length); if (!q.length) return; catsBusy=true;
   try{ for (const it of q){ const blob=await idbGet('catsQ:'+it.id).catch(()=>null);
-      let r = blob ? await catsPut(it.path, blob, it.base, false, false) : {ok:true};
+      let r = blob ? await catsPut(it.path, blob, it.base, false, false, it.auto) : {ok:true};
       let path=it.path;
       if (r.offline) break;
       if (r.clash){ path=catsCopyName(it.path); r=await catsPut(path, blob, -1, false, false); if (r.ok) toast('«'+it.name+'» на ПК успели поменять — отправила рядом копией: '+catsName(path),5000); }
       if (r.ok || r.error){ const rest=(await catsQueueGet()).filter(x=>x.id!==it.id); await idbTx({[CATS_Q]:rest}, ['catsQ:'+it.id]); catsMark(rest.length);
         const D=TABS.list.map(t=>t.doc).find(x=>x && x.id===it.docId); if (r.ok && D) catsBind(D, {path, mtime:r.mtime}, catsName(path));
-        if (r.error) toast('Не отправилось на ПК «'+it.name+'»: '+r.error,5000); else if (path===it.path) toast('Отправлено '+CATS_IN+': '+it.name,2200); } } }
+        if (r.error) toast('Не отправилось на ПК «'+it.name+'»: '+r.error,5000); else if (path===it.path && !it.auto) toast('Отправлено '+CATS_IN+': '+it.name,2200); } } }
   finally{ catsBusy=false; } }
 /* №164: the open document's file was saved on the PC (Photoshop) after it was opened here — say so when she comes back, not only at Save */
 let catsFreshAt=0;
@@ -8645,6 +8661,33 @@ async function catsFreshCheck(force){
 setTimeout(catsFlush, 4000); setInterval(()=>{ if (document.visibilityState==='visible'){ catsFlush(); catsFreshCheck(); } }, 30000);
 document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='visible') setTimeout(()=>{ catsFlush(); catsFreshCheck(true); }, 1500); }); window.addEventListener('online', ()=>setTimeout(catsFlush, 2000));
 if (!IS_DESK) setTimeout(()=>catsQueueGet().then(q=>{ if (q.length) catsPersist(); }), 5000);
+/* №168 Автосохранение в облачную папку: документ, открытый из облачной папки (или сохранённый туда), сам пишется в свой PSD на ПК —
+   после правки, когда 20 с ничего не трогала (не чаще раза в 2 мин), при уходе из Проявки, переключении документа и закрытии.
+   Тихо: без затемнения и тостов — облачко у имени мерцает; ошибки — тостом. Файл на ПК поменяли (Фотошоп) — не затирает: пауза и вопрос.
+   Мост с auto=1 не плодит версии: прежнее откладывает в _версии не чаще раза в 15 мин. PNG/JPG из папки — только руками (слои → новый PSD). */
+const PC_AUTO='proyavka.cats.auto'; let pcAutoOn=catsLs(PC_AUTO)!=='0', pcAutoBusy=false, pcInputT=Date.now();
+for (const ev of ['pointerdown','keydown','wheel']) document.addEventListener(ev, ()=>{ pcInputT=Date.now(); }, {capture:true, passive:true});
+function pcAutoMark(on){ const el=$('#docPc'); if (el) el.classList.toggle('sync', !!on); const m=$('#mCatsAuto'); if (m) m.textContent=pcAutoOn?'вкл':'выкл'; }
+function pcAutoToggle(){ pcAutoOn=!pcAutoOn; catsLs(PC_AUTO, pcAutoOn?'1':'0'); pcAutoMark(); toast(pcAutoOn?'Автосохранение в облачную папку включено: документ из папки сам пишется в свой файл на ПК':'Автосохранение в облачную папку выключено — сохраняй руками',3000); if (pcAutoOn) setTimeout(()=>pcAutoTick(),500); }
+async function pcMetaPatch(D){ try{ const P=PFX(D.id), m=await idbGet(P+'meta'); if (m){ m.pc=D.pc||null; m.pcDirty=!!D.pcDirty; await idbPut({[P+'meta']:m}); } }catch(_){} }
+function pcAutoIdle(){ return !stroke && !xf && toolPtr===null && !document.querySelector('.scrim') && !($('#busy') && !$('#busy').hidden)
+  && !(typeof edge!=='undefined'&&edge) && !(typeof filt!=='undefined'&&filt) && !(typeof mblur!=='undefined'&&mblur) && !(typeof pup!=='undefined'&&pup) && !(typeof crop!=='undefined'&&crop) && !(typeof liqStroke!=='undefined'&&liqStroke); }
+async function pcAutoTick(why){ // why: undefined — by the timer; 'leave' — switching document / closing / app hidden
+  const D=doc; if (!pcAutoOn || !D || !D.pc || !D.pcDirty || D.pcAutoOff || pcAutoBusy || catsBusy || homeOn) return false;
+  if (!/\.ps[db]$/i.test(D.pc.path)) return false;
+  const now=Date.now();
+  if (!why && (now-pcInputT<20000 || now-(D.pcEditAt||0)<20000 || now-(D.catsSaved||0)<120000 || now-(D.pcFailAt||0)<120000 || !pcAutoIdle())) return false;
+  if (why && (xf || stroke)) return false;
+  pcAutoBusy=true; pcAutoMark(true); const n0=D.pcEdit|0, path=D.pc.path, base=D.pc.mtime||0;
+  try{ let blob; try{ if (!why){ await nextFrame(); if (doc!==D) return false; } blob=new Blob([psdBuffer()]); }catch(e){ console.warn('pcAuto', e); return false; }
+    const r=await catsPut(path, blob, base, false, false, true);
+    if (r.ok){ if (D.pc && D.pc.path===path) D.pc.mtime=r.mtime; D.catsSaved=Date.now(); if ((D.pcEdit|0)===n0) D.pcDirty=false; await pcMetaPatch(D); return true; }
+    if (r.clash){ D.pcAutoOff=true; toastAct('«'+catsName(path)+'» на компьютере поменяли (Фотошоп?) — автосохранение его не затирает и стоит на паузе.', 'Сохранить…', ()=>{ if (doc===D) catsSave(); }, 10000); return false; }
+    if (r.offline){ await catsEnqueue({path, base, name:catsName(path), docId:D.id, t:Date.now(), edit:n0, auto:true}, blob); if ((D.pcEdit|0)===n0) D.pcDirty=false; await pcMetaPatch(D); return true; } // goes by itself when the PC answers
+    D.pcFailAt=Date.now(); toast('Автосохранение в облачную папку не прошло: '+r.error+' · попробую ещё через 2 мин',4500); return false; }
+  finally{ pcAutoBusy=false; pcAutoMark(false); } }
+setInterval(()=>{ if (document.visibilityState==='visible') pcAutoTick(); }, 5000);
+document.addEventListener('visibilitychange', ()=>{ if (document.hidden) pcAutoTick('leave'); });
 document.querySelectorAll('#menu [data-m]').forEach(b=>b.onclick=()=>{ closePops(); const m=b.dataset.m;
   if (m==='noop') return;
   if (acctNeedsLogin() && !['help','store','penpick','finger','look','hovercross'].includes(m)){ toast('Сначала войди'); return; }
@@ -8653,7 +8696,7 @@ document.querySelectorAll('#menu [data-m]').forEach(b=>b.onclick=()=>{ closePops
   if(m==='backup') exportBackup(); else if(m==='restore') $('#fBackup').click(); else if(m==='lib') openLibrary(); else if(m==='new') newDocDialog(); else if(m==='open') openDialog(); else if(m==='place') $('#fPlace').click(); else if(m==='save') saveAsDesk(true); else if(m==='saveas') saveAsDesk(false); else if(m==='crop') cropOpen(); else if(m==='isize') imageSizeDialog(); else if(m==='csize') canvasSizeDialog();
   else if(m==='look') appearanceDialog();
   else if(m==='deliver') deliverDialog();
-  else if(m==='cats') catsDialog('open'); else if(m==='catssave') catsDialog('save'); else if(m==='catsquick') catsQuick();
+  else if(m==='cats') catsDialog('open'); else if(m==='catssave') catsDialog('save'); else if(m==='catsquick') catsQuick(); else if(m==='catsauto') pcAutoToggle();
   else if(m==='hovercross') hoverCrossToggle(); else if(m==='help') showHelp(); else if(m==='store') storeReport(); else if(m==='penpick'){ S.penHoldPick=!S.penHoldPick; $('#mPenPick').textContent=S.penHoldPick?'вкл':'выкл'; savePrefs(); toast(S.penHoldPick?'Задержи карандаш на месте ~0.5 с — появится пипетка':'Пипетка карандашом выключена; палец по-прежнему берёт цвет удержанием'); } else if(m==='finger'){ S.fingerDraw=!S.fingerDraw; $('#mFinger').textContent=S.fingerDraw?'вкл':'выкл'; savePrefs(); toast(S.fingerDraw?'Палец рисует. Двигать холст — двумя пальцами':'Палец двигает холст, рисует только карандаш'); }
   else exportImg(m);
 });
@@ -10526,7 +10569,7 @@ async function autosave(force, D0){
         if (L.mask){ keys.push('m'+L.id); if (need) put[P+'m'+L.id]=await toBlobBg(L.mask.canvas,'image/png'); }
       }catch(e){ throw e; }
     }
-    put[P+'meta']={ refs:(D.refs||[]).map(r=>({k:r.k, name:r.name, w:r.w, h:r.h, crop:r.crop||undefined})), file:D.fileName||null, pc:D.pc||null, owner:D.owner||acctId(), w:D.w, h:D.h, dpi:D.dpi||72, notes:D.notes||null, notesHide:!!D.notesHide, name:D.name, active:D.active, uid, keys, layers:D.layers.map(L=>({id:L.id,kind:L.kind||'layer',name:L.name,visible:L.visible,opacity:L.opacity,blend:L.blend,collapsed:!!L.collapsed,parent:L.parent?L.parent.id:null,adj:L.adj||undefined,clip:L.clip||undefined,smart:L.smart?{M:L.smart.M.slice(),w:L.smart.src.width,h:L.smart.src.height}:undefined,mask:L.mask?{enabled:L.mask.enabled}:null})), t:Date.now() };
+    put[P+'meta']={ refs:(D.refs||[]).map(r=>({k:r.k, name:r.name, w:r.w, h:r.h, crop:r.crop||undefined})), file:D.fileName||null, pc:D.pc||null, pcDirty:!!D.pcDirty, owner:D.owner||acctId(), w:D.w, h:D.h, dpi:D.dpi||72, notes:D.notes||null, notesHide:!!D.notesHide, name:D.name, active:D.active, uid, keys, layers:D.layers.map(L=>({id:L.id,kind:L.kind||'layer',name:L.name,visible:L.visible,opacity:L.opacity,blend:L.blend,collapsed:!!L.collapsed,parent:L.parent?L.parent.id:null,adj:L.adj||undefined,clip:L.clip||undefined,smart:L.smart?{M:L.smart.M.slice(),w:L.smart.src.width,h:L.smart.src.height}:undefined,mask:L.mask?{enabled:L.mask.enabled}:null})), t:Date.now() };
     try{ const k=Math.min(1,360/Math.max(D.w,D.h)), cur=doc; let th; doc=D; try{ th=flatten(k,true); } finally{ doc=cur; } put[P+'thumb']=await toBlob(th,'image/jpeg',0.8); }catch(_){}
     const lib=await libGet(), e={id:D.id, name:D.name, file:D.fileName||null, pc:D.pc?D.pc.path:null, w:D.w, h:D.h, t:Date.now(), n:D.layers.filter(x=>!isGroup(x)).length, owner:D.owner||acctId(), dev:DEVICE_ID}, i=lib.findIndex(x=>x.id===D.id);
     if (i>=0) lib[i]=e; else lib.unshift(e);
@@ -10547,7 +10590,7 @@ async function restore(id){
     const P=PFX(id), m=await idbGet(P+'meta'); if(!m||!m.layers||!m.layers.length) return false;
     busy(true,'Открываю «'+(m.name||'документ')+'»…'); await nextFrame(); recentUnhide(id);
     resetDocState(); doc=null;
-    const D={id, refs:(m.refs||[]).map(r=>Object.assign({}, r, {c:null})), fileName:m.file||null, pc:m.pc||null, owner:m.owner||'local', keys:m.keys||[], w:m.w,h:m.h,dpi:m.dpi||72,notes:m.notes||null,notesHide:!!m.notesHide,name:m.name,layers:[],active:0,editMask:false}; doc=D;
+    const D={id, refs:(m.refs||[]).map(r=>Object.assign({}, r, {c:null})), fileName:m.file||null, pc:m.pc||null, pcDirty:!!m.pcDirty, owner:m.owner||'local', keys:m.keys||[], w:m.w,h:m.h,dpi:m.dpi||72,notes:m.notes||null,notesHide:!!m.notesHide,name:m.name,layers:[],active:0,editMask:false}; doc=D;
     const byId=new Map();
     for (const l of m.layers){
       if (l.kind==='group'){ const G=newGroup(l.name); G.id=l.id; Object.assign(G,{visible:l.visible,opacity:l.opacity,blend:l.blend,collapsed:l.collapsed}); G.__p=l.parent; byId.set(G.id,G);
@@ -10700,7 +10743,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-30 · №167 Ctrl+T: стрелки двигают слой'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-30 · №168 автосохранение в облачную папку'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
@@ -10752,6 +10795,7 @@ async function homeFill(){ const h=homeEl(), g=h.querySelector('.hgrid'); homeUr
   shown.forEach((e,i)=>{ const c=document.createElement('button'); c.className='hcard'+(i===0?' last':''); c.title=e.name;
     c.innerHTML='<div class="hth"></div><div class="nm"></div><div class="mt"></div><span class="hx" role="button" tabindex="0" title="Убрать из «Недавних» (документ останется в «Все документы»)" aria-label="Убрать из недавних">×</span>';
     c.querySelector('.nm').textContent=e.file||e.name||'Без названия';
+    if (e.pc){ const pm=document.createElement('i'); pcMarkSet(pm, {path:e.pc}); c.querySelector('.nm').prepend(pm); } // №168: from the cloud folder
     c.querySelector('.mt').innerHTML=(i===0?'<b>продолжить</b> · ':'')+escapeHtml(fmtWhen(e.t)+' · '+e.w+'×'+e.h+' · '+(e.n||'?')+' сл.');
     c.onclick=ev=>{ if (ev.target.closest('.hx')){ ev.stopPropagation(); recentHide([e.id]); return; } homeOpen(e.id); }; g.append(c); homeThumb(e.id, c.querySelector('.hth')); }); }
 async function homeThumb(id, box){ try{ let b=await idbGet(PFX(id)+'thumb');
@@ -10783,7 +10827,7 @@ async function homeOpen(id){ try{ localStorage.setItem('proyavka.booting','1'); 
 async function closeToHome(){ // the last document: save it, release it, show the home screen
   if (tabBusy()) return; closePops(); if ($('#refwin')) $('#refwin').hidden=true; refDocCur=null;
   if (typeof AE!=='undefined' && !$('#aiedit').hidden) aeClose();
-  busy(true,'Сохраняю…'); try{ await flushSave(); }catch(_){}
+  busy(true,'Сохраняю…'); pcAutoTick('leave').catch(()=>{}); try{ await flushSave(); }catch(_){}
   resetDocState(); try{ await TABS.saveQ; }catch(_){} busy(false);
   for (const t of TABS.list){ t.doc=null; t.st=null; } TABS.list=[]; TABS.cur=null;
   doc=null; sel=null; dirtyDoc=false; try{ localStorage.removeItem('proyavka.cur'); }catch(_){}

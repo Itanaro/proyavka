@@ -398,17 +398,25 @@ def _verkeep(f, ms, who=None):  # копия файла в _версии; имя
         try: os.remove(os.path.join(vd, x))
         except OSError: pass
     _vermeta(vd, {nm: who} if who else {})
-def cats_put(rel, data, base, force, who='iPad'):
+AUTO_VER_GAP = 15 * 60  # 30.11 (№168): автосохранение Проявки откладывает прежнее в _версии не чаще раза в 15 мин — версии не вымываются
+_cats_ours = {}  # файл → (mtime, кто): что записала сама Проявка (подпись версии вместо «на компьютере»)
+def _ver_newest(f):
+    vd = _verdir(f); stem, ext = os.path.splitext(os.path.basename(f))
+    try: return max((os.path.getmtime(os.path.join(vd, x)) for x in os.listdir(vd) if x.startswith(stem + ' ') and x.endswith(ext)), default=0)
+    except OSError: return 0
+def cats_put(rel, data, base, force, who='iPad', auto=False):
     root, f = cats_path(rel)
     with _lock: lk = _cats_locks.setdefault(os.path.normcase(f), __import__('threading').Lock())
-    with lk: return _cats_put(root, f, data, base, force, who)
-def _cats_put(root, f, data, base, force, who):
+    with lk: return _cats_put(root, f, data, base, force, who, auto)
+def _cats_put(root, f, data, base, force, who, auto=False):
     if not f.lower().endswith(CATS_EXT): raise ValueError('сохраняются только PSD и картинки')
     if os.path.isfile(f):
         cur = _mt(f)
         if not force and abs(cur - base) > 2: return 409, {'error': 'файл на компьютере изменился', 'mtime': cur, 'size': os.path.getsize(f)}
-        try: _verkeep(f, cur)  # то, что лежало, — в _версии (если это прошлое сохранение Проявки, копия уже там под тем же именем)
-        except Exception as e: p('Не отложила прежнюю версию:', e)
+        ours = _cats_ours.get(os.path.normcase(f)); ours = ours[1] if ours and abs(ours[0] - cur) <= 2 else None
+        if not auto or time.time() - _ver_newest(f) > AUTO_VER_GAP:
+            try: _verkeep(f, cur, ours)  # то, что лежало, — в _версии (если это прошлое сохранение Проявки, копия уже там под тем же именем)
+            except Exception as e: p('Не отложила прежнюю версию:', e)
     else: os.makedirs(os.path.dirname(f), exist_ok=True)
     tmp = f + '.' + secrets.token_hex(3) + '.part'
     try:
@@ -418,10 +426,11 @@ def _cats_put(root, f, data, base, force, who):
         try: os.remove(tmp)
         except OSError: pass
         raise
-    ms = _mt(f)
-    try: _verkeep(f, ms, 'Проявка · ' + who)  # 29.11: и само сохранение — в _версии: если Фотошоп потом затрёт файл, работа с айпада не пропадёт
-    except Exception as e: p('Не отложила копию сохранения:', e)
-    p(time.strftime('%H:%M:%S'), 'Облако: сохранено с ' + who, os.path.relpath(f, root), f'{len(data) / 1048576:.1f} МБ')
+    ms = _mt(f); _cats_ours[os.path.normcase(f)] = (ms, 'Проявка · ' + who + (' · авто' if auto else ''))
+    if not auto:
+        try: _verkeep(f, ms, 'Проявка · ' + who)  # 29.11: и само сохранение — в _версии: если Фотошоп потом затрёт файл, работа с айпада не пропадёт
+        except Exception as e: p('Не отложила копию сохранения:', e)
+    p(time.strftime('%H:%M:%S'), 'Облако: ' + ('автосохранение' if auto else 'сохранено') + ' с ' + who, os.path.relpath(f, root), f'{len(data) / 1048576:.1f} МБ')
     return 200, {'ok': True, 'mtime': ms, 'size': len(data)}
 def cats_versions(rel):
     _, f = cats_path(rel); vd = _verdir(f)
@@ -482,7 +491,7 @@ def cats_api(act, q, body, method, who):
             fv = cats_ver_path(rel, (q.get('v') or [''])[0])
             return 200, open(fv, 'rb').read(), 'application/octet-stream', {}
         if act == '/files/put' and method == 'POST':
-            code, o = cats_put(rel, body or b'', int((q.get('base') or ['0'])[0] or 0), (q.get('force') or ['0'])[0] == '1', who); return J(code, o)
+            code, o = cats_put(rel, body or b'', int((q.get('base') or ['0'])[0] or 0), (q.get('force') or ['0'])[0] == '1', who, (q.get('auto') or ['0'])[0] == '1'); return J(code, o)
         if act == '/files/mkdir' and method == 'POST':
             _, d = cats_path(rel); os.makedirs(d, exist_ok=True); return J(200, {'ok': True})
         return J(404, {'error': 'нет такой команды'})

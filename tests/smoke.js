@@ -751,6 +751,44 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Облачная папка №164: не так — ' + k);
   }},
 
+  { name: 'Облачная папка (№168): автосохранение в свой PSD, версии не плодятся, Фотошоп — пауза, без копий-дублей', run: async page => {
+      const r = await page.evaluate(async stub => {
+        const out = {}, B = stub + '/k/test', wait = async (f, ms = 8000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await new Promise(r => setTimeout(r, 50)); } return true; };
+        const keep = [genCfg.sdUrl, BR.base, BR.at, BR.cats]; genCfg.sdUrl = B; BR.base = B; BR.at = Date.now(); BR.cats = 2;
+        const stat = async rel => (await (await fetch(B + '/files/stat?p=' + encodeURIComponent(rel))).json()).mtime;
+        const vers = async rel => (await (await fetch(B + '/files/versions?p=' + encodeURIComponent(rel))).json()).items.length;
+        if (xf) xfCancel();
+        const D0 = doc, nTabs = TABS.list.length, keepName = doc.fileName, dir = 'а' + Date.now(), nm = dir + '/Авто.psd';
+        await fetch(B + '/files/mkdir?p=' + encodeURIComponent(dir), { method: 'POST' });
+        try {
+          out.saved = await catsWrite(doc, nm, -1); out.clean = doc.pcDirty === false;
+          const v0 = await vers(nm), m0 = await stat(nm);
+          insertLayer(newLayer('правка'), doc.active + 1); out.dirty = doc.pcDirty === true;
+          out.idleWaits = (await pcAutoTick()) === false;             // just edited — the timer waits for a pause
+          await new Promise(r => setTimeout(r, 30)); { const t = $('#toast'); if (t) { t.hidden = true; t.textContent = ''; } }
+          out.auto = (await pcAutoTick('leave')) === true && (await stat(nm)) > m0 && doc.pcDirty === false && doc.pc.mtime === await stat(nm);
+          out.noNewVersion = (await vers(nm)) === v0;
+          out.quiet = !/Сохранено/.test(($('#toast') || {}).textContent || '');
+          // the file changed on the PC — autosave does not overwrite it
+          undo(); await fetch(stub + '/_catsedit?p=' + encodeURIComponent(nm), { method: 'POST' }); const m1 = await stat(nm);
+          out.paused = (await pcAutoTick('leave')) === false && doc.pcAutoOff === true && (await stat(nm)) === m1 && /автосохранение его не затирает/.test(($('#toast') || {}).textContent || '');
+          // the menu switch
+          const was = pcAutoOn; pcAutoToggle(); out.toggle = pcAutoOn === !was && $('#mCatsAuto').textContent === (pcAutoOn ? 'вкл' : 'выкл'); pcAutoToggle();
+          // a document from the folder: opened again after closing — the same one, not a new copy
+          D0.pc = null; D0.pcDirty = false; D0.pcAutoOff = false;
+          await catsOpenFile(nm, null, true); const D1 = doc; out.opened = D1 !== D0 && D1.pc && D1.pc.path === nm;
+          await flushSave(); tabClose(); await wait(() => TABS.list.length === nTabs, 5000);
+          { const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0); }
+          await catsOpenFile(nm, null); out.sameDoc = doc && doc.id === D1.id && TABS.list.length === nTabs + 1;
+          homeEl(); await homeFill(); out.cardMark = [...document.querySelectorAll('#home .hcard .nm .tpc.on')].length > 0; homeHide && homeHide();
+          if (doc !== D0) { tabClose(); await wait(() => TABS.list.length === nTabs, 5000); const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0); }
+          try { await deleteDoc(D1.id); } catch (_) {}
+        } finally { D0.pc = null; D0.pcDirty = false; D0.pcAutoOff = false; D0.fileName = keepName; [genCfg.sdUrl, BR.base, BR.at, BR.cats] = keep;
+          document.querySelectorAll('.scrim').forEach(x => x.remove()); const t = $('#toast'); if (t) t.hidden = true; tabsRender(); }
+        out.back = doc === D0; return out; }, STUB);
+      for (const [k, v] of Object.entries(r)) check(v, 'Автосохранение в облачную папку: не так — ' + k);
+  }},
+
   { name: 'Вкладка с ✕ и при одном документе; облачная папка без связи — причина и «Повторить»', run: async page => {
       const r = await page.evaluate(async () => {
         const out = {}; tabsRender(); out.tabs = !$('#tabs').hidden && !!document.querySelector('#tabs .tab.on .tx');
