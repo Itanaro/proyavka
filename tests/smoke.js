@@ -801,6 +801,32 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Автосохранение в облачную папку: не так — ' + k);
   }},
 
+  { name: 'Облачная папка (№170): точка у облачка — не ушло на ПК, тап объясняет и отправляет', run: async page => {
+      const r = await page.evaluate(async stub => {
+        const out = {}, B = stub + '/k/test';
+        const keep = [genCfg.sdUrl, BR.base, BR.at, BR.cats]; genCfg.sdUrl = B; BR.base = B; BR.at = Date.now(); BR.cats = 2;
+        const stat = async rel => (await (await fetch(B + '/files/stat?p=' + encodeURIComponent(rel))).json()).mtime;
+        if (xf) xfCancel();
+        const D0 = doc, keepName = doc.fileName, dir = 'т' + Date.now(), nm = dir + '/Точка.psd', el = $('#docPc'), tt = () => ($('#toast') || {}).textContent || '';
+        const act = () => document.querySelector('#toast .tact');
+        await fetch(B + '/files/mkdir?p=' + encodeURIComponent(dir), { method: 'POST' });
+        try {
+          D0.pc = null; pcStateMark(); out.local = pcState(D0) === 'local' && !el.classList.contains('dirty');
+          el.click(); out.localTap = /только на/.test(tt()) && /облачную папку/.test((act() || {}).textContent || '');
+          await catsWrite(doc, nm, -1); out.ok = pcState(doc) === 'ok' && !el.classList.contains('dirty');
+          insertLayer(newLayer('правка'), doc.active + 1); out.dot = pcState(doc) === 'dirty' && el.classList.contains('dirty') && !el.classList.contains('warn');
+          const m0 = await stat(nm);
+          el.click(); out.tapDirty = /ещё не ушли/.test(tt()) && act() && /Отправить/.test(act().textContent);
+          act().click(); const t0 = Date.now(); while (doc.pcDirty && Date.now() - t0 < 8000) await new Promise(r => setTimeout(r, 50));
+          out.sent = doc.pcDirty === false && (await stat(nm)) > m0 && !el.classList.contains('dirty');
+          undo(); doc.pcAutoOff = true; pcStateMark(); out.paused = el.classList.contains('warn') && /на паузе/.test(el.title);
+          doc.pcAutoOff = false; const was = pcAutoOn; pcAutoOn = false; pcStateMark(); out.offauto = pcState(doc) === 'offauto' && el.classList.contains('warn'); pcAutoOn = was;
+        } finally { D0.pc = null; D0.pcDirty = false; D0.pcAutoOff = false; D0.fileName = keepName; [genCfg.sdUrl, BR.base, BR.at, BR.cats] = keep;
+          document.querySelectorAll('.scrim').forEach(x => x.remove()); const t = $('#toast'); if (t) t.hidden = true; tabsRender(); pcStateMark(); }
+        out.clean = !el.classList.contains('dirty'); return out; }, STUB);
+      for (const [k, v] of Object.entries(r)) check(v, 'Точка у облачка: не так — ' + k);
+  }},
+
   { name: 'Вкладка с ✕ и при одном документе; облачная папка без связи — причина и «Повторить»', run: async page => {
       const r = await page.evaluate(async () => {
         const out = {}; tabsRender(); out.tabs = !$('#tabs').hidden && !!document.querySelector('#tabs .tab.on .tx');
