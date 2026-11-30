@@ -1184,7 +1184,7 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Цветовой баланс: не так — ' + k);
   }},
 
-  { name: '№173: обтравка — по группе, группа по слою, сдвиг вправо со стрелкой, курсор с Alt', run: async page => {
+  { name: '№173–174: обтравка — по группе, группа по слою, сдвиг вправо со стрелкой, Alt на границе слоёв', run: async page => {
       const r = await page.evaluate(async () => {
         const out = {}, n0 = doc.layers.length, act0 = doc.active, px = (x, y) => { const d = ctx2(flatten(1)).getImageData(x, y, 1, 1).data; return [d[0], d[1], d[2]].join(','); };
         const A = newLayer('Т·квадрат'); A.ctx.fillStyle = '#f00'; A.ctx.fillRect(10, 10, 40, 40); insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); makeGroup(); const G = AL();
@@ -1198,7 +1198,18 @@ const steps = [
         out.arrow = !!rb.querySelector('.clarr') && !!rowOf(G2).querySelector('.clarr') && !ra.querySelector('.clarr');
         out.shifted = rb.querySelector('.th').getBoundingClientRect().left > rowOf(G).querySelector('.fold').getBoundingClientRect().left + 8;
         out.noPrefix = !/↳/.test(rb.textContent);
-        lyAlt(true); out.cursor = /^url\(/.test(getComputedStyle(rb).cursor) && rb.dataset.clip === 'off'; lyAlt(false); out.cursorOff = !/^url\(/.test(getComputedStyle(rb).cursor);
+        // №174: Alt on the BORDER between B and the row under it — the arrow; in the middle of a row — no; group header / its child — no
+        const ev = (t, el, y, alt) => { const r0 = el.getBoundingClientRect(); return new PointerEvent(t, { bubbles: true, cancelable: true, altKey: alt, pointerType: 'mouse', pointerId: 1, button: 0, clientX: r0.left + r0.width / 2, clientY: y }); };
+        const list = $('#lyList'), nb = rb.nextElementSibling, by = (rb.getBoundingClientRect().bottom + nb.getBoundingClientRect().top) / 2;
+        rb.dispatchEvent(ev('pointermove', rb, by, true)); out.borderArrow = list.classList.contains('boff') && rb.classList.contains('bnd') && /^url\(/.test(getComputedStyle(rb).cursor);
+        rb.dispatchEvent(ev('pointermove', rb, rb.getBoundingClientRect().top + rb.getBoundingClientRect().height / 2, true)); out.middleNo = !list.classList.contains('boff') && !list.classList.contains('bon') && !/^url\(/.test(getComputedStyle(rb).cursor);
+        const rg2 = rowOf(G2), gy = (rg2.getBoundingClientRect().bottom + rg2.nextElementSibling.getBoundingClientRect().top) / 2;
+        rg2.dispatchEvent(ev('pointermove', rg2, gy, true)); out.groupChildNo = !list.classList.contains('bon') && !list.classList.contains('boff');
+        rb.dispatchEvent(ev('pointermove', rb, by, false)); out.noAltNo = !list.classList.contains('boff');
+        rb.dispatchEvent(ev('pointerdown', rb, by, true)); out.borderUnclip = !B.clip;
+        rowOf(B).dispatchEvent(ev('pointerdown', rowOf(B), (rowOf(B).getBoundingClientRect().bottom + rowOf(B).nextElementSibling.getBoundingClientRect().top) / 2, true)); out.borderClip = B.clip && px(20, 20) === '255,255,0';
+        await new Promise(r => setTimeout(r, 450));
+        list.dispatchEvent(new PointerEvent('pointerleave', {})); out.leave = !list.classList.contains('bon') && !list.classList.contains('boff');
         // Alt+click on the group's row releases it, again — clips it
         rowOf(G2).dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true })); out.altUnclip = !G2.clip;
         rowOf(G2).dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true })); out.altClip = G2.clip;
