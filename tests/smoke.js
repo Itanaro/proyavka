@@ -74,6 +74,23 @@ const steps = [
       check(await page.evaluate(() => doc.layers.length) === n0, 'четыре отмены не вернули слои');
   }},
 
+  { name: 'Слить вниз слои с масками (маски применяются сами)', run: async page => {
+      const r = await page.evaluate(() => {
+        const n0 = doc.layers.length;
+        const lo = newLayer('Низ'); lo.ctx.fillStyle = '#f00'; lo.ctx.fillRect(0, 0, 400, 400); insertLayer(lo, doc.active + 1);
+        lo.mask = newMask(lo); lo.mask.ctx.clearRect(0, 0, 200, 400);          // маска низа прячет левую половину
+        const up = newLayer('Верх'); up.ctx.fillStyle = '#00f'; up.ctx.fillRect(300, 0, 300, 400); insertLayer(up, doc.active + 1);
+        up.mask = newMask(up); up.mask.ctx.clearRect(500, 0, 100, 400);        // маска верха прячет правый край
+        mergeDown();
+        const L = AL(), a = (x, y) => L.ctx.getImageData(x, y, 1, 1).data;
+        const out = { n: doc.layers.length - n0, mask: !!L.mask, hidL: a(100, 100)[3], red: a(250, 100)[0], blue: a(350, 100)[2], hidR: a(550, 100)[3] };
+        undo(); out.back = doc.layers.length - n0; out.backMask = !!lo.mask && !!up.mask && lo.ctx.getImageData(100, 100, 1, 1).data[3] > 0;
+        undo(); undo(); return out; });
+      check(r.n === 1, 'после «Слить вниз» должен остаться один слой');
+      check(!r.mask && r.hidL === 0 && r.red > 200 && r.blue > 200 && r.hidR === 0, 'маски не применились как надо: ' + JSON.stringify(r));
+      check(r.back === 2 && r.backMask, 'Ctrl+Z не вернул оба слоя с масками');
+  }},
+
   { name: 'Корректирующий слой и обтравка', run: async page => {
       await page.evaluate(() => { addAdj('curves'); });
       check(await page.evaluate(() => isAdj(AL())), 'кривые не добавились');

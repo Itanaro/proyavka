@@ -6414,20 +6414,21 @@ function mergeDown(){
   if (isGroup(lo)){ toast('Ниже группа — слить с ней нельзя'); return; }
   if (lo.kind==='adj'){ toast('Ниже корректирующий слой — слить с ним нельзя'); return; }
   if (lo.parent!==up.parent){ toast('Это нижний слой в группе — ниже слить не с чем'); return; }
-  if (lo.mask){ toast('У нижнего слоя маска: сначала примени её'); return; }
   const before=grab(lo.canvas,{x:0,y:0,w:doc.w,h:doc.h});
   if (up.kind==='adj'){ if (up.visible) adjComposite(lo.ctx, up, {}); // the correction is baked into the layer below
     const px=pxEntry(lo.canvas,0,0,doc.w,doc.h,before); doc.layers.splice(i,1); doc.active=i-1; doc.editMask=false;
     pushHist(compound(px,{undo(){doc.layers.splice(i,0,up);doc.active=i;},redo(){doc.layers.splice(i,1);doc.active=i-1;}}));
     lo.dirty=true; thumbSoon(lo); layersChanged(); requestRender(); toast('Коррекция впечатана в слой',1400); return; }
+  const lm=lo.mask; // №166: the lower layer's mask is applied on the way (as Photoshop does) — no «apply it first»; a switched-off mask just goes
+  if (lm){ if (lm.enabled){ lo.ctx.save(); lo.ctx.globalCompositeOperation='destination-in'; lo.ctx.drawImage(lm.canvas,0,0); lo.ctx.restore(); } lo.mask=null; }
   let src=up.canvas;
   if (up.mask&&up.mask.enabled){ src=mk(doc.w,doc.h); const s=ctx2(src); s.drawImage(up.canvas,0,0); s.globalCompositeOperation='destination-in'; s.drawImage(up.mask.canvas,0,0); }
   if (up.clip){ const b=clipBase(up); if (b){ const c=mk(doc.w,doc.h), cx=ctx2(c); cx.drawImage(src,0,0); cx.globalCompositeOperation='destination-in'; cx.drawImage(b.canvas,0,0); if (b.mask&&b.mask.enabled) cx.drawImage(b.mask.canvas,0,0); src=c; } }
   if (up.visible){ lo.ctx.save(); lo.ctx.globalAlpha=up.opacity; blendDraw(lo.ctx, up.blend, src,0,0); lo.ctx.restore(); }
   const px=pxEntry(lo.canvas,0,0,doc.w,doc.h,before);
   doc.layers.splice(i,1); doc.active=i-1; doc.editMask=false;
-  pushHist(compound(px,{undo(){doc.layers.splice(i,0,up);doc.active=i;},redo(){doc.layers.splice(i,1);doc.active=i-1;}}));
-  lo.dirty=true; layersChanged(); requestRender();
+  pushHist(compound(px,{undo(){doc.layers.splice(i,0,up);doc.active=i;if(lm)lo.mask=lm;},redo(){doc.layers.splice(i,1);doc.active=i-1;if(lm)lo.mask=null;}}));
+  lo.dirty=true; thumbSoon(lo); layersChanged(); requestRender();
 }
 function clearLayer(){
   if (isGroup(AL()) && !(doc.editMask && AL().mask)){ ungroup(); return; }
@@ -10688,7 +10689,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-29 · №165 выделение двигается только за край; тонкая рамка трансформа'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-30 · №166 «Слить вниз» сам применяет маски'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
