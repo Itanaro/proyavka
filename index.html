@@ -170,6 +170,7 @@ body.tooling #tabs .tab,body.tooling #tabs .tplus,body.tooling #zoomBadge{pointe
 #stage.lyopen .fbar{left:calc((100% - 306px)/2);max-width:calc(100% - 306px - 32px)}
 .fbar .seg{margin-right:4px}
 .fbar .seg button{height:32px}
+#xfNudge button{padding:0 9px;font-size:12px}
 .fbar button{height:36px;padding:0 12px;border-radius:8px;white-space:nowrap;font-size:13px}
 .fbar button:active{background:var(--panel-2)}
 .fbar .pri{background:var(--accent);color:var(--accent-ink);font-weight:600}
@@ -1016,6 +1017,7 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
       <div class="eb"><button id="hmReset">Сброс</button><span style="flex:1"></span><button id="hmCancel">Отмена</button><button id="hmApply" class="pri">Применить</button></div>
     </div>
     <div class="fbar" id="xfbar" hidden>
+      <span id="xfNudge" class="seg" hidden><button data-d="l" aria-label="Сдвинуть на 1 px влево">◀</button><button data-d="u" aria-label="Сдвинуть на 1 px вверх">▲</button><button data-d="d" aria-label="Сдвинуть на 1 px вниз">▼</button><button data-d="r" aria-label="Сдвинуть на 1 px вправо">▶</button></span>
       <button id="xfFlipH">Отразить ↔</button>
       <button id="xfFlipV">Отразить ↕</button>
       <button id="xfFree">Свободно</button>
@@ -9398,6 +9400,13 @@ function flipFix(){ // keep scales positive by flipping pixels instead
 }
 $('#xfCover').onclick=()=>xfFit(true); $('#xfContain').onclick=()=>xfFit(false);
 $('#xfFree').onclick=()=>{ S.xfFree=!S.xfFree; $('#xfFree').classList.toggle('pri',S.xfFree); };
+/* №167: nudge the transform by 1 document px (Shift — 10), like the arrows with Ctrl+T in Photoshop; on the iPad — buttons on the bar, hold to repeat */
+function xfNudge(dx,dy){ if (!xf || xf.drag) return; xf.cx+=dx; xf.cy+=dy; requestRender(); }
+if (IS_IPAD){ const nb=$('#xfNudge'); nb.hidden=false; let t1=0, t2=0;
+  const stop=()=>{ clearTimeout(t1); clearInterval(t2); };
+  nb.querySelectorAll('button').forEach(b=>{ const v={l:[-1,0],r:[1,0],u:[0,-1],d:[0,1]}[b.dataset.d];
+    b.addEventListener('pointerdown',e=>{ e.preventDefault(); stop(); xfNudge(v[0],v[1]); t1=setTimeout(()=>{ t2=setInterval(()=>xfNudge(v[0],v[1]),45); },380); });
+    for (const ev of ['pointerup','pointercancel','pointerleave']) b.addEventListener(ev,stop); }); }
 $('#xfReset').onclick=()=>{ if(!xf) return; xf.sx=xf.sy=1; xf.rot=0; xf.cx=xf.orig.x+xf.orig.w/2; xf.cy=xf.orig.y+xf.orig.h/2; requestRender(); };
 
 /* №145 «Резкость» из экшенов Макушина (Макушин_actions.atn), шаг в шаг как в Фотошопе: копия активного слоя «Резкость» →
@@ -10307,6 +10316,8 @@ document.addEventListener('keydown', e=>{
   if (C==='F2' && !e.shiftKey){ e.preventDefault(); sdQuick(); return; } // №112: like F2 → SD Inpaint in Photoshop
   if (C==='F3' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey){ e.preventDefault(); sharpAction(); return; } // №145: экшен «Резкость» на F3 (как назначенная клавиша экшена в Фотошопе)
   if (L==='c' && !e.shiftKey){ if (!document.querySelector('.scrim')) cropOpen(); return; }
+  if (/^arrow/.test(k) && xf){ e.preventDefault(); const d=e.shiftKey?10:1; // №167: Ctrl+T — arrows move the layer by 1 px (Shift — 10)
+    xfNudge(k==='arrowleft'?-d:k==='arrowright'?d:0, k==='arrowup'?-d:k==='arrowdown'?d:0); return; }
   if (/^arrow/.test(k) && sel && !sel.inverted && !xf && !edge && ['lasso','rect','wand','tap'].includes(S.tool)){ e.preventDefault(); const d=e.shiftKey?10:1;
     selShift(k==='arrowleft'?-d:k==='arrowright'?d:0, k==='arrowup'?-d:k==='arrowdown'?d:0); return; }
   if (L==='d'){ S.bgColor='#ffffff'; setColor('#000000'); toast('Цвета по умолчанию: чёрный / белый',1000); return; }
@@ -10689,7 +10700,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-30 · №166 «Слить вниз» сам применяет маски'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-30 · №167 Ctrl+T: стрелки двигают слой'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

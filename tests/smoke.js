@@ -91,6 +91,22 @@ const steps = [
       check(r.back === 2 && r.backMask, 'Ctrl+Z не вернул оба слоя с масками');
   }},
 
+  { name: 'Ctrl+T: стрелки двигают слой на 1 px (Shift — на 10), на айпаде — кнопки', run: async (page, T) => {
+      await page.evaluate(() => { const L = newLayer('Сдвиг'); L.ctx.fillStyle = '#0f0'; L.ctx.fillRect(100, 100, 50, 50); insertLayer(L, doc.active + 1); beginTransform(); });
+      check(await page.evaluate(() => !!xf), 'трансформ не начался');
+      const c0 = await page.evaluate(() => [xf.cx, xf.cy]);
+      if (T.profile.desk) { await page.keyboard.press('ArrowRight'); await page.keyboard.press('Shift+ArrowDown'); }
+      else { check(await page.evaluate(() => !document.getElementById('xfNudge').hidden), 'на айпаде нет кнопок-стрелок');
+        await page.evaluate(() => { const b = d => { const el = document.querySelector('#xfNudge [data-d="' + d + '"]'); el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); };
+          b('r'); for (let i = 0; i < 10; i++) b('d'); }); }
+      const c1 = await page.evaluate(() => [xf.cx, xf.cy]);
+      check(c1[0] - c0[0] === 1 && c1[1] - c0[1] === 10, 'сдвиг не тот: ' + JSON.stringify([c0, c1]));
+      await page.evaluate(() => xfApply());
+      const px = await page.evaluate(() => { const g = (x, y) => AL().ctx.getImageData(x, y, 1, 1).data[3]; return [g(100, 105), g(101, 110), g(150, 159), g(150, 160)]; });
+      check(px[0] === 0 && px[1] > 0 && px[2] > 0 && px[3] === 0, 'слой лёг не туда: ' + JSON.stringify(px));
+      await page.evaluate(() => { undo(); undo(); });
+  }},
+
   { name: 'Корректирующий слой и обтравка', run: async page => {
       await page.evaluate(() => { addAdj('curves'); });
       check(await page.evaluate(() => isAdj(AL())), 'кривые не добавились');
