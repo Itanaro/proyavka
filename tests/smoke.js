@@ -255,6 +255,28 @@ const steps = [
       await page.evaluate(() => aip && aiDone());
   }},
 
+  { name: 'Менюшка выделения (№171): уходит, пока дорабатываешь выделение (Shift, мазок), и возвращается без мигания', run: async page => {
+      await page.evaluate(() => { doc.active = 0; layersChanged(); setTool('rect'); });
+      await penDrag(page, [[400, 500], [700, 800]]);
+      const shy = () => page.evaluate(() => { const el = document.getElementById('selbar'); return !el.hidden && el.classList.contains('shy') && getComputedStyle(el).pointerEvents === 'none'; });
+      await page.waitForTimeout(1500);
+      check(await page.evaluate(() => !!sel && !document.getElementById('selbar').hidden), 'менюшки выделения нет');
+      check(!(await shy()), 'менюшка сразу спряталась после выделения');
+      await page.keyboard.down('Shift'); await page.waitForTimeout(250);
+      check(await shy(), 'Shift при выделении — менюшка не ушла');
+      await penDrag(page, [[650, 750], [900, 1000]]); await page.waitForTimeout(500);
+      check(await shy(), 'с Shift после мазка менюшка вернулась (мигает)');
+      await page.keyboard.up('Shift'); await page.waitForTimeout(500);
+      check(await shy(), 'отпустила Shift — менюшка вернулась сразу (мигает между мазками)');
+      await page.waitForTimeout(1300);
+      check(!(await shy()), 'менюшка не вернулась через ~1 с после работы');
+      await penDrag(page, [[420, 520], [600, 700]]); await page.waitForTimeout(300);
+      check(await shy(), 'после нового мазка выделения менюшка не ушла');
+      await page.waitForTimeout(1500);
+      check(!(await shy()), 'после мазка менюшка не вернулась');
+      await page.evaluate(() => { deselect(); updateSelBar(); });
+  }},
+
   { name: 'Генеративная заливка: менюшка под выделением, пусто → «убрать», слова → K3 Edit, по одному варианту', run: async page => {
       await page.request.post(STUB + '/_reset');
       await page.evaluate(() => { doc.active = 0; layersChanged(); setTool('rect'); });

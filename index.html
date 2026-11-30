@@ -407,6 +407,7 @@ body{-webkit-font-smoothing:antialiased}
 /* floating bars */
 .fbar{border-radius:16px;padding:6px;gap:2px;align-items:center}
 #selbar .seg button{padding:0 9px}
+#selbar{transition:opacity .18s ease}#selbar.shy{opacity:0;pointer-events:none;transition:opacity .12s ease}
 .fbar button{height:36px;padding:0 9px;font-size:13px;border-radius:10px;transition:background-color .12s}
 .fbar button:active:not(.pri){background:var(--panel-3)}
 .fbar .pri{box-shadow:0 2px 10px color-mix(in srgb,var(--accent) 35%,transparent)}
@@ -2366,6 +2367,12 @@ function selToMask(){
 function updateSelBar(){ $('#selbar').hidden = !sel || !!xf || !!edge || !!(typeof harm!=='undefined' && harm) || !!(typeof adjEdit!=='undefined' && adjEdit) || !!(typeof dep!=='undefined' && dep) || !!(typeof filt!=='undefined' && filt) || !!(typeof mblur!=='undefined' && mblur) || !!(typeof gen!=='undefined' && gen) || !!(typeof lift!=='undefined' && lift && lift.open) || !!(typeof aip!=='undefined' && aip) || !!(typeof pup!=='undefined' && pup); $('#bDesel').hidden = !sel || !!xf || !!edge; $('#bDesel').parentElement.hidden = $('#bDesel').hidden; requestAnimationFrame(fitOpts); requestAnimationFrame(placeCtxBars); syncSelModes(); }
 /* №133 the selection bar and the fill bar hang under the selection (Photoshop's contextual task bar); «⋯ → Закрепить внизу» puts them back to the bottom */
 const ctxPinned=()=>lsGet('proyavka.ctxPin')==='1';
+/* №171: while she works on the canvas with a selection (stroke, Shift/Alt to add / subtract) the bar fades out and lets the pen through;
+   back 1.2 s after the last stroke / release — a run of Shift-strokes keeps it away, it does not blink between them. */
+let selShyT=null;
+function selShy(on){ const el=$('#selbar'); if (!el) return; clearTimeout(selShyT); selShyT=null;
+  if (on){ if (!sel) return; el.classList.add('shy'); } else if (!el.classList.contains('shy')) return; // the timer runs from «on» too: a stroke that ends without toolUp cannot leave the bar invisible
+  selShyT=setTimeout(function back(){ selShyT=null; if (shiftDown || altDown || toolPtr!==null){ selShyT=setTimeout(back, 400); return; } el.classList.remove('shy'); }, 1200); }
 function placeCtxBars(){ for (const id of ['selbar','genbar']){ const el=$('#'+id); if (el && !el.hidden && el.classList.contains('ctx')) placeCtx(el); } }
 function placeCtx(el){
   const box = el.id==='genbar' && gen && gen.box ? gen.box : (sel ? selBBox() : null);
@@ -9772,7 +9779,7 @@ function toolDown(e,p){
   if (crop){ if (e.button===2) return; toolPtr=e.pointerId; activeTool='crop'; cropDown(p); return; }
   if (sel && !xf && !edge && ['lasso','rect','wand','tap','patch'].includes(S.tool) && !altDown){ const [dx,dy]=toDoc(...p); if (dx<0||dy<0||dx>=doc.w||dy>=doc.h){ toolPtr=null; quickDeselect(); return; } }
   if (edge){ toast('Сначала примени или отмени край выделения'); toolPtr=null; return; }
-  toolPtr=e.pointerId; hover=null; document.body.classList.add('tooling');
+  toolPtr=e.pointerId; hover=null; document.body.classList.add('tooling'); if (sel) selShy(true);
   const isSelT=['lasso','rect','wand','tap'].includes(S.tool);
   const t = activeTool = (altDown && !isSelT && !['transform','clone','heal'].includes(S.tool)) ? 'picker' : S.tool;
   if ((t==='clone'||t==='heal') && (altDown || clonePick)){ const [x,y]=toDoc(...p); setCloneSrc(x,y); toolPtr=null; return; }
@@ -9937,16 +9944,16 @@ function updateCursor(){
   st.cursor = (t==='liquify'||t==='brush'||t==='eraser'||t==='clone'||t==='heal'||t==='spot'||t==='remove'||FX_TOOLS.includes(t)) ? 'none' : (t==='transform' ? CUR_MOVE : 'crosshair');
 }
 document.addEventListener('keyup', e=>{
-  if (e.key==='Shift'){ shiftDown=false; updateCursor(); rectMods(false); }
+  if (e.key==='Shift'){ shiftDown=false; updateCursor(); rectMods(false); selShy(false); }
   if (e.code==='KeyH' && hHeld){ hHeld=false; updateCursor(); } if (e.code==='KeyZ' && zHeld){ zHeld=false; zoomDrag=null; updateCursor(); } if (e.code==='KeyR' && rHeld){ rHeld=false; rotDrag=null; updateCursor(); }
   if (e.getModifierState && capsOn!==e.getModifierState('CapsLock')){ capsOn=e.getModifierState('CapsLock'); updateCursor(); }
   if (e.key===' '){ spaceDown=false; updateCursor(); }
-  if (e.key==='Alt'){ altDown=false; updateCursor(); rectMods(); renderOverlay(); }
+  if (e.key==='Alt'){ altDown=false; updateCursor(); rectMods(); renderOverlay(); selShy(false); }
   if (e.key==='Control'){ ctrlDown=false; updateCursor(); }
 });
-window.addEventListener('blur', ()=>{ spaceDown=altDown=shiftDown=ctrlDown=hHeld=zHeld=rHeld=false; panDrag=zoomDrag=rotDrag=null; updateCursor(); });
+window.addEventListener('blur', ()=>{ spaceDown=altDown=shiftDown=ctrlDown=hHeld=zHeld=rHeld=false; selShy(false); panDrag=zoomDrag=rotDrag=null; updateCursor(); });
 function toolUp(e){
-  document.body.classList.remove('tooling');
+  document.body.classList.remove('tooling'); selShy(false);
   if (selMv.p){ const m=selMv; selMv={skip:false}; toolPtr=null;
     if (m.on && sel && sel.mv){ selShift(sel.mv.dx, sel.mv.dy); updateCursor(); return; }
     if (sel) delete sel.mv; selMv.skip=true; try{ toolDown(m.ev, m.p); }finally{ selMv.skip=false; } } // just a click inside: what the tool does on a click
@@ -9967,7 +9974,7 @@ function toolUp(e){
   if (e.pointerType!=='touch') hover=stagePos(e);
   renderOverlay();
 }
-function toolCancel(){ document.body.classList.remove('tooling'); toolPtr=null; if (pup) pup.drag=null; if(liqStroke) liqEnd(true); if(penHold){ clearTimeout(penHold.T); penHold=null; } if(eye) eyeEnd(true); srcDrag=null; gradDrag=null; if(patchDrag){ patchDrag=null; patchPrev=null; } if(t_patchLasso()) lassoPts=null; wandDrag=null; wandPrev=null; if(stroke) strokeEnd(true); lassoPts=null; rectSel=null; if(xf) xf.drag=null; requestRender(); }
+function toolCancel(){ document.body.classList.remove('tooling'); selShy(false); toolPtr=null; if (pup) pup.drag=null; if(liqStroke) liqEnd(true); if(penHold){ clearTimeout(penHold.T); penHold=null; } if(eye) eyeEnd(true); srcDrag=null; gradDrag=null; if(patchDrag){ patchDrag=null; patchPrev=null; } if(t_patchLasso()) lassoPts=null; wandDrag=null; wandPrev=null; if(stroke) strokeEnd(true); lassoPts=null; rectSel=null; if(xf) xf.drag=null; requestRender(); }
 
 /* ============ Кадрирование (C), Размер холста (Ctrl+Alt+C), Размер изображения (Ctrl+Alt+I) — like Photoshop ============ */
 /* new canvas rw×rh whose top-left is (rx,ry) of the old one: crop, extend or both; one undo step */
@@ -10348,9 +10355,9 @@ document.addEventListener('keydown', e=>{
   if (homeOn){ const C=e.code||''; if ((e.metaKey||e.ctrlKey) && !acctNeedsLogin() && !document.querySelector('.scrim') && (C==='KeyN'||C==='KeyO')){ e.preventDefault(); if (C==='KeyN') newDocDialog(); else openDialog(); } return; }
   if (e.getModifierState){ const c=e.getModifierState('CapsLock'); if (c!==capsOn){ capsOn=c; updateCursor(); } }
   if (e.key===' '){ e.preventDefault(); if(!spaceDown){ spaceDown=true; updateCursor(); } return; }
-  if (e.key==='Alt'){ e.preventDefault(); altDown=true; updateCursor(); rectMods(); renderOverlay(); return; }
+  if (e.key==='Alt'){ e.preventDefault(); altDown=true; updateCursor(); rectMods(); renderOverlay(); if (sel) selShy(true); return; }
   if (e.key==='Control'){ if (!ctrlDown){ ctrlDown=true; updateCursor(); } return; }
-  if (e.key==='Shift'){ if (!shiftDown){ shiftDown=true; updateCursor(); rectMods(true); } return; }
+  if (e.key==='Shift'){ if (!shiftDown){ shiftDown=true; updateCursor(); rectMods(true); if (sel) selShy(true); } return; }
   const k=e.key.toLowerCase(), mod=e.metaKey||e.ctrlKey, C=e.code||'';
   const L = C.startsWith('Key') ? C.slice(3).toLowerCase() : C.startsWith('Digit') ? C.slice(5) : C.startsWith('Numpad') && /\d$/.test(C) ? C.slice(-1) : k;
   if (crop){ if (k==='enter'){ e.preventDefault(); cropApply(); return; } if (k==='escape'){ e.preventDefault(); cropClose(); return; } if (!mod && L!=='h' && L!=='z' && L!=='r') return; }
@@ -10785,7 +10792,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-30 · №170 облачко у имени показывает, ушло ли на ПК; правки до №168 тоже уходят'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-30 · №171 менюшка выделения уходит, пока дорабатываешь выделение'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
