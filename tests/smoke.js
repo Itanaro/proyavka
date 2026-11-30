@@ -532,6 +532,18 @@ const steps = [
       check(r.fn === 'function', 'нет нарезки по плиткам'); check(r.sd > 2, 'зерно в заплатку не добавилось: ' + r.sd.toFixed(2));
   }},
 
+  { name: 'Удаление нейросетью №169: контур в заплатке не плывёт', run: async page => {
+      const r = await page.evaluate(() => { const W = 160, H = 160, N = W * H, R = rngSeed(9);
+        const D = new Uint8ClampedArray(N * 4), G = new Float32Array(N * 4), hole = new Uint8Array(N);
+        for (let i = 0; i < N; i++) { const x = i % W, y = (i / W) | 0, v = x < 80 ? 70 : 190, n = (R() - 0.5) * 16;
+          for (let c = 0; c < 3; c++) { D[i * 4 + c] = v + n; G[i * 4 + c] = v + n; } D[i * 4 + 3] = G[i * 4 + 3] = 255;
+          hole[i] = Math.abs(y - 80) < 4 ? 1 : 0; if (hole[i]) for (let c = 0; c < 3; c++) G[i * 4 + c] = v; }
+        regrain(D, G, hole, W, H); let worst = 0;
+        for (let y = 77; y <= 83; y++) for (const x of [78, 79, 80, 81]) worst = Math.max(worst, Math.abs(G[(y * W + x) * 4] - (x < 80 ? 70 : 190)));
+        return { worst }; });
+      check(r.worst < 12, 'контур в заплатке размыт: отклонение ' + r.worst.toFixed(1));
+  }},
+
   { name: 'Ревизия №126: Марионетка при трансформе, 300 ppi, «Рука» гаснет', run: async page => {
       const r = await page.evaluate(() => { const out = {};
         out.dpi = doc.dpi;
