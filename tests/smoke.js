@@ -1170,6 +1170,20 @@ const steps = [
       check(r.mid === 'move' && r.out === 'rot', `внутри рамки должно двигать, снаружи вращать: ${r.mid} / ${r.out}`);
   }},
 
+  { name: '№172: Цветовой баланс — цвета вместо подписей', run: async page => {
+      const r = await page.evaluate(async () => {
+        addAdj('balance'); await new Promise(r => setTimeout(r, 200)); const L = doc.layers[doc.active]; if (!adjEdit) adjOpen(L);
+        const rows = [...document.querySelectorAll('#adjbar .er.cb')], out = { rows: rows.length === 3 };
+        out.dots = rows.every(r => r.querySelectorAll('i').length === 2 && !/[А-Яа-я]/.test(r.querySelector('label').textContent));
+        out.oneLine = rows.every(r => { const a = r.querySelector('.hs').getBoundingClientRect(), b = r.querySelector('.v').getBoundingClientRect(); return Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) < 8; });
+        const hs = rows[0].querySelector('.hs'), b = hs.getBoundingClientRect();
+        hs.dispatchEvent(new PointerEvent('pointerdown', { clientX: b.right - 2, clientY: b.top + 10, bubbles: true, pointerId: 9 }));
+        hs.dispatchEvent(new PointerEvent('pointerup', { clientX: b.right - 2, clientY: b.top + 10, bubbles: true, pointerId: 9 }));
+        out.moves = L.adj.midtones.cyanRed > 90;
+        adjClose(); undo(); layersChanged(); return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'Цветовой баланс: не так — ' + k);
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });

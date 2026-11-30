@@ -104,7 +104,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .hs .hk{position:absolute;top:6px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:var(--fg);box-shadow:0 1px 4px rgba(0,0,0,.5)}
 .row .hs{flex:1;width:auto}
 #opts.tight{gap:8px} #opts.tight .hs{width:80px} #opts.tight .opt{gap:5px}
-#adjbar .seg,#depthbar .seg{align-self:flex-start} #adjbar .selcfam,#adjbar .gmpre{flex-wrap:wrap;gap:4px;background:none;padding:0} #adjbar .selcfam button,#adjbar .gmpre button{border-radius:8px;background:var(--field);font-size:12px;padding:5px 8px} #adjbar .selcfam button.on,#adjbar .gmpre button.on{background:var(--accent);color:#fff} #adjbar .selcfam i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px;box-shadow:0 0 0 1px rgba(127,127,127,.5)} #adjbar .selcfam button.used:not(.on){box-shadow:inset 0 -2px 0 var(--accent)} #adjbar canvas.gmbar{width:100%;height:34px;display:block;border-radius:6px} #adjbar .gmst{display:flex;gap:6px;align-items:center} #adjbar .gmst input[type=color]{width:38px;height:28px;padding:0;border:1px solid rgba(127,127,127,.45);border-radius:6px;background:none;cursor:pointer} #adjbar .gmst button{width:30px;height:28px;padding:0;border-radius:6px;background:var(--field);font-size:15px;line-height:1;color:inherit} #adjbar .gmst button:disabled{opacity:.35} #adjbar .gmtools{display:flex;gap:8px;align-items:center;flex-wrap:wrap} #adjbar .gmhint{font-size:11px;color:var(--muted)} #adjbar .er{grid-template-columns:172px 1fr 52px} #adjbar canvas.curve{width:100%;aspect-ratio:1.6;max-height:240px;border-radius:10px;touch-action:none;display:block} #adjbar canvas.lv{aspect-ratio:auto;height:64px}
+#adjbar .seg,#depthbar .seg{align-self:flex-start} #adjbar .selcfam,#adjbar .gmpre{flex-wrap:wrap;gap:4px;background:none;padding:0} #adjbar .selcfam button,#adjbar .gmpre button{border-radius:8px;background:var(--field);font-size:12px;padding:5px 8px} #adjbar .selcfam button.on,#adjbar .gmpre button.on{background:var(--accent);color:#fff} #adjbar .selcfam i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px;box-shadow:0 0 0 1px rgba(127,127,127,.5)} #adjbar .selcfam button.used:not(.on){box-shadow:inset 0 -2px 0 var(--accent)} #adjbar canvas.gmbar{width:100%;height:34px;display:block;border-radius:6px} #adjbar .gmst{display:flex;gap:6px;align-items:center} #adjbar .gmst input[type=color]{width:38px;height:28px;padding:0;border:1px solid rgba(127,127,127,.45);border-radius:6px;background:none;cursor:pointer} #adjbar .gmst button{width:30px;height:28px;padding:0;border-radius:6px;background:var(--field);font-size:15px;line-height:1;color:inherit} #adjbar .gmst button:disabled{opacity:.35} #adjbar .gmtools{display:flex;gap:8px;align-items:center;flex-wrap:wrap} #adjbar .gmhint{font-size:11px;color:var(--muted)} #adjbar .er{grid-template-columns:172px 1fr 52px} #stage #adjbar .er.cb{grid-template-columns:14px 1fr 14px 46px;gap:12px} #adjbar .er.cb label{display:flex} #adjbar .er.cb i{display:block;width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 1px rgba(127,127,127,.45)} #adjbar .er.cb .hs::before{background:linear-gradient(90deg,var(--ca),rgba(140,140,140,.55) 50%,var(--cb));height:6px;top:12px;border-radius:3px} #adjbar .er.cb .hs .hf{display:none} #adjbar canvas.curve{width:100%;aspect-ratio:1.6;max-height:240px;border-radius:10px;touch-action:none;display:block} #adjbar canvas.lv{aspect-ratio:auto;height:64px}
 #mblurbar .er{display:grid;grid-template-columns:96px 1fr 98px;align-items:center;gap:10px;font-size:13px} #mblurbar .er label{color:var(--muted)} #mblurbar .er .hs{height:32px;width:auto} #mblurbar .er .v{font-family:var(--mono);font-size:12px;text-align:right;white-space:nowrap} #mblurbar .er .v input{width:58px;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:var(--fg);font:inherit;text-align:right} #mblurbar .er .seg{grid-column:2 / span 2;justify-self:start} /* №151 */
 #optMore{min-width:36px;font-size:16px;letter-spacing:1px}
 #optPop{position:absolute;z-index:45;display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);max-width:min(420px,calc(100vw - 32px))}
@@ -4882,6 +4882,7 @@ function adjHistogram(L){ // of what lies under the layer, small
 }
 const CH_LABELS=[['rgb','RGB'],['red','К'],['green','З'],['blue','С']];
 const CH_COL={rgb:'#e6e7ea', red:'#ff6b6b', green:'#5fd38a', blue:'#5aa2ff'};
+const CB_COL={cyan:['Голубой','#37c8e0'], red:['Красный','#ff5c5c'], magenta:['Пурпурный','#e054d6'], green:['Зелёный','#4fcf7c'], yellow:['Жёлтый','#ffd23f'], blue:['Синий','#4f86ff']}; // №172
 function adjBuild(){
   const e=adjEdit, L=e.L, t=adjType(L), box=$('#adjbar'); box.textContent=''; e.redraw=null;
   const head=document.createElement('div'); head.className='eh'; head.innerHTML='<b></b> <span></span>'; head.firstChild.textContent=ADJ_NAMES[t]; head.lastChild.textContent='слой «'+L.name+'»';
@@ -4918,9 +4919,13 @@ function adjBuild(){
     box.append(segOf([['relative','Относительно'],['absolute','Абсолютно']], ()=>L.adj.mode, k=>{ L.adj.mode=k; adjChanged(L); })); }
   else { const R=()=>L.adj[e.range], sg=x=>(x>0?'+':'')+Math.round(x), snap=x=>Math.abs(x)<2?0:Math.round(x);
     box.append(segOf([['shadows','Тени'],['midtones','Средние'],['highlights','Света']], ()=>e.range, k=>e.range=k));
-    row('Голубой ↔ Красный',-100,100, ()=>R().cyanRed, x=>{ R().cyanRed=snap(x); }, sg);
-    row('Пурпурный ↔ Зелёный',-100,100, ()=>R().magentaGreen, x=>{ R().magentaGreen=snap(x); }, sg);
-    row('Жёлтый ↔ Синий',-100,100, ()=>R().yellowBlue, x=>{ R().yellowBlue=snap(x); }, sg);
+    // №172: colours instead of words — the track runs from one colour to the other through grey, a dot at each end (name on hover)
+    const cb=(r, a, b)=>{ r.classList.add('cb'); const lb=r.firstChild, hs=r.children[1]; lb.textContent=''; lb.title=a[0]+' ↔ '+b[0];
+      const dot=c=>{ const i=document.createElement('i'); i.title=c[0]; i.style.background=c[1]; return i; };
+      lb.append(dot(a)); hs.after(dot(b)); hs.style.setProperty('--ca', a[1]); hs.style.setProperty('--cb', b[1]); hs.setAttribute('aria-label', a[0]+' ↔ '+b[0]); };
+    cb(row('Голубой ↔ Красный',-100,100, ()=>R().cyanRed, x=>{ R().cyanRed=snap(x); }, sg), CB_COL.cyan, CB_COL.red);
+    cb(row('Пурпурный ↔ Зелёный',-100,100, ()=>R().magentaGreen, x=>{ R().magentaGreen=snap(x); }, sg), CB_COL.magenta, CB_COL.green);
+    cb(row('Жёлтый ↔ Синий',-100,100, ()=>R().yellowBlue, x=>{ R().yellowBlue=snap(x); }, sg), CB_COL.yellow, CB_COL.blue);
     const pl=document.createElement('button'); pl.className='chk'+(L.adj.preserveLuminosity?' on':''); pl.textContent='Сохранять яркость';
     pl.onclick=()=>{ L.adj.preserveLuminosity=!L.adj.preserveLuminosity; pl.classList.toggle('on',L.adj.preserveLuminosity); adjChanged(L); }; box.append(pl); }
   const foot=document.createElement('div'); foot.className='eb';
@@ -10792,7 +10797,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-11-30 · №171 менюшка выделения уходит, пока дорабатываешь выделение'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-11-30 · №172 Цветовой баланс: цвета вместо подписей'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
