@@ -1222,6 +1222,43 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Обтравка: не так — ' + k);
   }},
 
+  { name: '№175: режим наложения — под непрозрачностью, меню с живым предпросмотром', run: async page => {
+      const r = await page.evaluate(async () => {
+        const out = {}, n0 = doc.layers.length, act0 = doc.active, u0 = undoStack.length;
+        const A = newLayer('Т·наложение'); A.ctx.fillStyle = '#808080'; A.ctx.fillRect(0, 0, doc.w, doc.h); insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A);
+        if ($('#layers').hidden) $('#layers').hidden = false; layersChanged();
+        const op = $('#lyOpac').getBoundingClientRect(), br = $('#lyBlendRow').getBoundingClientRect();
+        out.under = $('#lyBlendRow').parentElement.id === 'lyTop' && br.top >= op.bottom - 2 && br.top - op.bottom < 40;
+        out.label = $('#lyBlendBtn').textContent === 'Обычный';
+        const btn = k => document.querySelector('#blendPop button[data-k="' + k + '"]');
+        const ev = (t, el, pt, id) => { const b = el.getBoundingClientRect(); return new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: pt, pointerId: id || 1, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 }); };
+        $('#lyBlendBtn').click(); out.open = !$('#blendPop').hidden && document.querySelectorAll('#blendPop button').length === 27 && btn('source-over').classList.contains('cur');
+        const pr = $('#blendPop').getBoundingClientRect(); out.onScreen = pr.left >= 0 && pr.right <= innerWidth && pr.top >= 0 && pr.bottom <= innerHeight;
+        // hover = preview, no undo step
+        btn('multiply').dispatchEvent(ev('pointerover', btn('multiply'), 'mouse'));
+        out.preview = A.blend === 'multiply' && undoStack.length === u0 + 0 + (undoStack.length - u0) && $('#lyBlendBtn').textContent === 'Умножение';
+        const uPrev = undoStack.length;
+        $('#blendPop').dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' })); out.leaveBack = A.blend === 'source-over';
+        // Escape — back
+        btn('screen').dispatchEvent(ev('pointerover', btn('screen'), 'mouse')); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        out.esc = $('#blendPop').hidden && A.blend === 'source-over' && undoStack.length === uPrev && $('#lyBlendBtn').textContent === 'Обычный';
+        // click = applied, one undo step
+        $('#lyBlendBtn').click(); const s = btn('soft-light'); s.dispatchEvent(ev('pointerover', s, 'mouse')); s.dispatchEvent(ev('pointerdown', s, 'mouse')); s.dispatchEvent(ev('pointerup', s, 'mouse'));
+        out.apply = $('#blendPop').hidden && A.blend === 'soft-light' && undoStack.length === uPrev + 1 && $('#lyBlendBtn').textContent === 'Мягкий свет';
+        undo(); layersChanged(); out.undo = A.blend === 'source-over';
+        // finger: press on one, slide to another, lift — the last one
+        $('#lyBlendBtn').click(); const m = $('#blendPop'), a = btn('overlay'), b = btn('difference');
+        m.dispatchEvent(ev('pointerdown', a, 'touch', 7)); out.touchPrev = A.blend === 'overlay';
+        m.dispatchEvent(ev('pointermove', b, 'touch', 7)); out.touchSlide = A.blend === 'difference';
+        m.dispatchEvent(ev('pointerup', b, 'touch', 7)); out.touchApply = $('#blendPop').hidden && A.blend === 'difference';
+        undo(); layersChanged();
+        // a click outside — back
+        $('#lyBlendBtn').click(); btn('color').dispatchEvent(ev('pointerover', btn('color'), 'mouse'));
+        document.querySelector('#ovl').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' })); out.outside = $('#blendPop').hidden && A.blend === 'source-over';
+        doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.min(act0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'Наложение: не так — ' + k);
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });

@@ -109,6 +109,7 @@ python3 tools/map.py градиент     # русское название са
 - `layers ops` + `several layers at once` — выделение нескольких слоёв (`doc.pick`, `pickTops`),
   меню слоя `layerMenu`, `toggleClip`, `mergeGroup`, `dupLayer`.
 - `layers panel` — список слоёв `showLayers`, `layersChanged`, миниатюры, `adjIcon`.
+  Режим наложения (№175): кнопка `#lyBlendBtn`, меню `#blendPop` — `blendPopOpen`, `blendPreview` (без истории), `blendPopClose(apply)`.
 - `tools & options UI` — группы левой панели `TOOL_GROUPS` (псевдо-пункты `@subject`, `@puppet` → `groupRun`), `setTool`, верхняя строка настроек `renderOpts`, свои ползунки `hslider`.
 - `colour picker` — палитра, `maskColorSync` (на маске только ч/б).
 - `several open documents (tabs)` — вкладки (`tabSwitch`, `tabsAdopt`), **`panelBusy` / `aiSettle` /
