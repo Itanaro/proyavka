@@ -1233,7 +1233,11 @@ const steps = [
         const btn = k => document.querySelector('#blendPop button[data-k="' + k + '"]');
         const ev = (t, el, pt, id) => { const b = el.getBoundingClientRect(); return new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: pt, pointerId: id || 1, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 }); };
         $('#lyBlendBtn').click(); out.open = !$('#blendPop').hidden && document.querySelectorAll('#blendPop button').length === 27 && btn('source-over').classList.contains('cur');
-        const pr = $('#blendPop').getBoundingClientRect(); out.onScreen = pr.left >= 0 && pr.right <= innerWidth && pr.top >= 0 && pr.bottom <= innerHeight;
+        const pr = $('#blendPop').getBoundingClientRect(), bb = $('#lyBlendBtn').getBoundingClientRect(), lst = $('#blendPop .lst');
+        out.onScreen = pr.left >= 0 && pr.right <= innerWidth && pr.top >= 0 && pr.bottom <= innerHeight;
+        out.oneColumn = new Set([...document.querySelectorAll('#blendPop button')].map(b => Math.round(b.getBoundingClientRect().left))).size === 1 && pr.width < 290;
+        const pt = parseFloat($('#blendPop').style.top); out.atButton = Math.abs(pt - bb.bottom) < 12 || Math.abs(pt + pr.height - bb.top) < 30; // measured from the set place: the pop is still sliding in
+        out.scrolls = lst.scrollHeight > lst.clientHeight + 20;
         // hover = preview, no undo step
         btn('multiply').dispatchEvent(ev('pointerover', btn('multiply'), 'mouse'));
         out.preview = A.blend === 'multiply' && undoStack.length === u0 + 0 + (undoStack.length - u0) && $('#lyBlendBtn').textContent === 'Умножение';
@@ -1247,11 +1251,18 @@ const steps = [
         out.apply = $('#blendPop').hidden && A.blend === 'soft-light' && undoStack.length === uPrev + 1 && $('#lyBlendBtn').textContent === 'Мягкий свет';
         undo(); layersChanged(); out.undo = A.blend === 'source-over';
         // finger: press on one, slide to another, lift — the last one
-        $('#lyBlendBtn').click(); const m = $('#blendPop'), a = btn('overlay'), b = btn('difference');
+        $('#lyBlendBtn').click(); const m = $('#blendPop'), a = btn('overlay'), b = btn('soft-light'), L2 = $('#blendPop .lst');
+        L2.scrollTop = a.offsetTop - L2.clientHeight / 2;
         m.dispatchEvent(ev('pointerdown', a, 'touch', 7)); out.touchPrev = A.blend === 'overlay';
-        m.dispatchEvent(ev('pointermove', b, 'touch', 7)); out.touchSlide = A.blend === 'difference';
-        m.dispatchEvent(ev('pointerup', b, 'touch', 7)); out.touchApply = $('#blendPop').hidden && A.blend === 'difference';
+        m.dispatchEvent(ev('pointermove', b, 'touch', 7)); out.touchSlide = A.blend === 'soft-light';
+        m.dispatchEvent(ev('pointerup', b, 'touch', 7)); out.touchApply = $('#blendPop').hidden && A.blend === 'soft-light';
         undo(); layersChanged();
+        // finger held at the bottom edge — the list rolls and the preview follows
+        $('#lyBlendBtn').click(); { const l = $('#blendPop .lst'), r0 = l.getBoundingClientRect(); l.scrollTop = 0; const t0 = l.scrollTop;
+          const pe = (t, y) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 8, clientX: r0.left + r0.width / 2, clientY: y });
+          $('#blendPop').dispatchEvent(pe('pointerdown', r0.top + 20)); $('#blendPop').dispatchEvent(pe('pointermove', r0.bottom - 4));
+          await new Promise(r => setTimeout(r, 400)); out.edgeRoll = l.scrollTop > t0 + 30 && A.blend !== 'source-over';
+          $('#blendPop').dispatchEvent(pe('pointercancel', r0.bottom - 4)); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); out.edgeBack = A.blend === 'source-over' && $('#blendPop').hidden; }
         // a click outside — back
         $('#lyBlendBtn').click(); btn('color').dispatchEvent(ev('pointerover', btn('color'), 'mouse'));
         document.querySelector('#ovl').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' })); out.outside = $('#blendPop').hidden && A.blend === 'source-over';

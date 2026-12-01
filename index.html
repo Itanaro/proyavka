@@ -215,16 +215,17 @@ body.tooling #tabs .tab,body.tooling #tabs .tplus,body.tooling #zoomBadge{pointe
 .blendBtn::after{content:'';position:absolute;right:11px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid var(--muted);border-width:0 1.6px 1.6px 0;transform:rotate(45deg);transition:transform .16s}
 .blendBtn.open{border-color:var(--accent)} .blendBtn.open::after{transform:rotate(-135deg);margin-top:-1px}
 .blendBtn:hover{background:var(--soft-2,var(--field))}
-#blendPop{position:fixed;z-index:60;padding:6px;border-radius:14px;display:grid;grid-template-columns:1fr 1fr;column-gap:4px;max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;touch-action:none;user-select:none;-webkit-user-select:none}
+#blendPop{position:fixed;z-index:60;padding:4px;border-radius:14px;display:flex;flex-direction:column;width:258px;max-height:none;overflow:hidden;user-select:none;-webkit-user-select:none} /* №176: one scrolling column under the button */
 #blendPop[hidden]{display:none}
-#blendPop .col{display:flex;flex-direction:column;min-width:172px}
-#blendPop .aih{font-size:10.5px;color:var(--muted);padding:7px 10px 3px;letter-spacing:.03em;text-transform:uppercase}
-#blendPop .col .aih:first-child{padding-top:3px}
-#blendPop button{height:28px;border:0;background:none;color:var(--fg);font:inherit;font-size:13px;text-align:left;padding:0 10px 0 22px;border-radius:8px;white-space:nowrap;position:relative;cursor:pointer}
+#blendPop .lst{overflow-y:auto;overscroll-behavior:contain;touch-action:none;display:flex;flex-direction:column;padding:2px;scrollbar-width:thin;
+  -webkit-mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 14px),transparent);mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 14px),transparent)}
+#blendPop .aih{font-size:10.5px;color:var(--muted);padding:8px 10px 3px;letter-spacing:.03em;text-transform:uppercase;flex:none}
+#blendPop .lst .aih:first-child{padding-top:4px}
+#blendPop button{flex:none;height:30px;border:0;background:none;color:var(--fg);font:inherit;font-size:13px;text-align:left;padding:0 10px 0 22px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;cursor:pointer}
 #blendPop button.hov{background:var(--soft-3)}
 #blendPop button.cur::before{content:'';position:absolute;left:9px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--accent)}
 #blendPop button.cur{color:var(--accent)}
-#blendPop .foot{grid-column:1/-1;font-size:10.5px;color:var(--muted);padding:6px 10px 2px;border-top:1px solid var(--line-soft,var(--line));margin-top:4px}
+#blendPop .foot{flex:none;font-size:10.5px;line-height:1.35;color:var(--muted);padding:6px 10px 4px;border-top:1px solid var(--line-soft,var(--line));margin-top:2px}
 .row{display:flex;align-items:center;gap:8px}
 .row label{font-size:12px;color:var(--muted);width:78px;flex:none}
 .row input[type=text],.row select{flex:1;min-width:0;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 8px}
@@ -6692,27 +6693,34 @@ function blendPopClose(apply){ if (!bp) return; const k=bp.cur, st=bp; blendPrev
 function blendPopOpen(){ if (!doc || !AL()) return; if (bp){ blendPopClose(); return; } if (panelBusy()) return;
   closePops('blendPop'); const ls=picked(), L=AL(), g=ls.some(isGroup), m=$('#blendPop'); m.textContent='';
   bp={ls, orig:new Map(ls.map(x=>[x,x.blend])), cur:undefined};
-  const B=(k,col)=>{ const b=document.createElement('button'); b.dataset.k=k; b.setAttribute('role','option'); b.textContent=blendName(k); if (k===L.blend) b.classList.add('cur'); col.append(b); };
-  const cols=[document.createElement('div'), document.createElement('div')]; cols.forEach(c=>{ c.className='col'; m.append(c); });
-  BLEND_GROUPS.forEach((name,i)=>{ const col=cols[i<3?0:1], h=document.createElement('div'); h.className='aih'; h.textContent=name; col.append(h);
-    if (i===0 && g) B('pass',col); BLENDS.filter(b=>b[3]===i).forEach(b=>B(b[0],col)); });
-  const f=document.createElement('div'); f.className='foot'; f.textContent = (IS_DESK?'Наведи — видно сразу, клик — применить':'Веди пальцем или карандашом — видно сразу, отпусти — применить')+(ls.length>1?' · слоёв: '+ls.length:''); m.append(f);
+  const lst=document.createElement('div'); lst.className='lst'; m.append(lst);
+  const B=k=>{ const b=document.createElement('button'); b.dataset.k=k; b.setAttribute('role','option'); b.textContent=blendName(k); b.title=blendName(k); if (k===L.blend) b.classList.add('cur'); lst.append(b); };
+  BLEND_GROUPS.forEach((name,i)=>{ const h=document.createElement('div'); h.className='aih'; h.textContent=name; lst.append(h);
+    if (i===0 && g) B('pass'); BLENDS.filter(b=>b[3]===i).forEach(b=>B(b[0])); });
+  const f=document.createElement('div'); f.className='foot'; f.textContent = (IS_DESK?'Наведи — видно сразу, клик — применить':'Веди пальцем — видно сразу, отпусти — применить. У края список едет')+(ls.length>1?' · слоёв: '+ls.length:''); m.append(f);
   m.hidden=false; $('#lyBlendBtn').classList.add('open'); bp.cur=null;
-  const a=$('#lyBlendBtn').getBoundingClientRect(), r=m.getBoundingClientRect();
-  let x=a.right-r.width; if (x<8) x=Math.min(a.left, innerWidth-r.width-8); let y=a.bottom+6; if (y+r.height>innerHeight-8) y=Math.max(8, a.top-r.height-6);
-  m.style.left=Math.max(8,x)+'px'; m.style.top=y+'px';
-  const cur=m.querySelector('button.cur'); if (cur) cur.scrollIntoView({block:'nearest'}); }
+  const a=$('#lyBlendBtn').getBoundingClientRect(), nx=$('#lyBlendNext').getBoundingClientRect(), W=m.getBoundingClientRect().width;
+  const below=innerHeight-a.bottom-14, above=a.top-14, down=below>=260 || below>=above;
+  lst.style.maxHeight=Math.max(150, Math.min(420, (down?below:above)-f.getBoundingClientRect().height-12))+'px'; // about 12 modes, the rest scrolls
+  const r=m.getBoundingClientRect(); let x=Math.min(nx.right, innerWidth-8)-W; if (x<8) x=8;
+  m.style.left=x+'px'; m.style.top=(down ? a.bottom+6 : Math.max(8, a.top-r.height-6))+'px';
+  const cur=m.querySelector('button.cur'); if (cur) lst.scrollTop=Math.max(0, cur.offsetTop-lst.clientHeight/2+cur.offsetHeight/2); }
 $('#lyBlendBtn').onclick=e=>{ e.stopPropagation(); blendPopOpen(); };
-{ const m=$('#blendPop'); let touchId=null;
+{ const m=$('#blendPop'); let touchId=null, tp=null, edgeRaf=0, mp=null;
   const at=(x,y)=>{ const el=document.elementFromPoint(x,y); return el && el.closest && el.closest('#blendPop button'); };
-  m.addEventListener('pointermove', e=>{ if (!bp) return; if (e.pointerType==='touch' && touchId!==e.pointerId) return; const b=at(e.clientX,e.clientY); if (b) blendPreview(b.dataset.k); }, {passive:true});
+  const edgeRun=()=>{ edgeRaf=0; if (!bp || touchId===null || !tp) return; const l=m.querySelector('.lst'); if (!l) return; const r=l.getBoundingClientRect(), z=34;
+    const d = tp[1]<r.top+z ? -(r.top+z-tp[1]) : tp[1]>r.bottom-z ? tp[1]-(r.bottom-z) : 0; // a finger near the edge — the list rolls, faster the closer
+    if (d){ const t0=l.scrollTop; l.scrollTop+=Math.sign(d)*Math.min(14, 2+Math.abs(d)*.35); if (l.scrollTop!==t0){ const b=at(tp[0], Math.min(r.bottom-2, Math.max(r.top+2, tp[1]))); if (b) blendPreview(b.dataset.k); } }
+    edgeRaf=requestAnimationFrame(edgeRun); };
+  m.addEventListener('scroll', ()=>{ if (bp && mp){ const b=at(mp[0],mp[1]); if (b) blendPreview(b.dataset.k); } }, {capture:true, passive:true}); // the wheel rolled a new mode under the mouse
+  m.addEventListener('pointermove', e=>{ if (!bp) return; if (e.pointerType==='touch'){ if (touchId!==e.pointerId) return; tp=[e.clientX,e.clientY]; } else mp=[e.clientX,e.clientY]; const b=at(e.clientX,e.clientY); if (b) blendPreview(b.dataset.k); }, {passive:true});
   m.addEventListener('pointerover', e=>{ if (!bp || e.pointerType==='touch') return; const b=e.target.closest('button'); if (b) blendPreview(b.dataset.k); });
-  m.addEventListener('pointerleave', e=>{ if (bp && e.pointerType!=='touch') blendPreview(null); }); // left the list with the mouse — the picture goes back
-  m.addEventListener('pointerdown', e=>{ if (!bp) return; e.preventDefault(); if (e.pointerType==='touch'){ touchId=e.pointerId; try{ m.setPointerCapture(e.pointerId); }catch(_){} }
+  m.addEventListener('pointerleave', e=>{ if (bp && e.pointerType!=='touch'){ mp=null; blendPreview(null); } }); // left the list with the mouse — the picture goes back
+  m.addEventListener('pointerdown', e=>{ if (!bp) return; e.preventDefault(); if (e.pointerType==='touch'){ touchId=e.pointerId; tp=[e.clientX,e.clientY]; try{ m.setPointerCapture(e.pointerId); }catch(_){} if (!edgeRaf) edgeRaf=requestAnimationFrame(edgeRun); }
     const b=at(e.clientX,e.clientY); if (b) blendPreview(b.dataset.k); });
-  m.addEventListener('pointerup', e=>{ if (!bp) return; const b=at(e.clientX,e.clientY); touchId=null;
+  m.addEventListener('pointerup', e=>{ if (!bp) return; const b = e.pointerType==='touch' ? at(e.clientX,e.clientY) : e.target.closest && e.target.closest('#blendPop button'); touchId=null; tp=null;
     if (b){ blendPreview(b.dataset.k); blendPopClose(true); } else if (e.pointerType==='touch') blendPreview(null); });
-  m.addEventListener('pointercancel', ()=>{ touchId=null; if (bp) blendPreview(null); });
+  m.addEventListener('pointercancel', ()=>{ touchId=null; tp=null; if (bp) blendPreview(null); });
   m.addEventListener('click', e=>e.stopPropagation());
   document.addEventListener('keydown', e=>{ if (!bp) return;
     if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); blendPopClose(); return; }
@@ -10901,7 +10909,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-01 · №175 режим наложения под непрозрачностью, меню с предпросмотром'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-01 · №176 меню наложения одной колонкой с прокруткой'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
