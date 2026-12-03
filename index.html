@@ -1596,21 +1596,44 @@ function getChecker(){
 }
 /* navigation cache: a flattened copy of the document, rebuilt only after edits */
 let navigating=false, navT=null, contentVer=1, preview=null, previewVer=0;
-function navStart(){ navigating=true; clearTimeout(navT); }
+function navStart(){ if (!navigating) previewCheck(); navigating=true; clearTimeout(navT); }
 let pvT=null;
 function bumpContent(){ contentVer++; clearTimeout(pvT); let waits=0; pvT=setTimeout(function pv(){ if(!doc) return; if (navigating || stroke || xf || liqStroke || toolPtr!==null || (hover && waits<5)){ waits++; pvT=setTimeout(pv,700); return; } getPreview(); navDraw(); }, 900); } // №126: a resting mouse delays the thumbnail by ~4 s at most // the navigation copy is rebuilt in a pause, not between strokes
 function navEnd(delay=90){ clearTimeout(navT); navT=setTimeout(()=>{ navigating=false; requestRender(); }, delay); }
-function getPreview(){
-  if (preview && previewVer===contentVer && preview._doc===doc) return preview; // №126: never another tab's picture
-  const k=Math.min(1, 2560/Math.max(doc.w,doc.h)), w=Math.round(doc.w*k), h=Math.round(doc.h*k);
-  if (!preview || preview.width!==w || preview.height!==h) preview=mk(w,h);
-  const x=ctx2(preview); x.setTransform(1,0,0,1,0,0); x.globalAlpha=1; x.globalCompositeOperation='source-over';
+function flattenInto(c, w, h){ // the whole document, scaled into c (w×h)
+  const x=ctx2(c); x.setTransform(1,0,0,1,0,0); x.globalAlpha=1; x.globalCompositeOperation='source-over';
   x.clearRect(0,0,w,h); x.imageSmoothingQuality='medium';
   let tmp=null;
   composeTree(x, (x,L)=>{ let src=L.canvas;
     if (L.mask&&L.mask.enabled){ tmp=tmp||mk(w,h); const t=ctx2(tmp); t.globalCompositeOperation='source-over'; t.clearRect(0,0,w,h); t.drawImage(L.canvas,0,0,w,h); t.globalCompositeOperation='destination-in'; t.drawImage(L.mask.canvas,0,0,w,h); src=tmp; }
     x.globalAlpha=L.opacity; blendDraw(x, L.blend, src,0,0,w,h); }, {map:(c,cv)=>c.drawImage(cv,0,0,w,h)});
-  x.globalAlpha=1; x.globalCompositeOperation='source-over'; previewVer=contentVer; preview._doc=doc; return preview;
+  x.globalAlpha=1; x.globalCompositeOperation='source-over'; }
+/* №179: the browser may drop a cached canvas from video memory after heavy GPU work (its picture turns empty,
+   the layers themselves survive). Then zoom / pan showed an empty canvas and the Navigator stayed empty. */
+function canvasLost(c){ try{ const x=c && c.getContext('2d'); return !!(x && x.isContextLost && x.isContextLost()); }catch(_){ return false; } }
+function previewDrop(){ preview=null; previewVer=0; navBase=null; navKey=''; try{ if (s2) s2.key=''; }catch(_){} }
+function onCacheLost(){ previewDrop(); setTimeout(()=>{ if (!doc) return; requestRender(); navDraw(); }, 50); }
+function watchLost(c){ c.addEventListener('contextlost', onCacheLost); c.addEventListener('contextrestored', onCacheLost); return c; }
+const pvProbe={c:null};
+function alphaOf(draw){ // tiny 8×8 read-back: is anything visible at all?
+  if (!pvProbe.c) pvProbe.c=mk(8,8); const x=ctx2(pvProbe.c,{willReadFrequently:true}); x.setTransform(1,0,0,1,0,0); x.globalAlpha=1; x.globalCompositeOperation='source-over'; x.clearRect(0,0,8,8);
+  draw(x); const d=x.getImageData(0,0,8,8).data; let a=0; for (let i=3;i<d.length;i+=4) a+=d[i]; return a; }
+let pvChecked=-1;
+function previewCheck(){ // once per edit, when navigation starts: an empty copy of a non-empty picture is rebuilt on a fresh canvas
+  if (!doc || pvChecked===contentVer) return; pvChecked=contentVer;
+  const pv=getPreview(); if (!pv || pv._bad) return;
+  try{ if (alphaOf(x=>{ x.imageSmoothingQuality='medium'; x.drawImage(pv,0,0,8,8); })>0) return;
+    if (alphaOf(x=>flattenInto(pvProbe.c,8,8))===0) return; // the picture really is empty
+    previewDrop(); const p2=getPreview();
+    if (p2 && alphaOf(x=>{ x.drawImage(p2,0,0,8,8); })===0) p2._bad=true; // still empty: moving draws the full layers instead
+  }catch(_){} }
+function getPreview(){
+  if (preview && canvasLost(preview)) previewDrop();
+  if (preview && previewVer===contentVer && preview._doc===doc) return preview; // №126: never another tab's picture
+  const k=Math.min(1, 2560/Math.max(doc.w,doc.h)), w=Math.round(doc.w*k), h=Math.round(doc.h*k);
+  if (!preview || preview.width!==w || preview.height!==h) preview=watchLost(mk(w,h));
+  preview._bad=false; flattenInto(preview, w, h);
+  previewVer=contentVer; preview._doc=doc; return preview;
 }
 function renderStrokePart(){
   const W=vc.width, H=vc.height, L=liveLayer(); if (!L || comp.width!==W || comp.height!==H) return false;
@@ -1644,7 +1667,7 @@ function render(){
   // fast path while zooming / panning: one pre-flattened image instead of every full-size layer
   if (navigating && !stroke && !xf){
     const pc=getPreview();
-    if (pc){ vx.imageSmoothingEnabled = view.s*doc.w/pc.width < 2.5; vx.imageSmoothingQuality='low';
+    if (pc && !pc._bad){ vx.imageSmoothingEnabled = view.s*doc.w/pc.width < 2.5; vx.imageSmoothingQuality='low';
       setVT(vx); vx.drawImage(pc,0,0,doc.w,doc.h); renderOverlay(); updateStatus(); navDraw(); return; }
   }
   // composite
@@ -9382,15 +9405,17 @@ let navBase=null, navKey='', navAcc={v:'', t:0};
 function navChecker(){ if (navChecker.p) return navChecker.p; const c=mk(12,12), x=ctx2(c); x.fillStyle='#fff'; x.fillRect(0,0,12,12); x.fillStyle='#cfcfcf'; x.fillRect(0,0,6,6); x.fillRect(6,6,6,6);
   return navChecker.p=ctx2(mk(1,1)).createPattern(c,'repeat'); }
 function navDraw(){ const el=$('#navwin'); if (!el || el.hidden || !doc) return; const g=navGeom(); if (g.W<10 || g.H<10) return;
-  const pv = (preview && preview._doc===doc) ? preview : getPreview(), now=performance.now();
+  if (navBase && canvasLost(navBase)){ navBase=null; navKey=''; }
+  const pv = (preview && preview._doc===doc && !canvasLost(preview)) ? preview : getPreview(), now=performance.now();
   if (now-navAcc.t>1000){ navAcc={v:cssVar('--accent'), t:now}; }
   const key=[doc.id, previewVer, g.W, g.H, g.ox, g.oy, g.k, view.x, view.y, view.s, view.r, navAcc.v, dpr].join('|'); if (key===navKey) return; navKey=key;
   const cv=el.querySelector('canvas'), w=Math.round(g.W*dpr), h=Math.round(g.H*dpr); if (cv.width!==w || cv.height!==h){ cv.width=w; cv.height=h; }
   const bk=[doc.id, previewVer, w, h, g.ox, g.oy, g.k].join('|');
-  if (!navBase || navBase._k!==bk){ navBase=navBase && navBase.width===w && navBase.height===h ? navBase : mk(w,h); navBase._k=bk;
+  if (!navBase || navBase._k!==bk){ navBase=navBase && navBase.width===w && navBase.height===h ? navBase : watchLost(mk(w,h)); navBase._k=bk;
     const b=ctx2(navBase); b.setTransform(1,0,0,1,0,0); b.clearRect(0,0,w,h); b.setTransform(dpr,0,0,dpr,0,0);
     b.fillStyle=navChecker(); b.fillRect(g.ox,g.oy,doc.w*g.k,doc.h*g.k); b.imageSmoothingEnabled=true; b.imageSmoothingQuality='high';
-    if (pv) b.drawImage(pv, g.ox, g.oy, doc.w*g.k, doc.h*g.k); }
+    if (pv && !pv._bad) b.drawImage(pv, g.ox, g.oy, doc.w*g.k, doc.h*g.k);
+    else { const t=mk(Math.max(1,Math.round(doc.w*g.k*dpr)), Math.max(1,Math.round(doc.h*g.k*dpr))); flattenInto(t, t.width, t.height); b.drawImage(t, g.ox, g.oy, doc.w*g.k, doc.h*g.k); } }
   const x=ctx2(cv); x.setTransform(1,0,0,1,0,0); x.clearRect(0,0,w,h); x.drawImage(navBase,0,0); x.setTransform(dpr,0,0,dpr,0,0);
   const q=navFrame().map(t=>[g.ox+t[0]*g.k, g.oy+t[1]*g.k]);
   // like Photoshop: the frame is clipped to the picture (the whole picture in view = the frame on its edge)
@@ -11038,7 +11063,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-03 · №178 шум отдельным слоем, окна рядом с AI Edit'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-03 · №179 холст и Навигатор не пустеют при прокрутке'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

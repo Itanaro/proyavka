@@ -1327,6 +1327,21 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Шум: не так — ' + k);
   }},
 
+  { name: 'Копия для навигации: пустая или сброшенная — пересобирается (№179)', run: async page => {
+      const r = await page.evaluate(async () => { const out = {};
+        const A = newLayer('ПробаНав'); ctx2(A.canvas).fillStyle = '#c33'; ctx2(A.canvas).fillRect(0, 0, doc.w, doc.h); layersChanged(); bumpContent(); requestRender();
+        const vis = c => alphaOf(x => x.drawImage(c, 0, 0, 8, 8)) > 0;
+        // 1) the copy went empty (dropped from video memory), the version still says «fresh»
+        const pv = getPreview(); ctx2(pv).clearRect(0, 0, pv.width, pv.height); out.wasEmpty = !vis(pv);
+        navigating = false; navStart(); const pv2 = getPreview(); out.rebuilt = vis(pv2) && !pv2._bad; navEnd(0);
+        // 2) the browser reports the canvas as lost
+        const pv3 = getPreview(); const g = pv3.getContext.bind(pv3); pv3.getContext = (...a) => { const x = g(...a); return new Proxy(x, { get: (t, k) => k === 'isContextLost' ? () => true : (typeof t[k] === 'function' ? t[k].bind(t) : t[k]) }); };
+        const pv4 = getPreview(); out.newCanvas = pv4 !== pv3 && vis(pv4);
+        navToggle && navToggle(true); navKey = ''; navDraw(); const nc = $('#navwin canvas'); out.navShows = !nc || alphaOf(x => x.drawImage(nc, 0, 0, 8, 8)) > 0;
+        doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.max(0, doc.active - 1); layersChanged(); bumpContent(); requestRender(); return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'Копия для навигации: не так — ' + k);
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });
