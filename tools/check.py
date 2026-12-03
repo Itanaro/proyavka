@@ -91,6 +91,16 @@ for p in pub:
             line = t.count('\n', 0, mm.start()) + 1
             problems.append(f'{p}:{line} — {what} в публичном файле («{mm.group(0)[:24]}…»); перенеси в claude/proyavka-private.md')
 
+# 7. файлы с ключами и сертификатами не должны лежать в репозитории вообще
+SECRET_FILES = ('token.txt', 'rootCA.key', 'rootCA.pem', 'server.key', 'server.crt', 'team-config.json', 'cats-folder.txt')
+try:
+    tracked = subprocess.run(['git', 'ls-files'], capture_output=True, text=True, encoding='utf-8').stdout.split('\n')
+except Exception:
+    tracked = []
+for f in tracked:
+    if os.path.basename(f) in SECRET_FILES or f.endswith(('.key', '.pfx')):
+        problems.append(f'{f} — файл с ключом/сертификатом в репозитории; убрать (git rm --cached) и внести в .gitignore')
+
 # итог
 print(f'Версия в программе: {app or "?"}')
 if log:

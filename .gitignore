@@ -1,2 +1,10 @@
 __pycache__/
 *.pyc
+# ключи и сертификаты моста — только на ПК
+token.txt
+*.key
+*.pfx
+server.crt
+rootCA.*
+team-config.json
+cats-folder.txt
