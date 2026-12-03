@@ -1265,9 +1265,45 @@ const steps = [
           $('#blendPop').dispatchEvent(pe('pointercancel', r0.bottom - 4)); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); out.edgeBack = A.blend === 'source-over' && $('#blendPop').hidden; }
         // a click outside — back
         $('#lyBlendBtn').click(); btn('color').dispatchEvent(ev('pointerover', btn('color'), 'mouse'));
-        document.querySelector('#ovl').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' })); out.outside = $('#blendPop').hidden && A.blend === 'source-over';
+        document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' })); // not on the canvas: that would start a brush stroke out.outside = $('#blendPop').hidden && A.blend === 'source-over';
         doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.min(act0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; });
       for (const [k, v] of Object.entries(r)) check(v, 'Наложение: не так — ' + k);
+  }},
+
+  { name: '№177: Фильтры → Добавить шум (как в Фотошопе)', run: async page => {
+      const r = await page.evaluate(async () => {
+        const out = {}, n0 = doc.layers.length, act0 = doc.active, sel0 = sel;
+        const A = newLayer('Т·шум'); A.ctx.fillStyle = '#808080'; A.ctx.fillRect(0, 0, doc.w, doc.h); A.ctx.clearRect(0, 0, 40, 40); insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); layersChanged();
+        sel = null; try { localStorage.removeItem('proyavka.noise'); } catch (_) {}
+        out.inMenu = !!document.querySelector('#filtmenu button[data-f="noise"]');
+        const stat = (c0, x, y, w, h) => { const c = mk(c0.width, c0.height); c.getContext('2d').drawImage(c0, 0, 0); const d = c.getContext('2d', { willReadFrequently: true }).getImageData(x, y, w, h).data; let s = 0, s2 = 0, n = 0, mono = true, a = true;
+          for (let i = 0; i < d.length; i += 4) { s += d[i]; s2 += d[i] * d[i]; n++; if (d[i] !== d[i + 1] || d[i] !== d[i + 2]) mono = false; if (d[i + 3] !== 255) a = false; } const m = s / n; return { m, sd: Math.sqrt(s2 / n - m * m), mono, a }; };
+        document.querySelector('#filtmenu button[data-f="noise"]').click(); await nextFrame();
+        if (!filt) return { open: false, why: false, whyText: JSON.stringify({xf:!!xf, edge:!!edge, stroke:!!stroke, harm:!!harm, mblur:!!mblur, shown:shown(AL()), kind:AL().kind, act:doc.active, name:AL().name, toast:($('#toast')||{}).textContent}) };
+        out.open = !!filt && filt.kind === 'noise' && !$('#filtbar').hidden && $('#filtbar').textContent.includes('Добавить шум') && $('#filtbar').querySelector('input[type=number]').value === '10';
+        const W = Math.min(200, doc.w - 60), H = Math.min(200, doc.h - 60);
+        const p0 = stat(filt.prev, 50, 50, W, H); out.preview = p0.sd > 8 && p0.sd < 60 && Math.abs(p0.m - 128) < 4;
+        filt.t.dist = 'u'; filtPreview(); const pu = stat(filt.prev, 50, 50, W, H); out.uniformWeaker = pu.sd < p0.sd;
+        filt.t.dist = 'g'; filt.t.mono = true; filtPreview(); out.mono = stat(filt.prev, 50, 50, W, H).mono;
+        filt.t.mono = false; filt.t.amt = noiseT(40); filtPreview(); const p4 = stat(filt.prev, 50, 50, W, H); out.stronger = p4.sd > p0.sd * 2.5;
+        filt.t.size = 0.6; filtPreview(); out.size = stat(filt.prev, 50, 50, W, H).sd > 20; filt.t.size = 0; filtPreview();
+        const prevCopy = mk(doc.w, doc.h); ctx2(prevCopy).drawImage(filt.prev, 0, 0);
+        const pd = ctx2(prevCopy, { willReadFrequently: true }).getImageData(50, 50, 30, 30).data.join();
+        const u0 = undoStack.length; await filtApply(); await nextFrame();
+        out.applied = !filt && undoStack.length === u0 + 1 && A.ctx.getImageData(50, 50, 30, 30).data.join() === pd; // the preview is the result
+        out.alphaKept = A.ctx.getImageData(10, 10, 1, 1).data[3] === 0 && stat(A.canvas, 50, 50, W, H).a;
+        out.remembered = JSON.parse(localStorage.getItem('proyavka.noise')).dist === 'g';
+        undo(); out.undo = stat(A.canvas, 50, 50, W, H).sd === 0;
+        // selection: only inside
+        const m = mk(doc.w, doc.h); const mx = ctx2(m); mx.fillStyle = '#000'; mx.fillRect(50, 50, 100, 100); sel = { mask: m, polys: [], inverted: false, segs: null, box: { x: 50, y: 50, w: 100, h: 100 } };
+        filtOpen('noise'); await nextFrame(); await filtApply(); await nextFrame();
+        out.selInside = stat(A.canvas, 60, 60, 80, 80).sd > 3 && stat(A.canvas, 200, 200, 60, 60).sd === 0;
+        undo(); sel = sel0;
+        // Esc / Отмена — nothing written
+        filtOpen('noise'); await nextFrame(); filtClose(); out.cancel = stat(A.canvas, 50, 50, W, H).sd === 0 && !filt;
+        doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.min(act0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; });
+      if (r.whyText) console.log('  шум не открылся: ' + r.whyText); delete r.whyText;
+      for (const [k, v] of Object.entries(r)) check(v, 'Шум: не так — ' + k);
   }},
 
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {

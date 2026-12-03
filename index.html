@@ -106,6 +106,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 #opts.tight{gap:8px} #opts.tight .hs{width:80px} #opts.tight .opt{gap:5px}
 #adjbar .seg,#depthbar .seg{align-self:flex-start} #adjbar .selcfam,#adjbar .gmpre{flex-wrap:wrap;gap:4px;background:none;padding:0} #adjbar .selcfam button,#adjbar .gmpre button{border-radius:8px;background:var(--field);font-size:12px;padding:5px 8px} #adjbar .selcfam button.on,#adjbar .gmpre button.on{background:var(--accent);color:#fff} #adjbar .selcfam i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px;box-shadow:0 0 0 1px rgba(127,127,127,.5)} #adjbar .selcfam button.used:not(.on){box-shadow:inset 0 -2px 0 var(--accent)} #adjbar canvas.gmbar{width:100%;height:34px;display:block;border-radius:6px} #adjbar .gmst{display:flex;gap:6px;align-items:center} #adjbar .gmst input[type=color]{width:38px;height:28px;padding:0;border:1px solid rgba(127,127,127,.45);border-radius:6px;background:none;cursor:pointer} #adjbar .gmst button{width:30px;height:28px;padding:0;border-radius:6px;background:var(--field);font-size:15px;line-height:1;color:inherit} #adjbar .gmst button:disabled{opacity:.35} #adjbar .gmtools{display:flex;gap:8px;align-items:center;flex-wrap:wrap} #adjbar .gmhint{font-size:11px;color:var(--muted)} #adjbar .er{grid-template-columns:172px 1fr 52px} #stage #adjbar .er.cb{grid-template-columns:14px 1fr 14px 46px;gap:12px} #adjbar .er.cb label{display:flex} #adjbar .er.cb i{display:block;width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 1px rgba(127,127,127,.45)} #adjbar .er.cb .hs::before{background:linear-gradient(90deg,var(--ca),rgba(140,140,140,.55) 50%,var(--cb));height:6px;top:12px;border-radius:3px} #adjbar .er.cb .hs .hf{display:none} #adjbar canvas.curve{width:100%;aspect-ratio:1.6;max-height:240px;border-radius:10px;touch-action:none;display:block} #adjbar canvas.lv{aspect-ratio:auto;height:64px}
 #mblurbar .er{display:grid;grid-template-columns:96px 1fr 98px;align-items:center;gap:10px;font-size:13px} #mblurbar .er label{color:var(--muted)} #mblurbar .er .hs{height:32px;width:auto} #mblurbar .er .v{font-family:var(--mono);font-size:12px;text-align:right;white-space:nowrap} #mblurbar .er .v input{width:58px;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:var(--fg);font:inherit;text-align:right} #mblurbar .er .seg{grid-column:2 / span 2;justify-self:start} /* №151 */
+#filtbar .er .v.num{white-space:nowrap} #filtbar .er .v.num{margin-right:-8px} #filtbar .er .v.num input{width:44px!important;box-sizing:border-box;padding:4px 4px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:var(--fg);font:inherit;text-align:right} /* №177 noise amount */
 #optMore{min-width:36px;font-size:16px;letter-spacing:1px}
 #optPop{position:absolute;z-index:45;display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);max-width:min(420px,calc(100vw - 32px))}
 #optPop .opt{justify-content:space-between} #optPop .hs{width:150px} #optPop .seg{align-self:flex-start}
@@ -1108,6 +1109,8 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
     <hr>
     <button data-f="sharp">Резкость… <small>контурная</small></button>
     <button data-f="act">Резкость · экшен <small class="deskonly">F3</small></button>
+    <hr>
+    <button data-f="noise">Добавить шум… <small>зерно</small></button>
     <hr>
     <div class="aih">Активный слой; с выделением — только выделенное</div>
     <hr class="cpsep">
@@ -3221,9 +3224,74 @@ function lensBlurGL(src, radC, p){
   if (w*h>4e6){ G.canvas.width=G.canvas.height=1; gl.activeTexture(gl.TEXTURE0); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4)); }
   return out;
 }
+/* ============ №177 «Добавить шум» like Photoshop: amount %, uniform / Gaussian, monochrome (+ grain size, new pattern) ============
+   On the GPU at full size: the preview is the result pixel for pixel. The noise is tied to document pixels and the seed,
+   so moving a slider never reshuffles the pattern, and the applied layer matches what was on screen. */
+const NGL={};
+function nglGet(){
+  if (NGL.failed) return null; if (NGL.gl && !NGL.gl.isContextLost()) return NGL;
+  try{
+    const c=document.createElement('canvas'); c.width=c.height=1;
+    const gl=c.getContext('webgl2',{premultipliedAlpha:false, preserveDrawingBuffer:true, antialias:false, alpha:true, depth:false, stencil:false});
+    if (!gl) throw new Error('no webgl2');
+    const sh=(type,src)=>{ const x=gl.createShader(type); gl.shaderSource(x,src); gl.compileShader(x); if(!gl.getShaderParameter(x,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+    const pr=gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, `#version 300 es
+in vec2 p; void main(){ gl_Position=vec4(p,0.0,1.0); }`));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D src; uniform sampler2D msk; uniform int useMsk, gauss, mono; uniform ivec2 org; uniform int H; uniform uint seed; uniform float amp, size;
+out vec4 o;
+uvec3 pcg3(uvec3 v){ v=v*1664525u+1013904223u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; v^=v>>16u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; return v; }
+vec3 cell(ivec2 c){ // one noise value per channel at a lattice point, std 1
+  uvec3 a=pcg3(uvec3(uint(c.x), uint(c.y), seed)); vec3 u=(vec3(a>>8u)+0.5)/16777216.0;
+  if (gauss==0) return (u-0.5)*3.4641016;
+  uvec3 b=pcg3(uvec3(uint(c.x), uint(c.y), seed^0x9E3779B9u)); vec3 w=(vec3(b>>8u)+0.5)/16777216.0;
+  return sqrt(-2.0*log(u))*cos(6.2831853*w); }
+void main(){
+  ivec2 t=ivec2(int(gl_FragCoord.x), H-1-int(gl_FragCoord.y)); vec4 c=texelFetch(src, t, 0);
+  vec2 d=vec2(org+t)+0.5; vec3 n;
+  if (size<=1.001) n=cell(org+t);
+  else { vec2 q=d/size-0.5; ivec2 i=ivec2(floor(q)); vec2 f=q-floor(q); f=f*f*(3.0-2.0*f);
+    float w00=(1.0-f.x)*(1.0-f.y), w10=f.x*(1.0-f.y), w01=(1.0-f.x)*f.y, w11=f.x*f.y;
+    n=(cell(i)*w00+cell(i+ivec2(1,0))*w10+cell(i+ivec2(0,1))*w01+cell(i+ivec2(1,1))*w11)/sqrt(w00*w00+w10*w10+w01*w01+w11*w11); } // the same strength between the grains as on them
+  if (mono==1) n=vec3(n.x);
+  vec3 r=clamp(c.rgb+n*amp, 0.0, 1.0);
+  float k = useMsk==1 ? texelFetch(msk, t, 0).a : 1.0;
+  o=vec4(mix(c.rgb, r, k), c.a); }`));
+    gl.linkProgram(pr); if (!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+    gl.useProgram(pr);
+    const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    const loc=gl.getAttribLocation(pr,'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+    const tex=unit=>{ const x=gl.createTexture(); gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,x);
+      for (const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v); return x; };
+    const tSrc=tex(0), tMsk=tex(1), U={}; for (const n of ['src','msk','useMsk','gauss','mono','org','H','seed','amp','size']) U[n]=gl.getUniformLocation(pr,n);
+    gl.uniform1i(U.src,0); gl.uniform1i(U.msk,1);
+    c.addEventListener('webglcontextlost', e=>{ e.preventDefault(); NGL.gl=null; NGL.owner=null; });
+    Object.assign(NGL,{gl, canvas:c, tSrc, tMsk, U, owner:null}); return NGL;
+  }catch(e){ console.warn('noise: no WebGL2', e); NGL.failed=true; return null; }
+}
+const noisePct = t => Math.round(t*t*4000)/10;                    // slider 0..1 → 0…400 %, fine steps at the low end
+const noiseT = pct => Math.sqrt(clamp(pct,0,400)/400);
+const noiseSize = t => Math.round((1+t*t*7)*10)/10;               // 1…8 px; 1 = Photoshop
+function noiseGL(f){ // f: the open filter (box, srcC, maskC, t) → the GL canvas with the result of the whole box
+  const G=nglGet(); if (!G) return null; const gl=G.gl, w=f.box.w, h=f.box.h, t=f.t;
+  if (G.owner!==f){ // upload the layer piece (and the selection) once per opened dialog
+    if (G.canvas.width!==w || G.canvas.height!==h){ G.canvas.width=w; G.canvas.height=h; }
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,G.tSrc); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,f.srcC);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,G.tMsk);
+    if (f.maskC) gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,f.maskC); else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
+    G.owner=f; }
+  const U=G.U, pct=noisePct(t.amt); gl.viewport(0,0,w,h);
+  gl.uniform1i(U.useMsk, f.maskC?1:0); gl.uniform1i(U.gauss, t.dist==='g'?1:0); gl.uniform1i(U.mono, t.mono?1:0);
+  gl.uniform2i(U.org, f.box.x, f.box.y); gl.uniform1i(U.H, h); gl.uniform1ui(U.seed, t.seed>>>0);
+  gl.uniform1f(U.amp, pct/100*0.29*(t.dist==='g'?1.3:1)); gl.uniform1f(U.size, noiseSize(t.size));
+  gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3); return G.canvas; }
+function noiseFree(){ const G=NGL; if (!G.gl) return; G.owner=null; if (G.canvas.width*G.canvas.height>4e6){ G.canvas.width=G.canvas.height=1; const gl=G.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,G.tSrc); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4)); } }
 /* ============ layer filters: Gaussian blur and unsharp mask on the whole layer (or the selection on it) ============ */
 let filt=null, filtRaf=0;
-const FILT_DEF={blur:{r:0.25}, sharp:{amt:0.5, r:0.2, thr:0}, lens:{r:0.35, bright:0.45, thr:0.7, blades:0, grain:0, cat:0}};
+const FILT_DEF={blur:{r:0.25}, sharp:{amt:0.5, r:0.2, thr:0}, lens:{r:0.35, bright:0.45, thr:0.7, blades:0, grain:0, cat:0}, noise:{amt:noiseT(10), dist:'g', mono:false, size:0, seed:1}};
 const lensPx = r => 1+r*r*0.035*Math.max(doc.w,doc.h);
 const filtSigma = (kind,t) => kind==='blur' ? 0.3+t.r*t.r*60 : 0.4+t.r*4;        // px at full size
 function filtProcess(d, W, H, kind, t, sig, wts){ // RGBA bytes in place; wts: per-pixel blend (selection), null = 1
@@ -3243,6 +3311,13 @@ function filtOpen(kind){
   if (!shown(L)){ toast('Слой скрыт'); return; }
   const useSel=!!sel, box = useSel ? (sel.box && sel.box.w ? sel.box : {x:0,y:0,w:doc.w,h:doc.h}) : {x:0,y:0,w:doc.w,h:doc.h};
   filt={kind, layer:L, useSel, box, t:JSON.parse(JSON.stringify(FILT_DEF[kind])), prev:null};
+  if (kind==='noise'){ // №177 full size, on the GPU; the last settings are remembered (as Photoshop does), the pattern is new each time
+    if (!nglGet()){ filt=null; toast('Шуму нужна WebGL2 — в этом браузере её нет'); return; }
+    try{ const o=JSON.parse(localStorage.getItem('proyavka.noise')||'null'); if (o) for (const k of ['amt','dist','mono','size']) if (k in o) filt.t[k]=o[k]; }catch(_){}
+    filt.t.seed=(Math.random()*4294967295)>>>0; filt.pk=1; filt.pw=box.w; filt.ph=box.h;
+    filt.srcC=mk(box.w,box.h); ctx2(filt.srcC).drawImage(L.canvas,-box.x,-box.y);
+    if (useSel){ filt.maskC=mk(box.w,box.h); ctx2(filt.maskC).drawImage(sel.mask,-box.x,-box.y); }
+    filtBuild(); $('#filtbar').hidden=false; filtPreview(); updateSelBar(); return; }
   const pk=Math.min(1,1200/Math.max(box.w,box.h)); filt.pk=pk; filt.pw=Math.max(1,Math.round(box.w*pk)); filt.ph=Math.max(1,Math.round(box.h*pk));
   const pc=mk(filt.pw,filt.ph), px=ctx2(pc,{willReadFrequently:true}); px.imageSmoothingQuality='high'; px.drawImage(L.canvas,box.x,box.y,box.w,box.h,0,0,filt.pw,filt.ph);
   filt.src=px.getImageData(0,0,filt.pw,filt.ph);
@@ -3251,7 +3326,7 @@ function filtOpen(kind){
 }
 function filtBuild(){
   const f=filt, t=f.t, box=$('#filtbar'); box.textContent='';
-  const head=document.createElement('div'); head.className='eh'; head.innerHTML='<b></b> <span></span>'; head.firstChild.textContent = f.kind==='blur' ? 'Размытие по Гауссу' : f.kind==='lens' ? 'Размытие объектива' : 'Резкость';
+  const head=document.createElement('div'); head.className='eh'; head.innerHTML='<b></b> <span></span>'; head.firstChild.textContent = f.kind==='blur' ? 'Размытие по Гауссу' : f.kind==='lens' ? 'Размытие объектива' : f.kind==='noise' ? 'Добавить шум' : 'Резкость';
   head.lastChild.textContent = (f.useSel ? 'выделенное на слое «' : 'слой «')+f.layer.name+'»'; box.append(head);
   const row=(label,key,fmt)=>{ const r=document.createElement('div'); r.className='er'; r.innerHTML='<label></label><div></div><span class="v"></span>'; r.firstChild.textContent=label;
     const v=r.lastChild, show=()=>v.textContent=fmt(t[key]); show();
@@ -3262,6 +3337,21 @@ function filtBuild(){
     for (const [k,l] of [[0,'Круг'],[6,'6 лепестков'],[8,'8']]){ const b=document.createElement('button'); b.textContent=l; b.className=t.blades===k?'on':''; b.onclick=()=>{ t.blades=k; filtBuild(); filtPreview(); }; sg.children[1].append(b); }
     box.append(sg); }
   else if (f.kind==='blur') row('Радиус','r',pxf);
+  else if (f.kind==='noise'){ const soon=()=>{ if(!filtRaf) filtRaf=requestAnimationFrame(filtPreview); };
+    const r=document.createElement('div'); r.className='er'; r.innerHTML='<label>Эффект</label><div></div><span class="v num"><input type="number" min="0" max="400" step="0.1"> %</span>';
+    const inp=r.querySelector('input'); inp.value=noisePct(t.amt);
+    const draw=hslider(r.children[1],{min:0,max:1,get:()=>t.amt,set:x=>{ t.amt=x; inp.value=noisePct(x); soon(); }});
+    inp.addEventListener('input',()=>{ const v=parseFloat(String(inp.value).replace(',','.')); if (!isFinite(v)) return; t.amt=noiseT(v); draw(); soon(); });
+    inp.addEventListener('keydown',e=>{ if (e.key==='Enter'){ e.preventDefault(); inp.blur(); filtApply(); } else if (e.key==='Escape'){ e.preventDefault(); inp.blur(); filtClose(); } });
+    box.append(r);
+    const seg=(label,items,get,set)=>{ const g=document.createElement('div'); g.className='er'; g.innerHTML='<label></label><div class="seg"></div><span></span>'; g.firstChild.textContent=label;
+      for (const [k,l] of items){ const b=document.createElement('button'); b.textContent=l; b.className=get()===k?'on':''; b.onclick=()=>{ set(k); g.children[1].querySelectorAll('button').forEach((x,i)=>x.className=items[i][0]===get()?'on':''); filtPreview(); }; g.children[1].append(b); }
+      box.append(g); };
+    seg('Распределение',[['u','Равномерное'],['g','По Гауссу']],()=>t.dist,k=>t.dist=k);
+    seg('Цвет',[[true,'Монохромный'],[false,'Цветной']],()=>t.mono,k=>t.mono=k);
+    row('Размер зерна','size',x=>{ const v=noiseSize(x); return v<=1 ? '1 px' : v.toFixed(1)+' px'; });
+    const nx=document.createElement('div'); nx.className='er'; nx.innerHTML='<label>Узор</label><div class="seg"><button>Другой узор</button></div><span></span>';
+    nx.querySelector('button').onclick=()=>{ t.seed=(Math.random()*4294967295)>>>0; filtPreview(); }; box.append(nx); }
   else { row('Сила','amt',x=>Math.round(x*250)+'%'); row('Радиус','r',pxf); row('Порог','thr',x=>Math.round(x*40)); }
   const foot=document.createElement('div'); foot.className='eb'; const sp=document.createElement('span'); sp.style.flex='1';
   const c=document.createElement('button'); c.textContent='Отмена'; c.onclick=()=>filtClose();
@@ -3342,6 +3432,7 @@ function blendByMask(base, over, mask){ // base canvas := lerp(base, over, mask 
   const w=base.width, h=base.height, t=mk(w,h), tx=ctx2(t); tx.drawImage(over,0,0); tx.globalCompositeOperation='destination-in'; tx.drawImage(mask,0,0,w,h);
   const bx=ctx2(base); bx.save(); bx.globalCompositeOperation='destination-out'; bx.drawImage(mask,0,0,w,h); bx.globalCompositeOperation='lighter'; bx.drawImage(t,0,0); bx.restore(); }
 function filtPreview(){ filtRaf=0; const f=filt; if(!f) return;
+  if (f.kind==='noise'){ const c=noiseGL(f); if (!c){ toast('Шуму нужна WebGL2'); filtClose(); return; } f.prev=c; requestRender(); return; }
   if (f.kind==='lens'){ if (!f.srcC){ f.srcC=mk(f.pw,f.ph); ctx2(f.srcC).putImageData(f.src,0,0); if (f.useSel){ f.maskC=mk(f.pw,f.ph); ctx2(f.maskC).drawImage(sel.mask,f.box.x,f.box.y,f.box.w,f.box.h,0,0,f.pw,f.ph); } }
     const out=lensBlurGL(f.srcC, null, lensParams(f.t, f.pk)); if (!out){ toast('Размытие объектива требует WebGL2'); filtClose(); return; }
     if (!f.prev || f.prev.width!==f.pw || f.prev.height!==f.ph) f.prev=mk(f.pw,f.ph);
@@ -3351,13 +3442,20 @@ function filtPreview(){ filtRaf=0; const f=filt; if(!f) return;
   const d=new Uint8ClampedArray(f.src.data); filtProcess(d,f.pw,f.ph,f.kind,f.t,filtSigma(f.kind,f.t)*f.pk,f.pw8||null);
   if (!f.prev || f.prev.width!==f.pw || f.prev.height!==f.ph) f.prev=mk(f.pw,f.ph);
   ctx2(f.prev).putImageData(new ImageData(d,f.pw,f.ph),0,0); requestRender(); }
-function filtClose(force){ if (filt && filt.applying && !force) return; filt=null; $('#filtbar').hidden=true; updateSelBar(); requestRender(); }
+function filtClose(force){ if (filt && filt.applying && !force) return; if (filt && filt.kind==='noise') noiseFree(); filt=null; $('#filtbar').hidden=true; updateSelBar(); requestRender(); }
 function filtBusyNow(){ // №159: while a filter is being written into the layer (it goes in strips), undo / delete / cut wait — otherwise the undone step came back baked in
   if (typeof filt!=='undefined' && filt && filt.applying){ toast('Подожди секунду — фильтр ещё применяется',1400); return true; } return false; }
 async function filtApply(){
   const f=filt; if(!f || f.applying) return; f.applying=true; const D=doc; $('#filtbar').querySelectorAll('button,input').forEach(b=>b.disabled=true);
-  busyChip(true, f.kind==='sharp'?'Добавляю резкость…':'Размываю слой…'); await nextFrame();
+  busyChip(true, f.kind==='sharp'?'Добавляю резкость…':f.kind==='noise'?'Добавляю шум…':'Размываю слой…'); await nextFrame();
   if (doc!==D || filt!==f){ busyChip(false); return; } // №159 the document changed meanwhile — nothing is written
+  if (f.kind==='noise'){
+    try{ const L=f.layer, r=f.box, c=noiseGL(f); if (!c) throw new Error('webgl'); const before=grab(L.canvas,r);
+      L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(c,r.x,r.y);
+      pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); markDirty();
+      try{ localStorage.setItem('proyavka.noise', JSON.stringify({amt:f.t.amt, dist:f.t.dist, mono:f.t.mono, size:f.t.size})); }catch(_){}
+    }catch(e){ console.error(e); toast('Не получилось: '+(e.message==='webgl'?'нужна WebGL2':'не хватило памяти — попробуй с выделением')); }
+    busyChip(false); filtClose(true); return; }
   if (f.kind==='lens'){
     try{ const L=f.layer, r=f.box, before=grab(L.canvas,r), m=Math.ceil(lensPx(f.t.r))+2, rr=clipRect(r.x-m,r.y-m,r.w+2*m,r.h+2*m);
       const src=mk(rr.w,rr.h); ctx2(src).drawImage(L.canvas,-rr.x,-rr.y);
@@ -4662,6 +4760,7 @@ function filtMenu(){
      ['Размытие объектива', ()=>filtOpen('lens'), false, 'как у настоящего объектива: блики раскрываются в боке, форма диафрагмы'],
      ['Размытие по Гауссу', ()=>filtOpen('blur'), false, 'ровное размытие слоя: фон, дальний план, подложка'],
      ['Резкость', ()=>filtOpen('sharp'), false, 'контурная резкость: сила, радиус, порог (чтобы не тащить шум)'],
+     ['Добавить шум', ()=>filtOpen('noise'), false, 'зерно как в Фотошопе: эффект %, равномерное / по Гауссу, монохромный; сшить вклейку с фото'],
      [IS_DESK ? 'Резкость · экшен (F3)' : 'Резкость · экшен', ()=>sharpAction(), false, 'как экшен «Резкость» в Фотошопе: копия слоя, Цветовой контраст 1 px, Перекрытие, своя группа'],
      ['Отмена', null]], {list:true});
 }
@@ -7043,7 +7142,7 @@ $('#bFilt').onclick=e=>{ e.stopPropagation(); closePops('filtmenu'); const m=$('
   const r=$('#bFilt').getBoundingClientRect(); m.style.left=Math.round(r.left)+'px'; m.hidden=false;
   const w=m.offsetWidth; if (r.left+w>innerWidth-8) m.style.left=Math.max(8,innerWidth-w-8)+'px'; };
 document.querySelectorAll('#filtmenu [data-f]').forEach(b=>b.onclick=()=>{ closePops(); if (!doc) return; const f=b.dataset.f;
-  ({mblur:()=>maskBlurOpen(), lens:()=>filtOpen('lens'), blur:()=>filtOpen('blur'), sharp:()=>filtOpen('sharp'), act:()=>sharpAction(), copy:()=>cpApply(), copyset:()=>cpOpen()})[f](); });
+  ({mblur:()=>maskBlurOpen(), lens:()=>filtOpen('lens'), blur:()=>filtOpen('blur'), sharp:()=>filtOpen('sharp'), noise:()=>filtOpen('noise'), act:()=>sharpAction(), copy:()=>cpApply(), copyset:()=>cpOpen()})[f](); });
 /* №156: копирайт на арт — подпись текстом (ник в Телеграме) или своим PNG, слоем «Копирайт» поверх всего, по умолчанию 50 %.
    Настраивается один раз («Фильтр → Копирайт: текст или PNG…»), дальше «Фильтр → Копирайт на арт» в одно нажатие.
    Повторное нажатие заменяет прежний слой «Копирайт» (не плодит копии); одна отмена. PNG хранится в этом браузере.
@@ -10909,7 +11008,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-01 · №176 меню наложения одной колонкой с прокруткой'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-03 · №177 Фильтр → Добавить шум'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
