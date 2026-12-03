@@ -3722,10 +3722,10 @@ const PROV_NAME={fal:'fal.ai', or:'OpenRouter', google:'Google AI Studio', comfy
 /* OpenRouter: one account, many image models (Nano Banana, FLUX.2, Seedream, GPT image). They edit by instruction and
    have no mask input, so the area is painted magenta, the model repaints the piece, and only the masked part is taken back */
 const OR_ASPECTS=[[1,1],[4,3],[3,4],[3,2],[2,3],[16,9],[9,16]];
-async function orFill(P, words, n, force){
+async function orFill(P, words, n, force, model){
   // №139 «вписать» like Photoshop: the model sees what is under the selection (the picture itself + a black/white mask as the 2nd image),
   // so it builds on what is there (soft streaks stay streaks) instead of inventing a new scene into a magenta hole. Empty — «убрать» — keeps magenta.
-  const model0 = edProv()==='or' ? (words ? genCfg.orFillModel : genCfg.orEraseModel) || genCfg.orModel : undefined;
+  const model0 = edProv()==='or' ? model || (words ? genCfg.orFillModel : genCfg.orEraseModel) || genCfg.orModel : undefined;
   if (words && genCfg.fillSee!==false && force!=='magenta'){
     const ask2='Two images. Image 1 is the picture to edit. Image 2 is a black-and-white mask of the same frame: the white part marks the area to edit. '
       +'In image 1, inside the white area only, add: '+words+'. Build on what is already there — keep its existing shapes, soft gradients, colours and brightness range as the base and blend the new element into them; '
@@ -3739,7 +3739,16 @@ async function orFill(P, words, n, force){
   // №133 generative fill has its own two models: with words — «fit in» (K3 Edit by default), empty — «remove»
   return orRequest(P.img, ask, n, {mask:P.mask, magenta:true, model:model0, res:P.res});
 }
-async function cloudFill(P, words, fluxPrompt, n, force){ return genCfg.provider==='fal' ? falFill(P, fluxPrompt, n) : orFill(P, words, n, force); }
+async function cloudFill(P, words, fluxPrompt, n, force, model){ return genCfg.provider==='fal' ? falFill(P, fluxPrompt, n) : orFill(P, words, n, force, model); }
+/* №181 «Сравнить модели»: one press sends the same selection to several OpenRouter models at once, each variant is signed
+   with its model and price — to find, on her own frames, who keeps the surroundings best (вписать) and who removes cleanest (убрать) */
+const CMP_FILL=['krea/k3-edit','google/gemini-nano-banana-2.1','bytedance-seed/seedream-5-5','openai/gpt-image-2.6-flare'];
+const CMP_ERASE=['google/gemini-nano-banana-2.1','bytedance-seed/seedream-5-5','openai/gpt-image-2.6-flare','qwen/qwen-image-3-pro'];
+const CMP_NAMES={'krea/k3-edit':'K3 Edit','google/gemini-nano-banana-2.1':'Banana 2.1','bytedance-seed/seedream-5-5':'Seedream 5.5','openai/gpt-image-2.6-flare':'GPT Image 2.6','qwen/qwen-image-3-pro':'Qwen Image 3 Pro'};
+const cmpName=id=>CMP_NAMES[id]||String(id||'').split('/').pop();
+const cmpModels=words=>(words ? genCfg.cmpFill||CMP_FILL : genCfg.cmpErase||CMP_ERASE).slice();
+const cmpOn=()=>!!genCfg.fillCompare && edProv()==='or' && genCfg.provider!=='fal';
+function genAbort(g){ if (!g) return; try{ g.abort&&g.abort.abort(); }catch(e){} if (g.aborts) g.aborts.forEach(c=>{ try{ c.abort(); }catch(e){} }); }
 async function orPing(){
   const base=genCfg.orBase.replace(/\/+$/,''), H={'Authorization':'Bearer '+genCfg.orKey.trim()};
   let r=await cloudFetch(base+'/api/v1/key',{headers:H, mode:'cors'}).catch(()=>{ throw new Error('нет связи с OpenRouter (VPN?)'); });
@@ -3807,12 +3816,12 @@ async function cloudFetch(url, opt={}){
   return r; }
 let netSess=null; // the panel whose Stop button aborts the current request (gen-fill or object move)
 async function netFetch(url, opt={}, ms=30000){ // fetch with a timeout and Russian error words
-  const ext=opt.signal, ss=ext ? null : (netSess||gen), ctl=new AbortController(), T=setTimeout(()=>ctl.abort(), ms); if (ss) ss.abort=ctl;
+  const ext=opt.signal, ss=ext ? null : (netSess||gen), ctl=new AbortController(), T=setTimeout(()=>ctl.abort(), ms); if (ss){ ss.abort=ctl; (ss.aborts||(ss.aborts=new Set())).add(ctl); }
   // №126: the caller's own stop signal and the timeout both work (before, the caller's signal replaced the timeout)
   if (ext){ if (ext.aborted) ctl.abort(); else ext.addEventListener('abort', ()=>ctl.abort(), {once:true}); }
   try{ const r=await cloudFetch(url, Object.assign({mode:'cors'}, opt, {signal:ctl.signal})); if (!r.ok){ const t=(await r.text().catch(()=>'')).slice(0,240); throw new Error(r.status===401||r.status===403 ? 'ключ не подошёл ('+r.status+')' : r.status===402||/balance|credit|quota/i.test(t) ? 'закончился баланс' : 'HTTP '+r.status+' '+t); } return r; }
   catch(e){ if (e.name==='AbortError') throw new Error((ss&&ss.cancelled)||(ext&&ext.aborted)?'cancel':'сервис не ответил'); if (/Load failed|Failed to fetch|NetworkError/i.test(e.message)) throw new Error('нет связи с сервисом (VPN?)'); throw e; }
-  finally{ clearTimeout(T); } }
+  finally{ clearTimeout(T); if (ss && ss.aborts) ss.aborts.delete(ctl); } }
 /* cloud: FLUX.1 Fill [pro] on fal.ai — the key lives only on this iPad (for colleagues later: a small proxy keeps keys) */
 async function falFill(P, prompt, n){
   const base=genCfg.falBase.replace(/\/+$/,''), H={'Authorization':'Key '+genCfg.falKey.trim(), 'Content-Type':'application/json'};
@@ -3927,9 +3936,10 @@ function genBuildCtx(){
   const sep=()=>T('','fsep'), n=g.variants.length;
   const go=()=>{ g.editing=false; genGo(); };
   if (!genReady()){ T('нужен ключ '+(PROV_NAME[genCfg.provider]||'OpenRouter'),'cnt'); B('⚙ Настройки',genSettings); B('✕',genCancel,'ib','Отмена'); }
-  else if (g.busy){ T(g.busy,'busy'); B('Остановить',()=>{ g.cancelled=true; if (g.abort) g.abort.abort(); }); }
+  else if (g.busy){ T(g.busy,'busy'); B('Остановить',()=>{ g.cancelled=true; genAbort(g); }); }
   else if (n && !g.editing){
-    B('‹',()=>genPick((g.idx-1+n)%n),'ib','Предыдущий вариант'); T((g.idx+1)+' / '+n,'cnt'); B('›',()=>genPick((g.idx+1)%n),'ib','Следующий вариант'); sep();
+    B('‹',()=>genPick((g.idx-1+n)%n),'ib','Предыдущий вариант'); const vm=g.vModel&&g.vModel[g.idx], vc=g.vCost&&g.vCost[g.idx];
+    T((g.idx+1)+' / '+n+(vm ? ' · '+cmpName(vm)+(vc ? ' · $'+vc.toFixed(3) : '') : ''),'cnt'); B('›',()=>genPick((g.idx+1)%n),'ib','Следующий вариант'); sep();
     B('↻ Ещё',go,'','Ещё один вариант с тем же промптом'); B('✎',()=>{ g.editing=true; genBuild(); const i=$('#genPrompt'); if (i){ i.focus(); i.select(); } },'ib','Изменить промпт'); sep();
     B('✓',genDone,'ib pri','Оставить слой'); B('✕',genCancel,'ib','Отмена'); B('⋯',e=>genMore(e.currentTarget),'ib','Модели и настройки');
   } else {
@@ -3950,7 +3960,11 @@ function genMore(btn){
   if (gen && gen.cost) H('Потрачено на эту заливку: $'+gen.cost.toFixed(3));
   if (or){ const t=document.createElement('button'), on=genCfg.fillSee!==false; // №139 «вписать»: the model sees what is under the selection, or a magenta hole (as before)
     t.id='genSee'; t.innerHTML='<span>'+(on?'✓ ':'')+'Вписать: модель видит, что под выделением</span><small>'+(on?'строит на том, что там есть':'выключено — дыра пурпуром, рисует с нуля')+'</small>';
-    t.onclick=()=>{ genCfg.fillSee=!on; genSave(); m.hidden=true; toast(genCfg.fillSee!==false?'Вписать: модель видит, что под выделением':'Вписать: выделение закрашивается, модель рисует с нуля',2200); }; m.append(t); }
+    t.onclick=()=>{ genCfg.fillSee=!on; genSave(); m.hidden=true; toast(genCfg.fillSee!==false?'Вписать: модель видит, что под выделением':'Вписать: выделение закрашивается, модель рисует с нуля',2200); }; m.append(t);
+    const c=document.createElement('button'), con=!!genCfg.fillCompare; // №181
+    c.id='genCmp'; c.innerHTML='<span>'+(con?'✓ ':'')+'Сравнить модели</span><small></small>';
+    c.lastChild.textContent='одно нажатие — сразу 4: вписать — '+cmpModels('x').map(cmpName).join(', ')+'; убрать — '+cmpModels('').map(cmpName).join(', ');
+    c.onclick=()=>{ genCfg.fillCompare=!con; genSave(); m.hidden=true; toast(genCfg.fillCompare?'Сравнение включено: каждое нажатие — 4 модели, подпись у счётчика':'Сравнение выключено: одна модель на нажатие',2600); }; m.append(c); }
   const b=document.createElement('button'); b.innerHTML='<span>Настройки генерации…</span><small>модели, ключ</small>'; b.onclick=()=>{ m.hidden=true; genSettings(); }; m.append(b);
   closePops('lyCtx'); m.hidden=false; const r=btn.getBoundingClientRect(), mr=m.getBoundingClientRect();
   m.style.left=Math.max(8,Math.min(r.right-mr.width, innerWidth-mr.width-8))+'px'; m.style.top=(r.bottom+mr.height+8>innerHeight ? Math.max(8,r.top-mr.height-6) : r.bottom+6)+'px';
@@ -4110,16 +4124,31 @@ async function genGo(){
       if (genCfg.provider==='fal' && genCfg.gemKey){ g.busy='смотрю на кадр и пишу подсказку…'; genBuild();
         try{ prompt = g.lastWords===words && g.smart ? g.smart : await gemPrompt(P, words); g.smart=prompt; g.lastWords=words; }catch(e){ if (e.message==='cancel') throw e; console.warn('smart prompt',e); toast('Умная подсказка не вышла ('+e.message+') — иду без неё',2600); } }
       if (!prompt) prompt = words ? genPrompt(words) : 'Seamless natural continuation of the surrounding background, matching texture, lighting, perspective and grain; nothing new in this area.';
-      g.used = genCfg.provider==='fal' ? prompt : null; g.busy= words ? 'вписываю…' : 'убираю…'; genBuild();
-      let res=await cloudFill(P, words, prompt, 1);
-      if (words && genCfg.provider!=='fal' && genCfg.fillSee!==false && res.bitmaps[0] && genLike(P, res.bitmaps[0])<0.35){ // №139 the model gave back the mask or a different picture
-        if (res.cost) g.cost=(g.cost||0)+res.cost; g.busy='модель не поняла маску — повторяю по-старому…'; genBuild(); res=await cloudFill(P, words, prompt, 1, 'magenta'); }
-      if (res.cost) g.cost=(g.cost||0)+res.cost; g.lastCost=res.cost||0;
+      g.used = genCfg.provider==='fal' ? prompt : null; const cmp=cmpOn();
+      g.busy= cmp ? 'сравниваю '+cmpModels(words).length+' модели…' : words ? 'вписываю…' : 'убираю…'; genBuild();
+      const runOne=async model=>{ let res=await cloudFill(P, words, prompt, 1, undefined, model), extra=0;
+        if (words && genCfg.provider!=='fal' && genCfg.fillSee!==false && res.bitmaps[0] && genLike(P, res.bitmaps[0])<0.35){ // №139 the model gave back the mask or a different picture
+          extra=res.cost||0; if (!cmp){ g.busy='модель не поняла маску — повторяю по-старому…'; genBuild(); } res=await cloudFill(P, words, prompt, 1, 'magenta', model); }
+        res.cost=(res.cost||0)+extra; return res; };
       if (!g.softMask && P.orig) g.softMask=genSoftMask(P, words);
       let fit=null;
-      res.bitmaps.forEach(bm=>{ let c=mk(P.r.w,P.r.h), x=ctx2(c); x.imageSmoothingQuality='high'; x.drawImage(bm,0,0,P.r.w,P.r.h); bm.close&&bm.close();
+      const addRes=(res, model)=>res.bitmaps.forEach(bm=>{ let c=mk(P.r.w,P.r.h), x=ctx2(c); x.imageSmoothingQuality='high'; x.drawImage(bm,0,0,P.r.w,P.r.h); bm.close&&bm.close();
         if (P.orig && genCfg.genFit!==false){ try{ fit=genFit(P, c); c=fit.c; }catch(e){ console.warn('genFit', e); } }
-        (g.vWords||(g.vWords=[]))[g.variants.length]=words; g.variants.push(c); genPick(g.variants.length-1, true); });
+        const v=g.variants.length; (g.vWords||(g.vWords=[]))[v]=words; if (model){ (g.vModel||(g.vModel=[]))[v]=model; (g.vCost||(g.vCost=[]))[v]=res.cost||0; }
+        g.variants.push(c); genPick(v, true); });
+      if (cmp){ // №181 all models at once; each answer lands as soon as it comes
+        const list=cmpModels(words), fails=[]; let done=0, spent=0;
+        await Promise.all(list.map(m=>runOne(m).then(res=>{ if (g.cancelled || gen!==g) return; spent+=res.cost||0; g.cost=(g.cost||0)+(res.cost||0); addRes(res, m); done++;
+            console.log('genfill compare', m, (res.cost||0).toFixed(4), JSON.stringify(res.native||null));
+            if (done<list.length-fails.length){ g.busy='сравниваю: готово '+done+' из '+list.length+'…'; genBuild(); } },
+          e=>{ if (e && e.message!=='cancel') fails.push(cmpName(m)+' — '+e.message); })));
+        if (g.cancelled) throw new Error('cancel');
+        if (!done) throw new Error(fails.join('; ')||'ни одна модель не ответила');
+        g.busy=null; genBuild();
+        toast('Сравнение: '+done+' из '+list.length+' · $'+spent.toFixed(3)+(fails.length?' · не ответили: '+fails.join('; '):'')+' — листай ‹ ›, модель подписана', fails.length?7000:2600); return; }
+      const res=await runOne();
+      if (res.cost) g.cost=(g.cost||0)+res.cost; g.lastCost=res.cost||0;
+      addRes(res);
       const fitNote = (fit && fit.moved ? ' · подвинула на '+Math.hypot(fit.moved.dx,fit.moved.dy).toFixed(0)+' px' : '')+(fit && fit.graded ? ' · вернула цвет кадра' : '');
       // №137 how big the answer really was — if the model came back small and it was stretched, say so (the reason for «мыло»)
       const up = res.native ? Math.max(P.r.w,P.r.h)/Math.max(res.native[0],res.native[1]) : 1;
@@ -4151,7 +4180,7 @@ function genPick(i, quiet){
   if (!quiet) genBuild();
 }
 function genDone(){ const g=gen; gen=null; $('#genbar').hidden=true; updateSelBar(); if (g && g.layer){ layersChanged(); toast('Генерация легла слоем с маской — край можно докрасить',2200); } }
-function genCancel(){ const g=gen; gen=null; $('#genbar').hidden=true; if (g){ g.cancelled=true; try{ g.abort&&g.abort.abort(); }catch(e){} }
+function genCancel(){ const g=gen; gen=null; $('#genbar').hidden=true; if (g){ g.cancelled=true; genAbort(g); }
   if (g && g.layer && doc.layers.includes(g.layer)){ // №159: painted meanwhile — the last step is hers, so only the fill layer goes (like aiCancel)
     if (undoStack[undoStack.length-1]===g.entry) undo();
     else { const k=undoStack.indexOf(g.entry); if (k>=0){ undoStack.splice(k,1); histBytes-=g.entry.bytes||0; }
@@ -11075,7 +11104,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-03 · №180 журнал сбоев и видеопамяти'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-03 · №181 заливка: сравнить модели'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

@@ -81,6 +81,7 @@ python3 tools/map.py градиент     # русское название са
 - `generative fill` + `Google AI Studio` — провайдеры (`edProv`), `ggImage`, `ggVision`,
   **`cloudFetch`** (облако через мост ПК), fal.ai.
   Заливка в менюшке под выделением (№133): `genBuildCtx`, `genMore`; модели `orFillModel` / `orEraseModel` в `orFill`.
+  Сравнение моделей (№181): `CMP_FILL` / `CMP_ERASE`, `cmpOn`, в `genGo` — `runOne` / `addRes`, подписи `gen.vModel` / `vCost`; «Остановить» — `genAbort` (все запросы из `gen.aborts`, их собирает `netFetch`).
   Вклейка ответа (№135): `genPrep` (хранит `orig`, `selC`, `grow`) → `genFit` (выравнивание + перенос света/цвета через шов) → маска `genSoftMask`. №140: в `genFit` шаг 1b — цветовой перевод всего ответа (`genSolve4`), маска — по расстоянию от края.
 - `selection` — сдвиг выделения только за край: `selEdgeHit` / `selEdgeHitFast`, ширина `selEdgeR` (№165).
 - `selection` — менюшка выделения под выделением (№133): `placeCtxBars` / `placeCtx`, «⋯» — `selMore`, закрепить внизу — `proyavka.ctxPin`.

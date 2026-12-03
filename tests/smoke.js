@@ -322,6 +322,32 @@ const steps = [
       await page.evaluate(() => deselect());
   }},
 
+  { name: 'Генеративная заливка: «Сравнить модели» — одно нажатие, 4 модели, подпись модели у счётчика (№181)', run: async page => {
+      await page.request.post(STUB + '/_reset');
+      await page.evaluate(() => { doc.active = 0; layersChanged(); setTool('rect'); });
+      await penDrag(page, [[420, 520], [760, 860]]);
+      await page.evaluate(() => document.querySelector('#selbar [data-sel=gen]').click());
+      await page.evaluate(() => genMore(document.querySelector('#genbar button:last-child')));
+      check(await page.evaluate(() => !!document.getElementById('genCmp')), 'в «⋯» заливки нет «Сравнить модели»');
+      await page.evaluate(() => { document.getElementById('genCmp').click(); });
+      check(await page.evaluate(() => genCfg.fillCompare === true && cmpOn()), 'сравнение не включилось');
+      await page.evaluate(() => genGo());
+      await until(page, () => gen && !gen.busy && gen.variants.length === 4, null, 30000, 'четыре варианта «убрать»');
+      let log = (await (await page.request.get(STUB + '/_log')).json()).filter(x => x.kind === 'image');
+      const CE = await page.evaluate(() => CMP_ERASE);
+      check(log.length === 4 && CE.every(m => log.some(x => x.model === m)), '«убрать» ушло не в 4 модели сравнения: ' + log.map(x => x.model).join(', '));
+      check(await page.evaluate(() => { const t = document.getElementById('genbar').textContent; return / \/ 4 · /.test(t) && CMP_ERASE.some(m => t.includes(cmpName(m))); }), 'у счётчика нет подписи модели');
+      check(await page.evaluate(() => { genPick(gen.vModel.indexOf('openai/gpt-image-2.6-flare')); const r = document.getElementById('genbar').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; }), 'строка заливки с подписью модели вылезает за экран');
+      check(await page.evaluate(() => new Set(gen.vModel).size === 4 && gen.layer && doc.layers.filter(L => L === gen.layer).length === 1), 'варианты не подписаны моделями или слоёв заливки больше одного');
+      await page.request.post(STUB + '/_reset');
+      await page.evaluate(() => { gen.editing = true; gen.prompt = 'чашка кофе'; genGo(); });
+      await until(page, () => gen && !gen.busy && gen.variants.length === 8, null, 30000, 'четыре варианта «вписать»');
+      log = (await (await page.request.get(STUB + '/_log')).json()).filter(x => x.kind === 'image');
+      const CF = await page.evaluate(() => CMP_FILL);
+      check(log.length === 4 && CF.every(m => log.some(x => x.model === m)) && log.every(x => x.refs === 2), '«вписать» ушло не в 4 модели (кадр + маска): ' + log.map(x => x.model + ':' + x.refs).join(', '));
+      await page.evaluate(() => { genCfg.fillCompare = false; genSave(); genCancel(); deselect(); });
+  }},
+
   { name: 'ИИ на заглушке: Арт-директор → заметки', run: async page => {
       await page.evaluate(() => artDirector());
       await page.evaluate(() => critRun());
