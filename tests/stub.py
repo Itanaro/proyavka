@@ -14,6 +14,7 @@
   /k/test/files/…                — «Каты на ПК» (№132): настоящий код моста над временной папкой; POST /_catsedit — «правка в Фотошопе»
   GET  /_log                     — что приходило (модель, пропорция, число картинок) — для проверок в тестах
   POST /_reset                   — очистить журнал
+  POST /_noprompt {on}           — плагин SD Inpaint отдаёт пустой промпт (№182)
 """
 import base64, io, json, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,7 +26,7 @@ _spec = importlib.util.spec_from_file_location('bridge', os.path.join(os.path.di
 BRIDGE = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(BRIDGE)
 BRIDGE.HERE = tempfile.mkdtemp(prefix='pv-cats-'); open(os.path.join(BRIDGE.HERE, 'cats-folder.txt'), 'w').write(os.path.join(BRIDGE.HERE, 'Каты'))
 CATS = {'down': False}
-SD = {'down': False}   # №115: «Automatic1111 не запущен», пока тест не попросит запуск
+SD = {'down': False, 'noprompt': False}   # №115: «Automatic1111 не запущен», пока тест не попросит запуск
 
 def png_b64(img):
     b = io.BytesIO(); img.save(b, 'PNG'); return base64.b64encode(b.getvalue()).decode()
@@ -86,7 +87,7 @@ class H(BaseHTTPRequestHandler):
         if p == '/_log':
             with LOCK: return self._send(200, LOG)
         if p == '/k/test/bridge/ping': return self._send(200, {'ok': True, 'host': 'stub', 'ml': False, 'cats': 2})
-        if p == '/k/test/proyavka/sdpreset': return self._send(200, {'prompt': 'STUBPROMPT smooth skin', 'neg': 'stub neg'})
+        if p == '/k/test/proyavka/sdpreset': return self._send(200, {'prompt': '', 'neg': ''} if SD['noprompt'] else {'prompt': 'STUBPROMPT smooth skin', 'neg': 'stub neg'})
         if p == '/k/test/sdapi/v1/sd-models': return self._send(502 if SD['down'] else 200, [{'title': 'stub.safetensors'}] if not SD['down'] else {'error': 'Automatic1111 не запущен на компьютере'})
         if p == '/k/test/sdapi/v1/progress': return self._send(200, {'progress': 0.5, 'state': {'sampling_step': 30, 'sampling_steps': 60, 'job_count': 1}})
         if not self._auth(): return self._send(401, {'error': {'message': 'bad key'}})
@@ -114,6 +115,7 @@ class H(BaseHTTPRequestHandler):
             with LOCK: LOG.clear()
             return self._send(200, {'ok': True})
         if p == '/_sddown': SD['down'] = True; return self._send(200, {'ok': True})
+        if p == '/_noprompt': SD['noprompt'] = bool(body.get('on', True)); return self._send(200, {'ok': True})   # №182: пустой промпт в плагине SD Inpaint
         if p == '/_sdup': SD['down'] = False; return self._send(200, {'ok': True})   # №142: «включила Stable пультом»
         if p == '/k/test/proyavka/sdstart':   # №142: like the bridge — never starts Stable, only says whether it is on
             if SD['down']: return self._send(500, {'error': 'Stable выключен — включи его пультом «Stable Diffusion» на рабочем столе (цифра 2)'})

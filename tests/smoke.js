@@ -501,6 +501,19 @@ const steps = [
       await page.evaluate(() => { undo(); deselect(); genCfg.sdUrl = ''; });
   }},
 
+  { name: 'F2 с пустым промптом плагина: ретушь проходит, но тост предупреждает (заглушка моста)', run: async page => {
+      await page.request.post(STUB + '/_reset'); await page.request.post(STUB + '/_noprompt', { data: { on: true } });
+      try {
+        await page.evaluate(stub => { genCfg.sdUrl = stub + '/k/test'; BR.base = null; BR.at = Date.now(); doc.active = 0; layersChanged(); applySelPoly([[300, 400], [700, 400], [700, 900], [300, 900]]); window.__n0 = doc.layers.length; sdQuick(); }, STUB);
+        await until(page, () => doc.layers.length > window.__n0 && !sdq, null, 20000, 'слой SD-ретуши без промпта');
+        const m = await page.evaluate(() => document.getElementById('toast').textContent);
+        check(/без промпта/.test(m) && /SD Inpaint/.test(m), 'нет предупреждения о пустом промпте: ' + m);
+        const log = (await (await page.request.get(STUB + '/_log')).json()).filter(x => x.kind === 'sd');
+        check(log.length === 1 && log[0].prompt === '', 'ушло не то: ' + JSON.stringify(log.map(x => x.prompt)));
+        await page.evaluate(() => { undo(); deselect(); genCfg.sdUrl = ''; });
+      } finally { await page.request.post(STUB + '/_noprompt', { data: { on: false } }); }
+  }},
+
   { name: 'F2 ×2 против Shift+F2 1:1: размеры кусков, оба ложатся в рамку (заглушка моста)', run: async page => {
       await page.request.post(STUB + '/_reset');
       await page.evaluate(stub => { genCfg.sdUrl = stub + '/k/test'; BR.base = null; BR.at = Date.now(); doc.active = 0; layersChanged(); applySelPoly([[300, 400], [700, 400], [700, 900], [300, 900]]); window.__n0 = doc.layers.length; }, STUB);

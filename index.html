@@ -4751,7 +4751,8 @@ async function sdQuick(o){ // №144: ×2 is the default F2 (hair, fine texture)
   try{
     const P=sdPrep({x2:X2}), selMask=mk(D.w,D.h); ctx2(selMask).drawImage(sel.mask,0,0);
     sdqChip(NM+' · отправляю '+P.W+'×'+P.H+'…');
-    const pr=await sdPreset();
+    const pr=await sdPreset(), noPr=!String(pr.prompt||'').trim(); // №182: an empty prompt (wiped plugin storage) made the retouch visibly worse unnoticed
+    if (noPr) sdqChip(NM+' · ⚠ промпт пустой · отправляю '+P.W+'×'+P.H+'…');
     const body={ init_images:[P.img.toDataURL('image/png')], mask:P.mask.toDataURL('image/png'), prompt:pr.prompt, negative_prompt:pr.neg, seed:-1,
       steps:60, cfg_scale:7, denoising_strength:0.05, sampler_name:'Euler a', mask_blur:4, inpainting_fill:1, inpaint_full_res:false, inpaint_full_res_padding:48,
       inpainting_mask_invert:0, resize_mode:0, width:P.W, height:P.H, batch_size:1, n_iter:1, include_init_images:false, save_images:false, send_images:true };
@@ -4768,7 +4769,8 @@ async function sdQuick(o){ // №144: ×2 is the default F2 (hair, fine texture)
     L.ctx.imageSmoothingQuality='high'; L.ctx.drawImage(bm, P.r.x, P.r.y, P.r.w, P.r.h); bm.close&&bm.close();
     const m=newMask(L); m.ctx.clearRect(0,0,D.w,D.h); m.ctx.drawImage(selMask,0,0); L.mask=m;
     insertLayer(L, doc.active+1, NM); layersChanged(); markDirty(); requestRender();
-    toast(NM+' легла слоем с маской'+(X2?' · считала '+P.W+'×'+P.H+', вернула в '+P.r.w+'×'+P.r.h:'')+(pr.from==='own'?' · промпт Проявки (плагин Фотошопа не нашёлся)':''),1800);
+    if (noPr) toast('⚠ '+NM+' прошла без промпта — '+(pr.from==='own' ? 'плагин SD Inpaint не нашёлся, а свой промпт в настройках SD пуст' : 'поля «Промпт» и «Негатив» в панели SD Inpaint в Фотошопе пустые (серый текст там — только подсказка)')+'. Качество будет хуже: впиши промпт, Проявка возьмёт его сама',7000);
+    else toast(NM+' легла слоем с маской'+(X2?' · считала '+P.W+'×'+P.H+', вернула в '+P.r.w+'×'+P.r.h:'')+(pr.from==='own'?' · промпт Проявки (плагин Фотошопа не нашёлся)':''),1800);
   }catch(e){ if (e.message==='cancel' || q.cancelled) toast('SD остановлен',1200); else if (sdDown(e)) toastAct(SD_OFF,'Подождать и прогнать',()=>sdStart(()=>{ if (sel) sdQuick(o); else toast('Stable готов — выдели участок и жми ещё раз',2600); }),8000); else { console.error(e); toast(NM+': '+e.message,5000); } }
   finally{ polling=false; if (sdq===q) sdq=null; sdqChip(null); }
 }
@@ -11104,7 +11106,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-03 · №181 заливка: сравнить модели'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-03 · №182 SD-ретушь предупреждает о пустом промпте'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
