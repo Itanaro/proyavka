@@ -3288,10 +3288,17 @@ function noiseGL(f){ // f: the open filter (box, srcC, maskC, t) → the GL canv
   gl.uniform2i(U.org, f.box.x, f.box.y); gl.uniform1i(U.H, h); gl.uniform1ui(U.seed, t.seed>>>0);
   gl.uniform1f(U.amp, pct/100*0.29*(t.dist==='g'?1.3:1)); gl.uniform1f(U.size, noiseSize(t.size));
   gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3); return G.canvas; }
+function noiseSepOn(f){ // the grain goes onto a 50 % grey layer in Overlay right above, clipped to the layer; shown live while the window is open
+  if (f.temp) return; const L=f.layer, T=newLayer('Шум'); T.ctx.fillStyle='#808080'; T.ctx.fillRect(0,0,doc.w,doc.h);
+  T.blend='overlay'; T.clip=true; T.parent=L.parent; doc.layers.splice(doc.layers.indexOf(L)+1, 0, T); doc.active=doc.layers.indexOf(L);
+  if (!f.greyC){ f.greyC=mk(f.box.w,f.box.h); const g=ctx2(f.greyC); g.fillStyle='#808080'; g.fillRect(0,0,f.box.w,f.box.h); }
+  f.temp=T; f.srcC=f.greyC; f.prev=null; if (NGL.owner===f) NGL.owner=null; layersChanged(); }
+function noiseSepOff(f, quiet){ const T=f.temp; if (!T) return; const i=doc.layers.indexOf(T); if (i>=0) doc.layers.splice(i,1); doc.active=Math.max(0, doc.layers.indexOf(f.layer));
+  f.temp=null; f.srcC=f.layC; if (NGL.owner===f) NGL.owner=null; if (!quiet && filt===f) filtPreview(); layersChanged(); requestRender(); }
 function noiseFree(){ const G=NGL; if (!G.gl) return; G.owner=null; if (G.canvas.width*G.canvas.height>4e6){ G.canvas.width=G.canvas.height=1; const gl=G.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,G.tSrc); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4)); } }
 /* ============ layer filters: Gaussian blur and unsharp mask on the whole layer (or the selection on it) ============ */
 let filt=null, filtRaf=0;
-const FILT_DEF={blur:{r:0.25}, sharp:{amt:0.5, r:0.2, thr:0}, lens:{r:0.35, bright:0.45, thr:0.7, blades:0, grain:0, cat:0}, noise:{amt:noiseT(10), dist:'g', mono:false, size:0, seed:1}};
+const FILT_DEF={blur:{r:0.25}, sharp:{amt:0.5, r:0.2, thr:0}, lens:{r:0.35, bright:0.45, thr:0.7, blades:0, grain:0, cat:0}, noise:{amt:noiseT(10), dist:'g', mono:false, size:0, seed:1, sep:false}};
 const lensPx = r => 1+r*r*0.035*Math.max(doc.w,doc.h);
 const filtSigma = (kind,t) => kind==='blur' ? 0.3+t.r*t.r*60 : 0.4+t.r*4;        // px at full size
 function filtProcess(d, W, H, kind, t, sig, wts){ // RGBA bytes in place; wts: per-pixel blend (selection), null = 1
@@ -3313,9 +3320,10 @@ function filtOpen(kind){
   filt={kind, layer:L, useSel, box, t:JSON.parse(JSON.stringify(FILT_DEF[kind])), prev:null};
   if (kind==='noise'){ // №177 full size, on the GPU; the last settings are remembered (as Photoshop does), the pattern is new each time
     if (!nglGet()){ filt=null; toast('Шуму нужна WebGL2 — в этом браузере её нет'); return; }
-    try{ const o=JSON.parse(localStorage.getItem('proyavka.noise')||'null'); if (o) for (const k of ['amt','dist','mono','size']) if (k in o) filt.t[k]=o[k]; }catch(_){}
+    try{ const o=JSON.parse(localStorage.getItem('proyavka.noise')||'null'); if (o) for (const k of ['amt','dist','mono','size','sep']) if (k in o) filt.t[k]=o[k]; }catch(_){}
     filt.t.seed=(Math.random()*4294967295)>>>0; filt.pk=1; filt.pw=box.w; filt.ph=box.h;
-    filt.srcC=mk(box.w,box.h); ctx2(filt.srcC).drawImage(L.canvas,-box.x,-box.y);
+    filt.layC=mk(box.w,box.h); ctx2(filt.layC).drawImage(L.canvas,-box.x,-box.y); filt.srcC=filt.layC;
+    if (filt.t.sep) noiseSepOn(filt);
     if (useSel){ filt.maskC=mk(box.w,box.h); ctx2(filt.maskC).drawImage(sel.mask,-box.x,-box.y); }
     filtBuild(); $('#filtbar').hidden=false; filtPreview(); updateSelBar(); return; }
   const pk=Math.min(1,1200/Math.max(box.w,box.h)); filt.pk=pk; filt.pw=Math.max(1,Math.round(box.w*pk)); filt.ph=Math.max(1,Math.round(box.h*pk));
@@ -3347,6 +3355,7 @@ function filtBuild(){
     const seg=(label,items,get,set)=>{ const g=document.createElement('div'); g.className='er'; g.innerHTML='<label></label><div class="seg"></div><span></span>'; g.firstChild.textContent=label;
       for (const [k,l] of items){ const b=document.createElement('button'); b.textContent=l; b.className=get()===k?'on':''; b.onclick=()=>{ set(k); g.children[1].querySelectorAll('button').forEach((x,i)=>x.className=items[i][0]===get()?'on':''); filtPreview(); }; g.children[1].append(b); }
       box.append(g); };
+    seg('Куда',[[false,'На этот слой'],[true,'Отдельным слоем']],()=>t.sep,k=>{ if (k===t.sep) return; t.sep=k; k ? noiseSepOn(f) : noiseSepOff(f); });
     seg('Распределение',[['u','Равномерное'],['g','По Гауссу']],()=>t.dist,k=>t.dist=k);
     seg('Цвет',[[true,'Монохромный'],[false,'Цветной']],()=>t.mono,k=>t.mono=k);
     row('Размер зерна','size',x=>{ const v=noiseSize(x); return v<=1 ? '1 px' : v.toFixed(1)+' px'; });
@@ -3432,7 +3441,9 @@ function blendByMask(base, over, mask){ // base canvas := lerp(base, over, mask 
   const w=base.width, h=base.height, t=mk(w,h), tx=ctx2(t); tx.drawImage(over,0,0); tx.globalCompositeOperation='destination-in'; tx.drawImage(mask,0,0,w,h);
   const bx=ctx2(base); bx.save(); bx.globalCompositeOperation='destination-out'; bx.drawImage(mask,0,0,w,h); bx.globalCompositeOperation='lighter'; bx.drawImage(t,0,0); bx.restore(); }
 function filtPreview(){ filtRaf=0; const f=filt; if(!f) return;
-  if (f.kind==='noise'){ const c=noiseGL(f); if (!c){ toast('Шуму нужна WebGL2'); filtClose(); return; } f.prev=c; requestRender(); return; }
+  if (f.kind==='noise'){ const c=noiseGL(f); if (!c){ toast('Шуму нужна WebGL2'); filtClose(); return; }
+    if (f.temp){ const T=f.temp, b=f.box; T.ctx.clearRect(b.x,b.y,b.w,b.h); T.ctx.drawImage(c,b.x,b.y); T.dirty=true; f.prev=null; } else f.prev=c;
+    requestRender(); return; }
   if (f.kind==='lens'){ if (!f.srcC){ f.srcC=mk(f.pw,f.ph); ctx2(f.srcC).putImageData(f.src,0,0); if (f.useSel){ f.maskC=mk(f.pw,f.ph); ctx2(f.maskC).drawImage(sel.mask,f.box.x,f.box.y,f.box.w,f.box.h,0,0,f.pw,f.ph); } }
     const out=lensBlurGL(f.srcC, null, lensParams(f.t, f.pk)); if (!out){ toast('Размытие объектива требует WebGL2'); filtClose(); return; }
     if (!f.prev || f.prev.width!==f.pw || f.prev.height!==f.ph) f.prev=mk(f.pw,f.ph);
@@ -3442,7 +3453,7 @@ function filtPreview(){ filtRaf=0; const f=filt; if(!f) return;
   const d=new Uint8ClampedArray(f.src.data); filtProcess(d,f.pw,f.ph,f.kind,f.t,filtSigma(f.kind,f.t)*f.pk,f.pw8||null);
   if (!f.prev || f.prev.width!==f.pw || f.prev.height!==f.ph) f.prev=mk(f.pw,f.ph);
   ctx2(f.prev).putImageData(new ImageData(d,f.pw,f.ph),0,0); requestRender(); }
-function filtClose(force){ if (filt && filt.applying && !force) return; if (filt && filt.kind==='noise') noiseFree(); filt=null; $('#filtbar').hidden=true; updateSelBar(); requestRender(); }
+function filtClose(force){ if (filt && filt.applying && !force) return; if (filt && filt.kind==='noise'){ if (filt.temp) noiseSepOff(filt, true); noiseFree(); } filt=null; $('#filtbar').hidden=true; updateSelBar(); requestRender(); }
 function filtBusyNow(){ // №159: while a filter is being written into the layer (it goes in strips), undo / delete / cut wait — otherwise the undone step came back baked in
   if (typeof filt!=='undefined' && filt && filt.applying){ toast('Подожди секунду — фильтр ещё применяется',1400); return true; } return false; }
 async function filtApply(){
@@ -3450,10 +3461,14 @@ async function filtApply(){
   busyChip(true, f.kind==='sharp'?'Добавляю резкость…':f.kind==='noise'?'Добавляю шум…':'Размываю слой…'); await nextFrame();
   if (doc!==D || filt!==f){ busyChip(false); return; } // №159 the document changed meanwhile — nothing is written
   if (f.kind==='noise'){
-    try{ const L=f.layer, r=f.box, c=noiseGL(f); if (!c) throw new Error('webgl'); const before=grab(L.canvas,r);
-      L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(c,r.x,r.y);
-      pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); markDirty();
-      try{ localStorage.setItem('proyavka.noise', JSON.stringify({amt:f.t.amt, dist:f.t.dist, mono:f.t.mono, size:f.t.size})); }catch(_){}
+    try{ const L=f.layer, r=f.box, c=noiseGL(f); if (!c) throw new Error('webgl');
+      if (f.temp){ // №178 a 50 % grey layer in Overlay, clipped to the layer — like the usual Photoshop grain layer; one undo removes it
+        const T=f.temp; T.ctx.clearRect(r.x,r.y,r.w,r.h); T.ctx.drawImage(c,r.x,r.y); noiseSepOff(f, true); f.temp=null;
+        insertLayer(T, doc.layers.indexOf(L)+1); T.clip=true; T.dirty=true; thumbSoon(T); layersChanged(); markDirty();
+        toast('Шум — отдельным слоем «'+T.name+'» в Перекрытии · ослабь непрозрачностью',2200); }
+      else { const before=grab(L.canvas,r); L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(c,r.x,r.y);
+        pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); markDirty(); }
+      try{ localStorage.setItem('proyavka.noise', JSON.stringify({amt:f.t.amt, dist:f.t.dist, mono:f.t.mono, size:f.t.size, sep:f.t.sep})); }catch(_){}
     }catch(e){ console.error(e); toast('Не получилось: '+(e.message==='webgl'?'нужна WebGL2':'не хватило памяти — попробуй с выделением')); }
     busyChip(false); filtClose(true); return; }
   if (f.kind==='lens'){
@@ -7454,7 +7469,7 @@ async function aeOpen(reload){
   const lib=s.from==='pc' ? await aeLibSync() : null; if (lib) ver.title+='\nБиблиотека промптов — из Фотошопа: '+lib.n+(lib.own?' (+ '+lib.own+' сделано здесь)':'');
   AE.loaded=true; $('#aeFrame').srcdoc=aeBuildHtml(s);
 }
-function aeClose(){ $('#aiedit').hidden=true; aeRailSync(); }
+function aeClose(){ $('#aiedit').hidden=true; aeRailSync(); redockAll(); }
 /* iPad: the panel is as tall as its content (no empty half-screen), up to the bottom of the screen; then it scrolls inside */
 let aeRO=null;
 function aeFit(){ if (IS_DESK) return; const w=$('#aiedit'), f=$('#aeFrame'); if (w.hidden) return; let d=null; try{ d=f.contentDocument; }catch(e){} if (!d || !d.body) return;
@@ -7485,12 +7500,12 @@ function aePlace(){ const w=$('#aiedit'), app=$('#app').getBoundingClientRect();
   const rr=$('#airail'), railL = rr && rr.offsetParent ? rr.getBoundingClientRect().left-app.left : null;
   if (!p){ const lay=$('#layers'), lr=lay && !lay.hidden ? lay.getBoundingClientRect() : null; p={ x: railL!=null ? railL-W-10 : lr ? lr.left-W-10 : app.width-W-12, y:80 }; }
   else if (railL!=null && p.x+W > railL-4 && p.x < railL+52) p={...p, x:railL-W-10}; // never over the AI buttons
-  w.style.width=W+'px'; w.style.height=H+'px'; w.style.left=clamp(p.x,4,Math.max(4,app.width-W-4))+'px'; w.style.top=clamp(p.y,4,Math.max(4,app.height-60))+'px'; aeScale(); if (!IS_DESK) setTimeout(aeFit,0); }
+  w.style.width=W+'px'; w.style.height=H+'px'; w.style.left=clamp(p.x,4,Math.max(4,app.width-W-4))+'px'; w.style.top=clamp(p.y,4,Math.max(4,app.height-60))+'px'; aeScale(); if (!IS_DESK) setTimeout(aeFit,0); if (typeof redockAll==='function') redockAll(); }
 (function aeDrag(){ const w=$('#aiedit'), h=w.querySelector('.aeh'), g=w.querySelector('.aegrip'); let st=null;
   const save=()=>{ try{ localStorage.setItem(AE_POS, JSON.stringify({x:w.offsetLeft, y:w.offsetTop, h:w.offsetHeight})); }catch(e){} };
   const down=(e,mode)=>{ if (e.target.closest('button')) return; st={mode, x:e.clientX, y:e.clientY, l:w.offsetLeft, t:w.offsetTop, h:w.offsetHeight}; w.classList.add('drag'); e.target.setPointerCapture(e.pointerId); e.preventDefault(); };
   const move=e=>{ if(!st) return; if (st.mode==='move'){ w.style.left=(st.l+e.clientX-st.x)+'px'; w.style.top=Math.max(0,st.t+e.clientY-st.y)+'px'; } else w.style.height=Math.max(220, st.h+e.clientY-st.y)+'px'; };
-  const up=()=>{ if(!st) return; st=null; w.classList.remove('drag'); save(); aeFit(); };
+  const up=()=>{ if(!st) return; st=null; w.classList.remove('drag'); save(); aeFit(); redockAll(); };
   h.addEventListener('pointerdown', e=>down(e,'move')); g.addEventListener('pointerdown', e=>down(e,'size'));
   for (const el of [h,g]){ el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); }
   $('#aeClose').onclick=aeClose; $('#aeReload').onclick=()=>aeOpen(true);
@@ -8069,11 +8084,26 @@ function airailLayout(){ const r=$('#airail'); if (!r) return; const st=$('#stag
 document.querySelectorAll('#airail [data-ai]').forEach(b=>b.onclick=()=>{ if (b.dataset.ai==='aiedit' && !$('#aiedit').hidden){ aeClose(); return; } /* №151: the second click hides the panel */ const m=$('#aimenu [data-a="'+b.dataset.ai+'"]'); if (m) m.click(); });
 /* AI panel (Detail and the others) as a floating window next to the layers, like AI Edit: drag by the title, double click — back to its place */
 function dockPlace(b){ if (!b || b.hidden) return; b.classList.add('dock');
-  const st=$('#stage').getBoundingClientRect(), ly=$('#layers'), rr=$('#airail'), w=Math.min(440, st.width-24); let p=null; try{ p=JSON.parse(localStorage.getItem('proyavka.aidock')||'null'); }catch(e){}
+  const st=$('#stage').getBoundingClientRect(), ly=$('#layers'), rr=$('#airail'); let w=Math.min(440, st.width-24), p=null; try{ p=JSON.parse(localStorage.getItem('proyavka.aidock')||'null'); }catch(e){}
   let x, y; if (p){ x=p.x; y=p.y; }
   else { const edge=(rr && rr.offsetParent ? rr.getBoundingClientRect().left : (!ly.hidden ? ly.getBoundingClientRect().left : st.right)) - st.left - 10; x=edge-w; y=Math.max(8, $('#status').getBoundingClientRect().bottom-st.top+10); }
   x=Math.max(8, Math.min(st.width-w-8, x)); y=Math.max(8, Math.min(st.height-160, y));
+  ({x, y, w}=dockBesideAe(b, x, y, w, st));
   Object.assign(b.style,{left:x+'px', top:y+'px', bottom:'auto', right:'auto', transform:'none', width:w+'px', maxWidth:'none', maxHeight:(st.height-y-10)+'px'}); }
+/* №178 the open AI Edit panel and a tool window (filters, corrections, Detail…) never lie on top of each other:
+   the window stands next to AI Edit — to its left, or to its right if there is room, or narrower, or below it.
+   When AI Edit closes or moves, the windows go back to their own place. */
+function dockBesideAe(b, x, y, w, st){
+  const ae=$('#aiedit'); if (!ae || ae.hidden || b===ae) return {x, y, w};
+  const a=ae.getBoundingClientRect(), ax=a.left-st.left, ay=a.top-st.top, aw=a.width, ah=a.height, H=Math.min(b.scrollHeight||300, st.height-y-10), gap=10;
+  if (!(x < ax+aw && x+w > ax && y < ay+ah && y+H > ay)) return {x, y, w};
+  if (ax-w-gap >= 8) return {x:ax-w-gap, y, w};
+  if (ax+aw+gap+w <= st.width-8) return {x:ax+aw+gap, y, w};
+  if (ax-gap-8 >= 300) return {x:8, y, w:ax-gap-8};
+  if (st.width-(ax+aw+gap)-8 >= 300) return {x:ax+aw+gap, y, w:st.width-(ax+aw+gap)-8};
+  if (ay+ah+gap+200 <= st.height) return {x, y:ay+ah+gap, w};
+  return {x, y, w}; }
+function redockAll(){ for (const b of document.querySelectorAll('#stage .fbar.dock')) if (!b.hidden) dockPlace(b); }
 function aiDockPlace(){ dockPlace($('#aibar')); dockPlace($('#critbar')); if (typeof crop!=='undefined' && crop && crop.detail) dockPlace($('#cropbar')); }
 function undock(b){ if (!b) return; b.classList.remove('dock'); for (const k of ['left','top','bottom','right','transform','width','maxWidth','maxHeight']) b.style[k]=''; }
 for (const id of ['#aibar','#critbar','#cropbar']) (function(){ const b=$(id); if (!b) return; let d=null;
@@ -10820,7 +10850,7 @@ let saveT=null, saving=false, dirtyDoc=false;
 function markDirty(){ bumpContent(); if(doc) doc.pristine=false; dirtyDoc=true; clearTimeout(saveT); saveT=setTimeout(autosave, 6000); }
 async function autosave(force, D0){
   const D=D0||doc; if (!D || D.pristine) return;
-  if (D===doc && (saving || (!force && (stroke || xf || toolPtr!==null)))){ if (!D0){ saveT=setTimeout(autosave,3000); return; } }
+  if (D===doc && (saving || (!force && (stroke || xf || toolPtr!==null || (filt && filt.temp))))){ if (!D0){ saveT=setTimeout(autosave,3000); return; } } // №178 the grain layer being tried is not saved
   for (let i=0; saving && i<600; i++) await new Promise(r=>setTimeout(r,50)); // a background document waits for the running save
   saving=true; if (D===doc) dirtyDoc=false; D._metaDirty=false; const P=PFX(D.id); let cleared=[]; const srcDone=[];
   try{
@@ -11008,7 +11038,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-03 · №177 Фильтр → Добавить шум'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-03 · №178 шум отдельным слоем, окна рядом с AI Edit'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

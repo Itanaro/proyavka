@@ -109,7 +109,7 @@ python3 tools/map.py градиент     # русское название са
 - `layers ops` + `several layers at once` — выделение нескольких слоёв (`doc.pick`, `pickTops`),
   меню слоя `layerMenu`, `toggleClip`, `mergeGroup`, `dupLayer`.
 - `layers panel` — список слоёв `showLayers`, `layersChanged`, миниатюры, `adjIcon`.
-  Фильтр «Добавить шум» (№177): `nglGet`, `noiseGL`, `noiseFree`, вид `noise` в `filtOpen` / `filtBuild` / `filtPreview` / `filtApply`.
+  Фильтр «Добавить шум» (№177): `nglGet`, `noiseGL`, `noiseFree`, отдельным слоем — `noiseSepOn` / `noiseSepOff` (№178), вид `noise` в `filtOpen` / `filtBuild` / `filtPreview` / `filtApply`.
   Режим наложения (№175): кнопка `#lyBlendBtn`, меню `#blendPop` — `blendPopOpen`, `blendPreview` (без истории), `blendPopClose(apply)`.
 - `tools & options UI` — группы левой панели `TOOL_GROUPS` (псевдо-пункты `@subject`, `@puppet` → `groupRun`), `setTool`, верхняя строка настроек `renderOpts`, свои ползунки `hslider`.
 - `colour picker` — палитра, `maskColorSync` (на маске только ч/б).
@@ -155,7 +155,7 @@ python3 tools/map.py градиент     # русское название са
 - **Смарт-объекты.** Правка пикселей смарт-слоя без `smartOk` сама растрирует его (`smartAutoRaster`
   в обёртке `pushHist`). Новый инструмент рисования — проверить, что по смарту он блокируется
   (`pixelOnly`) или растрирует с тостом.
-- **Панели и окна.** Новое окно — через `dockPlace` (тянется за заголовок, место помнит).
+- **Панели и окна.** Новое окно — через `dockPlace` (тянется за заголовок, место помнит; на панель AI Edit не ложится — `dockBesideAe`, `redockAll`).
   Новая операция не должна запускаться поверх открытой панели — проверка `panelBusy()`;
   ИИ-окно с готовым вариантом закрывается само через `aiSettle()`.
 - **Цвета** — только переменные темы (`--accent`, `--fg`, `--muted`, `--soft*`, `--line*`,

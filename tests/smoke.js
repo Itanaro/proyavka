@@ -1301,6 +1301,27 @@ const steps = [
         undo(); sel = sel0;
         // Esc / Отмена — nothing written
         filtOpen('noise'); await nextFrame(); filtClose(); out.cancel = stat(A.canvas, 50, 50, W, H).sd === 0 && !filt;
+        // №178 separately: a grey Overlay layer clipped to A, live while open; cancel — gone; apply — one layer, one undo
+        const nL = doc.layers.length; filtOpen('noise'); await nextFrame();
+        [...$('#filtbar').querySelectorAll('.seg button')].find(b => b.textContent === 'Отдельным слоем').click(); await nextFrame();
+        const T = filt.temp; out.sepLive = !!T && doc.layers.length === nL + 1 && doc.layers.indexOf(T) === doc.layers.indexOf(A) + 1 && T.blend === 'overlay' && T.clip && AL() === A && stat(T.canvas, 50, 50, W, H).sd > 5 && stat(A.canvas, 50, 50, W, H).sd === 0;
+        filtClose(); out.sepCancel = doc.layers.length === nL && !doc.layers.includes(T) && AL() === A;
+        filtOpen('noise'); await nextFrame(); out.sepRemembered = !filt.t.sep; // not applied — the choice is not kept
+        [...$('#filtbar').querySelectorAll('.seg button')].find(b => b.textContent === 'Отдельным слоем').click(); await nextFrame();
+        const uS = undoStack.length; await filtApply(); await nextFrame();
+        const N = doc.layers[doc.layers.indexOf(A) + 1];
+        out.sepApply = doc.layers.length === nL + 1 && N && N.name === 'Шум' && N.blend === 'overlay' && N.clip && AL() === N && undoStack.length === uS + 1 && stat(A.canvas, 50, 50, W, H).sd === 0 && Math.abs(stat(N.canvas, 50, 50, W, H).m - 128) < 4;
+        undo(); out.sepUndo = doc.layers.length === nL && !doc.layers.includes(N);
+        doc.active = doc.layers.indexOf(A); try { localStorage.removeItem('proyavka.noise'); } catch (_) {}
+        // №178 the tool window stands next to the open AI Edit panel, and goes back when it closes
+        const ae = $('#aiedit'), aeWas = ae.hidden; try { localStorage.removeItem('proyavka.aidock'); } catch (_) {}
+        filtOpen('noise'); await nextFrame(); const fb = $('#filtbar'), r0 = fb.getBoundingClientRect(); filtClose();
+        ae.hidden = false; aePlace(); filtOpen('noise'); await nextFrame();
+        const ra = ae.getBoundingClientRect(), rf = fb.getBoundingClientRect(), ov = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+        out.besideAe = !ov(ra, rf) && rf.left >= 0 && rf.right <= innerWidth;
+        aeClose(); await nextFrame(); const r1 = fb.getBoundingClientRect(); out.backHome = Math.abs(r1.left - r0.left) < 2 && Math.abs(r1.top - r0.top) < 2;
+        ae.hidden = false; aePlace(); await nextFrame(); out.aeOpenedLater = !ov(ae.getBoundingClientRect(), fb.getBoundingClientRect());
+        filtClose(); ae.hidden = aeWas; if (aeWas) aeClose();
         doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.min(act0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; });
       if (r.whyText) console.log('  шум не открылся: ' + r.whyText); delete r.whyText;
       for (const [k, v] of Object.entries(r)) check(v, 'Шум: не так — ' + k);
