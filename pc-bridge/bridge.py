@@ -88,7 +88,7 @@ def token():
 MODEL_PARTS = {'isnet': ('isnet', 4), 'sam_enc': ('msam_enc', 3), 'sam_dec': ('msam_dec', 2), 'migan': ('migan', 3), 'depth': ('depth', 3)}
 MODEL_URL = 'https://itanaro.github.io/proyavka/models/{}.{}.wasm'
 MODEL_DIR = os.path.join(HERE, 'models')
-_sessions = {}; _lock = __import__('threading').Lock()
+_sessions = {}; _lock = __import__('threading').Lock(); _used = {}
 # №150 LaMa — нейросеть удаления крупнее MI-GAN (208 МБ): живёт только на ПК, качается один раз с Hugging Face в фоне.
 MODEL_DIRECT = {'lama': ('https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx', 208044816)}
 _dl = {}
@@ -141,6 +141,7 @@ def _cuda_dlls(ort):
 def ort_session(name):
     import onnxruntime as ort, urllib.request
     with _lock:
+        _used[name] = time.time()
         if name in _sessions: return _sessions[name]
         if name not in MODEL_PARTS and name not in MODEL_DIRECT: raise ValueError('нет такой модели: ' + name)
         os.makedirs(MODEL_DIR, exist_ok=True); path = os.path.join(MODEL_DIR, name + '.onnx')
@@ -151,6 +152,8 @@ def ort_session(name):
             open(path + '.part', 'wb').write(data); os.replace(path + '.part', path)
         _cuda_dlls(ort)
         prov = [x for x in ('CUDAExecutionProvider', 'CPUExecutionProvider') if x in ort.get_available_providers()]
+        # 03.12: the GPU memory pool grows only by what is asked (not doubling) — the card is shared with Stable and Проявка
+        prov = [(x, {'arena_extend_strategy': 'kSameAsRequested'}) if x == 'CUDAExecutionProvider' else x for x in prov]
         try: s = ort.InferenceSession(path, providers=prov)
         except Exception as e: p('Видеокарта не подключилась для', name, '—', e); s = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
         p('Модель', name, 'готова ·', s.get_providers()[0].replace('ExecutionProvider', ''))
@@ -514,6 +517,58 @@ REMOTE_ADDR = ''
 TOKEN = token()
 PREFIX = '/k/' + TOKEN
 
+# ---------- 03.12 видеопамять: кто сколько занял (журнал), простаивающие нейросети отдают память ----------
+VRAM = {'t': 0, 'used': 0, 'total': 0, 'apps': ''}
+IDLE_UNLOAD = 10 * 60  # нейросеть моста, которую не трогали 10 мин, выгружается (снова грузится за ~1 с)
+def _smi():
+    exe = 'nvidia-smi'
+    for c in (r'C:\Windows\System32\nvidia-smi.exe', r'C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe'):
+        if os.path.exists(c): exe = c; break
+    fl = 0x08000000 if os.name == 'nt' else 0
+    r = subprocess.run([exe, '--query-gpu=memory.used,memory.total', '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=10, creationflags=fl)
+    used, total = [int(x) for x in r.stdout.strip().splitlines()[0].split(',')]
+    apps = ''
+    try:
+        r2 = subprocess.run([exe, '--query-compute-apps=pid,process_name,used_memory', '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=10, creationflags=fl)
+        parts = []
+        for ln in r2.stdout.strip().splitlines():
+            pid, nm, mb = [x.strip() for x in ln.split(',', 2)]
+            who = 'мост' if pid == str(os.getpid()) else __import__('ntpath').basename(nm).replace('.exe', '')
+            if who.lower() in ('python', 'pythonw'): who = 'Stable/питон'
+            key = who.lower()
+            if not (mb.isdigit() or who in ('мост', 'Stable/питон') or key.startswith(('proyavka', 'photoshop'))): continue  # Windows перечисляет всё подряд без цифр — оставляю важных
+            who = {'proyavka': 'Проявка', 'photoshop': 'Фотошоп'}.get(key, who)
+            item = who + (' ' + f'{int(mb) / 1024:.1f}' if mb.isdigit() else '')
+            if item not in parts: parts.append(item)
+        apps = ', '.join(parts)
+    except Exception: pass
+    return used, total, apps
+def vram_line():
+    if not VRAM['total']: return 'видеопамять: нет данных'
+    return f"видеопамять: занято {VRAM['used'] / 1024:.1f} из {VRAM['total'] / 1024:.1f} ГБ" + (f" · {VRAM['apps']}" if VRAM['apps'] else '') + (f" · нейросети моста: {', '.join(sorted(_sessions))}" if _sessions else '')
+def vram_watch():
+    last_logged = 0; last_t = 0; low_t = 0; fails = 0
+    while True:
+        try:
+            u, t, a = _smi(); VRAM.update(t=time.time(), used=u, total=t, apps=a); fails = 0
+            now = time.time(); low = t - u < 1536
+            if not last_t or abs(u - last_logged) >= 1536 or now - last_t > 1800 or (low and now - low_t > 300):
+                p(time.strftime('%H:%M:%S'), ('⚠ мало видеопамяти — ' if low else '') + vram_line())
+                last_logged = u; last_t = now
+                if low: low_t = now
+        except Exception as e:
+            fails += 1
+            if fails == 1: p(time.strftime('%H:%M:%S'), 'видеопамять: nvidia-smi не ответил —', e)
+        try:  # idle networks give their memory back
+            now = time.time()
+            for nm in [n for n in list(_sessions) if now - _used.get(n, now) > IDLE_UNLOAD]:
+                with _lock:
+                    if now - _used.get(nm, now) > IDLE_UNLOAD and nm in _sessions:
+                        del _sessions[nm]; __import__('gc').collect(); p(time.strftime('%H:%M:%S'), 'нейросеть', nm, 'выгружена — простаивала')
+            if _subj is not None and hasattr(_subj, 'unload_idle'): _subj.unload_idle(IDLE_UNLOAD, p)
+        except Exception as e: p('выгрузка нейросетей:', e)
+        time.sleep(30)
+
 class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, fmt, *a): pass
@@ -542,7 +597,17 @@ class H(BaseHTTPRequestHandler):
             return self.reply(403, json.dumps({'error': 'нужен адрес с ключом моста'}, ensure_ascii=False).encode())
         path = self.path[len(PREFIX):]
         if path == '/bridge/ping':
-            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 2, 'lama': direct_state('lama')}, ensure_ascii=False).encode())
+            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 2, 'lama': direct_state('lama')}, ensure_ascii=False).encode())
+        if path == '/proyavka/note':  # 03.12: Проявка сообщает о сбое видеочасти — в журнал вместе с видеопамятью
+            n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(min(n, 4000)) if n else b''
+            try:
+                j = json.loads(body.decode('utf-8', 'replace') or '{}'); txt = str(j.get('what', ''))[:600]
+                who = 'этот ПК' if self.client_address[0] in ('127.0.0.1', '::1') else 'iPad'
+                try: u, t, a = _smi(); VRAM.update(t=time.time(), used=u, total=t, apps=a)
+                except Exception: pass
+                p(time.strftime('%H:%M:%S'), f'Проявка ({who}) сообщает: {txt} · {vram_line()}')
+            except Exception as e: p('note:', e)
+            return self.reply(200, b'{"ok":true}')
         if path == '/proyavka/sdstart':
             try: st = sd_start(); return self.reply(200, json.dumps({'state': st}).encode())
             except Exception as e: return self.reply(500, json.dumps({'error': str(e)}, ensure_ascii=False).encode())
@@ -612,7 +677,8 @@ class H(BaseHTTPRequestHandler):
             r = c.getresponse(); data = r.read()
             self.reply(r.status, data, r.getheader('Content-Type') or 'application/json')
             if path.startswith('/sdapi/v1/img2img') or path.startswith('/sdapi/v1/txt2img'):
-                p(time.strftime('%H:%M:%S'), 'генерация с iPad', path.split('/')[-1], f'{time.time()-t0:.1f} с', r.status)
+                dt = time.time() - t0
+                p(time.strftime('%H:%M:%S'), 'генерация', path.split('/')[-1], f'{dt:.1f} с', r.status, ('· медленно, ' + vram_line()) if dt > 15 else '')
         except ConnectionRefusedError:
             self.reply(502, json.dumps({'error': 'Automatic1111 не запущен на компьютере'}, ensure_ascii=False).encode())
         except Exception as e:
@@ -702,6 +768,7 @@ def main():
         __import__('threading').Thread(target=sm.download_all, args=(MODEL_DIR, p), daemon=True).start()
     except Exception as e: p('Модель выделения недоступна:', e)
     __import__('threading').Thread(target=watch_self, args=(srv,), daemon=True).start()
+    __import__('threading').Thread(target=vram_watch, daemon=True, name='vram').start()
     srv.serve_forever()
 
 if __name__ == '__main__':

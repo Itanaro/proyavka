@@ -15,6 +15,17 @@ process.on('uncaughtException', e => log('ошибка:', e && e.stack || e));
 log('старт', app.getVersion(), process.versions.electron);
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=8192'); // big documents: far above Safari's ceiling
 app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization');
+// 03.12 журнал аварий: сбой видеочасти, падение страницы, что сообщила сама Проявка, и последние замеры памяти перед сбоем
+const MEM = []; // последние 20 замеров (раз в минуту)
+function memSample() {
+  try {
+    const m = app.getAppMetrics(), mb = k => Math.round(k / 1024), by = t => m.filter(x => x.type === t).reduce((a, x) => a + (x.memory.privateBytes || x.memory.workingSetSize || 0), 0);
+    const s = `видеочасть ${mb(by('GPU'))} МБ · страница ${mb(by('Tab'))} МБ · всего ${mb(m.reduce((a, x) => a + (x.memory.privateBytes || x.memory.workingSetSize || 0), 0))} МБ`;
+    MEM.push(new Date().toISOString().slice(11, 19) + ' ' + s); if (MEM.length > 20) MEM.shift(); return s;
+  } catch (e) { return 'замер: ' + e.message; }
+}
+function crashLog(what) { log('⚠ ' + what); log('   память сейчас: ' + memSample()); log('   замеры до сбоя: ' + MEM.slice(-6, -1).join(' | ')); }
+app.on('child-process-gone', (e, d) => crashLog(`упал процесс «${d.type === 'GPU' ? 'видеочасть' : d.type}»${d.name ? ' (' + d.name + ')' : ''}: ${d.reason}, код ${d.exitCode}`));
 if (!app.requestSingleInstanceLock()) { log('уже запущена — показываю её окно'); app.quit(); }
 
 function portOpen(port) {
@@ -25,7 +36,8 @@ const BRIDGE_NET = { HTTPS_PROXY: 'http://127.0.0.1:10877', HTTP_PROXY: 'http://
 async function ensureBridge() {
   if (!BRIDGE_DIR || await portOpen(BRIDGE_PORT)) return;
   const sd = path.join(BRIDGE_DIR, '..', 'stable-diffusion-portable-main');
-  const py = [path.join(sd, 'venv', 'Scripts', 'pythonw.exe'), path.join(sd, 'venv', 'Scripts', 'python.exe'), path.join(sd, 'python', 'python.exe')]  // 27.11: pythonw — мост без чёрного окна.find(p => fs.existsSync(p));
+  // 27.11: pythonw — мост без чёрного окна. 03.12: комментарий раньше стоял посреди строки и съедал .find — сторож не мог поднять мост
+  const py = [path.join(sd, 'venv', 'Scripts', 'pythonw.exe'), path.join(sd, 'venv', 'Scripts', 'python.exe'), path.join(sd, 'python', 'python.exe')].find(p => fs.existsSync(p));
   if (!py) return;
   const log = fs.openSync(path.join(BRIDGE_DIR, 'bridge.log'), 'a');
   const child = spawn(py, [path.join(BRIDGE_DIR, 'bridge.py')], { cwd: BRIDGE_DIR, windowsHide: true, detached: true, stdio: ['ignore', log, log], env: Object.assign({}, process.env, { PYTHONIOENCODING: 'utf-8' }, BRIDGE_NET) });
@@ -90,6 +102,12 @@ function createWindow() {
   const splash = '<body style="background:#121317;color:#cfcfd6;font:15px system-ui;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><div style="font-size:22px;margin-bottom:10px;color:#f0b46a">Проявка</div><div id=t>загружаю…</div></div><script>setTimeout(()=>{document.getElementById("t").textContent="загружаю… медленный интернет или VPN — подожди ещё немного"},8000)</script></body>';
   win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(splash)).then(() => { log('окно показано, гружу', URL_APP); win.loadURL(URL_APP); });
   win.webContents.on('did-finish-load', () => log('загружено:', win.webContents.getURL().slice(0, 60)));
+  // 03.12: страница упала — запись и перезагрузка (документы Проявка хранит сама, защита от падения откроет «Начало»)
+  win.webContents.on('render-process-gone', (e, d) => { crashLog(`страница Проявки упала: ${d.reason}, код ${d.exitCode}`); if (d.reason !== 'clean-exit') setTimeout(() => { try { win.webContents.reload(); } catch (_) {} }, 1500); });
+  win.webContents.on('unresponsive', () => crashLog('страница Проявки не отвечает'));
+  win.webContents.on('responsive', () => log('страница Проявки снова отвечает'));
+  // строки, которые Проявка сама пишет с меткой [сбой] (потеря холста, видеочасти и т.п.) — в этот же журнал
+  win.webContents.on('console-message', (ev, lvl, msg) => { const m = typeof ev === 'object' && ev && typeof ev.message === 'string' ? ev.message : msg; if (typeof m === 'string' && m.startsWith('[сбой]')) log(m.slice(0, 800)); });
   if (process.env.PROYAVKA_SELFTEST) win.webContents.once('did-finish-load', () => setTimeout(async () => {
     const r = await win.webContents.executeJavaScript('({v:typeof APP_VERSION!=="undefined"&&APP_VERSION, desk:typeof IS_DESK!=="undefined"&&IS_DESK, sd:typeof genCfg!=="undefined"&&genCfg.sdUrl, mem:performance.memory&&performance.memory.jsHeapSizeLimit})');
     console.log('SELFTEST', JSON.stringify(r)); app.quit(); }, 5000));
@@ -129,6 +147,8 @@ app.whenReady().then(async () => {
     missed = 0; starting = false;
   }, 15000);
   createWindow();
+  try { const g = app.getGPUFeatureStatus(); log('видеочасть:', Object.entries(g).filter(([k, v]) => /canvas|webgl|gpu_compositing|rasterization/.test(k)).map(([k, v]) => k + '=' + v).join(' ')); } catch (e) {}
+  memSample(); setInterval(memSample, 60000);
   const replace2 = () => { if (screen2 && !screen2.isDestroyed()) setTimeout(() => placeScreen2(screen2), 900); };
   screen.on('display-added', replace2); screen.on('display-removed', replace2);
 });

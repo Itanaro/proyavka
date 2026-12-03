@@ -87,6 +87,20 @@ def _load(models_dir, log=print, kind='general'):
     return m
 
 
+_last = {}
+def unload_idle(max_idle, log=print):
+    """03.12: a model nobody used for max_idle seconds leaves the video card (Stable and Проявка share it)."""
+    if not _models: return
+    now = time.time()
+    with _lock:
+        for k in [k for k in list(_models) if now - _last.get(k, now) > max_idle]:
+            del _models[k]; STATE[k].update(status='not-loaded', note='')
+            try:
+                import torch; torch.cuda.empty_cache()
+            except Exception: pass
+            log(time.strftime('%H:%M:%S'), 'модель выделения', k, 'выгружена — простаивала')
+
+
 def run(models_dir, img_bytes, size=None, log=print, kind='general'):
     """image bytes (png/jpg) → grayscale PNG of the same size: white = the main object (matting: true soft alpha)."""
     import torch, numpy as np
@@ -94,7 +108,7 @@ def run(models_dir, img_bytes, size=None, log=print, kind='general'):
     from PIL import Image
     if kind not in VARIANTS: kind = 'general'
     with _lock:
-        m = _load(models_dir, log, kind)
+        _last[kind] = time.time(); m = _load(models_dir, log, kind)
         im = Image.open(io.BytesIO(img_bytes)).convert('RGB'); W, H = im.size
         a = torch.from_numpy(np.asarray(im).copy()).permute(2, 0, 1).float().div(255).unsqueeze(0)
         mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1); std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)

@@ -1333,7 +1333,9 @@ const steps = [
         const vis = c => alphaOf(x => x.drawImage(c, 0, 0, 8, 8)) > 0;
         // 1) the copy went empty (dropped from video memory), the version still says «fresh»
         const pv = getPreview(); ctx2(pv).clearRect(0, 0, pv.width, pv.height); out.wasEmpty = !vis(pv);
+        const logs = [], cl = console.log; console.log = (...a) => { logs.push(a.join(' ')); cl(...a); };
         navigating = false; navStart(); const pv2 = getPreview(); out.rebuilt = vis(pv2) && !pv2._bad; navEnd(0);
+        console.log = cl; out.noted = logs.some(t => t.startsWith('[сбой] копия для навигации опустела') && t.includes(doc.w + '×' + doc.h));
         // 2) the browser reports the canvas as lost
         const pv3 = getPreview(); const g = pv3.getContext.bind(pv3); pv3.getContext = (...a) => { const x = g(...a); return new Proxy(x, { get: (t, k) => k === 'isContextLost' ? () => true : (typeof t[k] === 'function' ? t[k].bind(t) : t[k]) }); };
         const pv4 = getPreview(); out.newCanvas = pv4 !== pv3 && vis(pv4);
