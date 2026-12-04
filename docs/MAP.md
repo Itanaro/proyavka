@@ -69,7 +69,7 @@ python3 tools/map.py градиент     # русское название са
 
 **Фильтры, тон, коррекции**
 - `depth map` (+ «За объект», «Коррекция», «Свет») — Depth Anything V2, дымка, свет по глубине.
-  №183 «Свет» — до 3 ламп: `t.lamps`, `lampSave/lampPick/lampAdd/lampDel/lampRestore` (`lampMem` — лампы документа), метки `lampMarks` (в `renderOverlay`), `lightUpdate` складывает лампы (`lampLight` × `lampTint`). «✦ Переосветить» — `relightAI` (раздел ИИ рядом с `fitIntoScene`): `relightMap` (карта света), `relightLampText`, `relightKeepDetail` (свет модели × детали оригинала), `RELIGHT.orig` — «Родной свет».
+  №183 «Свет» — до 3 ламп: `t.lamps`, `lampSave/lampPick/lampAdd/lampDel/lampRestore` (`lampMem` — лампы документа), метки `lampMarks` (в `renderOverlay`), `lightUpdate` складывает лампы (`lampLight` × `lampTint`). «✦ Переосветить» — `relightAI` (раздел ИИ рядом с `fitIntoScene`): `relightMap` (карта света), `relightLampText`, `relightKeepDetail` (свет модели × детали оригинала), `RELIGHT.orig` — «Родной свет». №184 вход из «Фильтра» — `lightOpen` (`#filtLight`, `RELIGHT.open`).
 - `lens blur` (GPU) и `layer filters` (Гаусс, резкость; `blendByMask`); №145 экшен «Резкость» — `sharpAction`, `highPassInto` (Цветовой контраст).
 - №151 размытие маски — `maskBlurOpen`, `mblurWrite`, `maskBlurApply` (`mblur`, панель `#mblurbar`); пункты маски в меню слоёв — `maskItems`; Ctrl+X — `selCut` (рядом с `copySel`).
 - `liquify` — пластика на поле смещений (`liqDab`, `lqRender`).

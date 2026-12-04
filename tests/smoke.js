@@ -255,16 +255,16 @@ const steps = [
       await page.evaluate(() => aip && aiDone());
   }},
 
-  { name: '№183: Свет — до трёх ламп, метки на холсте, «✦ Переосветить» шлёт кадр + карту света', run: async page => {
+  { name: '№183–184: Свет (Фильтр → Свет…) — до трёх ламп, метки на холсте, «✦ Переосветить» шлёт кадр + карту света', run: async page => {
       await page.request.post(STUB + '/_reset');
       // глубина без нейросети: наклонная плоскость с «бугром» по центру
       const r = await page.evaluate(() => { const w = 120, h = 160, near = new Float32Array(w * h);
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) near[y * w + x] = 0.3 + 0.3 * y / h + 0.3 * Math.exp(-((x - 60) ** 2 + (y - 80) ** 2) / 600);
         depthMap = { w, h, w0: doc.w, h0: doc.h, near, ver: 9183, key: contentVer + '|-1' };
-        doc.active = 0; layersChanged(); setTool('depth'); return true; });
-      await page.evaluate(() => depthOpen());
-      await until(page, () => !!dep, null, 5000, 'панель «Глубина»');
-      const out = await page.evaluate(() => { const o = {}; const t = dep.t; t.mode = 'light'; depthBuild();
+        doc.active = 0; layersChanged(); return true; });
+      await page.evaluate(() => { setTool('tap'); document.getElementById('filtLight').click(); });
+      await until(page, () => !!dep && dep.t.mode === 'light', null, 5000, '«Фильтр → Свет…» открыл лампы');
+      const out = await page.evaluate(() => { const o = {}; const t = dep.t;
         depthTap(200, 300); depthPreview(); setColor('#ff9040');
         o.one = (t.lamps || []).length === 1 && !!dep.lightL;
         lampAdd(); depthTap(1000, 400); depthPreview(); setColor('#4080ff'); depthPreview();

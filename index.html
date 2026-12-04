@@ -1112,6 +1112,8 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
     <hr>
     <button data-f="noise">Добавить шум… <small>зерно</small></button>
     <hr>
+    <button data-f="light" id="filtLight">Свет… <small>лампы и ✦ релайт</small></button>
+    <hr>
     <div class="aih">Активный слой; с выделением — только выделенное</div>
     <hr class="cpsep">
     <div class="aih cph">Подпись на арт</div>
@@ -2905,7 +2907,7 @@ async function depthOpen(){
     return; }
   if (S.tool!=='depth') return;
   const m=depthMap; if (m.focusGuess==null){ let best=0; for (let i=0;i<m.near.length;i++) if (m.near[i]>best) best=m.near[i]; m.focusGuess=best*0.92; }
-  dep={ t:Object.assign({}, DEP_DEF, dep?{mode:dep.t.mode}:{}, RELIGHT.back && lampMem && lampMem.doc===doc ? {mode:'light'} : {}, {lamps:[], cur:0}), pv:null }; RELIGHT.back=false; lampRestore();
+  dep={ t:Object.assign({}, DEP_DEF, dep?{mode:dep.t.mode}:{}, RELIGHT.open || (RELIGHT.back && lampMem && lampMem.doc===doc) ? {mode:'light'} : {}, {lamps:[], cur:0}), pv:null }; RELIGHT.back=false; RELIGHT.open=false; lampRestore();
   $('#depthbar').hidden=false; if (dep.t.mode==='occl') occlLoad(); depthBuild(); depthPreview(); updateSelBar();
 }
 function depthClose(){ lightDrop(); dep=null; depPrev=null; $('#depthbar').hidden=true; updateSelBar(); renderOverlay(); }
@@ -4359,6 +4361,9 @@ function fitIntoScene(){
    Variant 1 — light from the model, fine detail from the original (ratio of the blurred pictures: hair, lashes, grain stay);
    variant 2 — the model as it drew it. With a selection — only inside it. ---- */
 const RELIGHT={orig:0.35};
+function lightOpen(){ // №184 «Фильтр → Свет…»: the same panel, straight onto the lamps
+  if (!doc) return; if (dep){ if (dep.t.mode!=='light'){ dep.t.mode='light'; depthBuild(); depthPreview(); } return; }
+  RELIGHT.open=true; if (S.tool==='depth') depthOpen(); else setTool('depth'); }
 function colWord(hex){ const [r,g,b]=hexRGB(hex).map(v=>v/255), mx=Math.max(r,g,b), mn=Math.min(r,g,b), sat=mx?(mx-mn)/mx:0;
   if (sat<0.12) return 'neutral white'; let h=0; const d=mx-mn;
   if (mx===r) h=((g-b)/d+6)%6; else if (mx===g) h=(b-r)/d+2; else h=(r-g)/d+4; h*=60;
@@ -4924,6 +4929,7 @@ function filtMenu(){
      ['Размытие по Гауссу', ()=>filtOpen('blur'), false, 'ровное размытие слоя: фон, дальний план, подложка'],
      ['Резкость', ()=>filtOpen('sharp'), false, 'контурная резкость: сила, радиус, порог (чтобы не тащить шум)'],
      ['Добавить шум', ()=>filtOpen('noise'), false, 'зерно как в Фотошопе: эффект %, равномерное / по Гауссу, монохромный; сшить вклейку с фото'],
+     ['Свет', ()=>lightOpen(), false, 'до трёх ламп по объёму кадра; «✦ Переосветить» — нейросеть перерисует свет'],
      [IS_DESK ? 'Резкость · экшен (F3)' : 'Резкость · экшен', ()=>sharpAction(), false, 'как экшен «Резкость» в Фотошопе: копия слоя, Цветовой контраст 1 px, Перекрытие, своя группа'],
      ['Отмена', null]], {list:true});
 }
@@ -7305,7 +7311,7 @@ $('#bFilt').onclick=e=>{ e.stopPropagation(); closePops('filtmenu'); const m=$('
   const r=$('#bFilt').getBoundingClientRect(); m.style.left=Math.round(r.left)+'px'; m.hidden=false;
   const w=m.offsetWidth; if (r.left+w>innerWidth-8) m.style.left=Math.max(8,innerWidth-w-8)+'px'; };
 document.querySelectorAll('#filtmenu [data-f]').forEach(b=>b.onclick=()=>{ closePops(); if (!doc) return; const f=b.dataset.f;
-  ({mblur:()=>maskBlurOpen(), lens:()=>filtOpen('lens'), blur:()=>filtOpen('blur'), sharp:()=>filtOpen('sharp'), noise:()=>filtOpen('noise'), act:()=>sharpAction(), copy:()=>cpApply(), copyset:()=>cpOpen()})[f](); });
+  ({mblur:()=>maskBlurOpen(), lens:()=>filtOpen('lens'), blur:()=>filtOpen('blur'), sharp:()=>filtOpen('sharp'), noise:()=>filtOpen('noise'), light:()=>lightOpen(), act:()=>sharpAction(), copy:()=>cpApply(), copyset:()=>cpOpen()})[f](); });
 /* №156: копирайт на арт — подпись текстом (ник в Телеграме) или своим PNG, слоем «Копирайт» поверх всего, по умолчанию 50 %.
    Настраивается один раз («Фильтр → Копирайт: текст или PNG…»), дальше «Фильтр → Копирайт на арт» в одно нажатие.
    Повторное нажатие заменяет прежний слой «Копирайт» (не плодит копии); одна отмена. PNG хранится в этом браузере.
@@ -11188,7 +11194,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-04 · №183 Свет: три лампы и «✦ Переосветить»'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-04 · №184 Фильтр → Свет…'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
