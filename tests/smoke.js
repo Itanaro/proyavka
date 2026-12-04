@@ -255,6 +255,45 @@ const steps = [
       await page.evaluate(() => aip && aiDone());
   }},
 
+  { name: '№183: Свет — до трёх ламп, метки на холсте, «✦ Переосветить» шлёт кадр + карту света', run: async page => {
+      await page.request.post(STUB + '/_reset');
+      // глубина без нейросети: наклонная плоскость с «бугром» по центру
+      const r = await page.evaluate(() => { const w = 120, h = 160, near = new Float32Array(w * h);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) near[y * w + x] = 0.3 + 0.3 * y / h + 0.3 * Math.exp(-((x - 60) ** 2 + (y - 80) ** 2) / 600);
+        depthMap = { w, h, w0: doc.w, h0: doc.h, near, ver: 9183, key: contentVer + '|-1' };
+        doc.active = 0; layersChanged(); setTool('depth'); return true; });
+      await page.evaluate(() => depthOpen());
+      await until(page, () => !!dep, null, 5000, 'панель «Глубина»');
+      const out = await page.evaluate(() => { const o = {}; const t = dep.t; t.mode = 'light'; depthBuild();
+        depthTap(200, 300); depthPreview(); setColor('#ff9040');
+        o.one = (t.lamps || []).length === 1 && !!dep.lightL;
+        lampAdd(); depthTap(1000, 400); depthPreview(); setColor('#4080ff'); depthPreview();
+        o.two = t.lamps.length === 2 && t.cur === 1 && t.lamps[0].col === '#ff9040';
+        lampAdd(); lampAdd(); o.max = t.cur === 2;
+        lampDel(); o.del = t.lamps.length === 2;
+        lampPick(0); o.pick = t.cur === 0 && S.color === '#ff9040' && t.lx === 200;
+        o.seg = document.querySelectorAll('#lampSeg button').length >= 3 && !!document.getElementById('relightGo');
+        o.layerLit = (() => { const d = dep.lightL.ctx.getImageData(0, 0, doc.w, doc.h).data; let s = 0; for (let i = 3; i < d.length; i += 400) s += d[i]; return s > 0; })();
+        o.maps = (dep.lampI || []).length === 2;
+        return o; });
+      for (const [k, v] of Object.entries(out)) check(v, 'Свет: не так — ' + k);
+      const n0 = await page.evaluate(() => doc.layers.length);
+      await page.evaluate(() => relightAI());
+      await until(page, () => !!aip && !dep, null, 5000, 'окно «Переосветить»');
+      check(await page.evaluate(n => doc.layers.length === n - 1, n0), 'слой-превью «Свет» не убрался при переходе к нейросети');
+      await page.evaluate(() => aiGo());
+      await until(page, () => doc.layers.some(L => L.name === 'Свет ✦'), null, 20000, 'слой «Свет ✦»');
+      check(await page.evaluate(() => aip.variants.length === 2), 'ожидались 2 варианта: с деталями оригинала и как у модели');
+      const log = (await (await page.request.get(STUB + '/_log')).json()).filter(x => x.kind === 'image');
+      check(log.length === 1 && log[0].refs === 2 && /Relight/.test(log[0].prompt) && log[0].res === '2K', 'в модель не ушли кадр + карта света в 2K: ' + JSON.stringify(log));
+      await page.evaluate(() => aiCancel());
+      check(await page.evaluate(n => doc.layers.length === n - 1 && !doc.layers.some(L => L.name === 'Свет ✦'), n0), 'отмена не убрала слой «Свет ✦»');
+      await page.evaluate(() => { depthMap.key = contentVer + '|-1'; setTool('depth'); return depthOpen(); });
+      await until(page, () => !!dep, null, 5000, 'панель «Глубина» снова');
+      check(await page.evaluate(() => dep && dep.t.mode === 'light' && dep.t.lamps.length === 2), 'лампы не вернулись при новом открытии «Глубины»');
+      await page.evaluate(() => { depthClose(); setTool('tap'); depthMap = null; lampMem = null; });
+  }},
+
   { name: 'Менюшка выделения (№171): уходит, пока дорабатываешь выделение (Shift, мазок), и возвращается без мигания', run: async page => {
       await page.evaluate(() => { doc.active = 0; layersChanged(); setTool('rect'); });
       await penDrag(page, [[400, 500], [700, 800]]);
