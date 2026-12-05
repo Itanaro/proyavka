@@ -3147,6 +3147,17 @@ function lampMarks(ox){ const t=dep.t, m=viewM(), ls=(t.lamps||[]).slice(); if (
     ox.save(); ox.beginPath(); ox.arc(X,Y,R,0,Math.PI*2); ox.fillStyle=o.col||'#fff'; ox.fill(); ox.lineWidth=on?3:2; ox.strokeStyle='#fff'; ox.stroke();
     ox.beginPath(); ox.arc(X,Y,R+2,0,Math.PI*2); ox.lineWidth=1; ox.strokeStyle='rgba(0,0,0,.55)'; ox.stroke();
     ox.font='600 11px system-ui,sans-serif'; ox.textAlign='center'; ox.textBaseline='middle'; ox.fillStyle=(c[0]*.3+c[1]*.59+c[2]*.11)>150?'#000':'#fff'; ox.fillText(String(i+1),X,Y+0.5); ox.restore(); }); }
+/* №186 lamps are dragged: press on a lamp's circle (mouse, pen or finger) and move — the light follows live */
+let lampDrag=null, lampDragRaf=0;
+function lampHit(p, R){ if (!dep || dep.t.mode!=='light' || dep.t.pickColor) return null; const t=dep.t, m=viewM(), ls=(t.lamps||[]).slice(); if (t.lx!=null) ls[t.cur]={lx:t.lx, ly:t.ly};
+  let best=null, bd=R; ls.forEach((o,i)=>{ if (!o || o.lx==null) return; const X=m[0]*o.lx+m[2]*o.ly+m[4], Y=m[1]*o.lx+m[3]*o.ly+m[5], d=Math.hypot(X-p[0],Y-p[1]); if (d<bd){ bd=d; best={i}; } }); return best; }
+function lampDragMove(p){ const g=lampDrag, t=dep && dep.t; if (!t){ lampDrag=null; return; }
+  if (!g.on){ if (Math.hypot(p[0]-g.p[0],p[1]-g.p[1])<4) return; g.on=true; if (g.i!==t.cur) lampPick(g.i); }
+  const [x,y]=toDoc(...p); t.lx=clamp(x,-doc.w*0.5,doc.w*1.5); t.ly=clamp(y,-doc.h*0.5,doc.h*1.5); // a lamp may stand off the canvas, as in Photoshop
+  requestOverlay(); if (!lampDragRaf) lampDragRaf=requestAnimationFrame(()=>{ lampDragRaf=0; if (dep && dep.t.mode==='light') depthPreview(); }); }
+function lampDragEnd(){ const g=lampDrag; lampDrag=null; if (!dep) return;
+  if (!g.on){ if (g.i!==dep.t.cur) lampPick(g.i); return; } // a click on a lamp just picks it
+  depthBuild(); depthPreview(); }
 function lampTint(col){ const T=dep.tint||(dep.tint={}); if (T[col]) return T[col]; const ks=Object.keys(T); if (ks.length>=4) delete T[ks[0]];
   const c=mk(doc.w,doc.h), x=ctx2(c); x.drawImage(dep.lightAlb,0,0); x.globalCompositeOperation='multiply'; x.fillStyle=col; x.fillRect(0,0,doc.w,doc.h);
   x.globalCompositeOperation='destination-in'; x.drawImage(dep.lightAlb,0,0); return T[col]=c; }
@@ -10199,6 +10210,7 @@ function toolDown(e,p){
   if (t==='wand'){ wandDown(p); return; }
   else if (t==='transform'){ if(xf) xfDown(p[0],p[1]); }
   else if (t==='picker'){ eyeStart(p,false); }
+  else if (t==='depth' && (lampDrag=lampHit(p, e.pointerType==='touch'?34:22))){ lampDrag.p=p; }
   else if (t==='tap' || t==='depth'){ tapDown=p; }
   if ((t==='brush'||t==='eraser') && S.penHoldPick && e.pointerType==='pen' && stroke){ penHold={p0:p, T:setTimeout(()=>{ if(!penHold||!stroke) return; strokeEnd(true); activeTool='picker'; penHold.picking=true; eyeStart(penHold.p0,false); }, 450)}; }
 }
@@ -10214,6 +10226,7 @@ function toolMove(e){
   const t=activeTool;
   if (t==='pup'){ if (pup) pupMove(stagePos(e)); return; }
   if (t==='crop'){ if (crop) cropMove(stagePos(e), e.shiftKey); return; }
+  if (lampDrag){ lampDragMove(stagePos(e)); return; }
   if (selMv.p){ const q=stagePos(e), [x,y]=toDoc(...q); if (!selMv.on && Math.hypot(q[0]-selMv.p[0],q[1]-selMv.p[1])>4) selMv.on=true;
     if (selMv.on && sel){ if (!selMv.cur){ selMv.cur=true; updateCursor(); } let dx=Math.round(x-selMv.x0), dy=Math.round(y-selMv.y0); if (e.shiftKey){ if (Math.abs(dx)>Math.abs(dy)) dy=0; else dx=0; } sel.mv={dx,dy}; requestOverlay(); } return; }
   for (const ev of list){
@@ -10372,6 +10385,7 @@ function toolUp(e){
   else if (t==='gradient' && gradDrag){ const g=gradDrag; gradDrag=null; if (Math.hypot(g.x1-g.x0,g.y1-g.y0)*view.s<4) toast('Градиент: потяни линию — от основного цвета к фоновому. Shift — ровно по 45°',2600); else gradApply(g); }
   else if (t==='picker'){ eyeEnd(false); if (penHold && penHold.picking){ /* back to the brush */ } else if (S.tool==='picker' && pickerBack){ setTool(pickerBack); } }
   else if (t==='wand' && wandDrag) wandUp();
+  else if (lampDrag){ lampDragEnd(); }
   else if (t==='depth' && tapDown){ const q=stagePos(e); if (Math.hypot(q[0]-tapDown[0],q[1]-tapDown[1])<12){ const [dx,dy]=toDoc(...tapDown); depthTap(dx,dy); } tapDown=null; }
   else if (t==='tap' && tapDown){ const q=stagePos(e); if (Math.hypot(q[0]-tapDown[0],q[1]-tapDown[1])<12){ const [dx,dy]=toDoc(...tapDown); tapSelect(dx,dy); } tapDown=null; }
   if (tmpMode){ S.selMode=tmpMode; tmpMode=null; }
@@ -11196,7 +11210,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-05 · №185 Слить слои с обтравленной коррекцией'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-05 · №186 Свет: лампы перетаскиваются'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

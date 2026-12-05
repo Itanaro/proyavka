@@ -275,7 +275,7 @@ const steps = [
       await page.evaluate(() => aip && aiDone());
   }},
 
-  { name: '№183–184: Свет (Фильтр → Свет…) — до трёх ламп, метки на холсте, «✦ Переосветить» шлёт кадр + карту света', run: async page => {
+  { name: '№183–186: Свет (Фильтр → Свет…) — до трёх ламп, перетаскивание, метки на холсте, «✦ Переосветить» шлёт кадр + карту света', run: async page => {
       await page.request.post(STUB + '/_reset');
       // глубина без нейросети: наклонная плоскость с «бугром» по центру
       const r = await page.evaluate(() => { const w = 120, h = 160, near = new Float32Array(w * h);
@@ -297,6 +297,13 @@ const steps = [
         o.maps = (dep.lampI || []).length === 2;
         return o; });
       for (const [k, v] of Object.entries(out)) check(v, 'Свет: не так — ' + k);
+      // №186 лампу тянут: лампа 2 (у 1000,400) за кружок → 700,900; потом клик по лампе 1 — только выбор, без сдвига
+      await page.evaluate(() => { setTool('depth'); });
+      await penDrag(page, [[1000, 400], [900, 600], [700, 900]]);
+      const dr = await page.evaluate(() => ({ cur: dep.t.cur, x: Math.round(dep.t.lx), y: Math.round(dep.t.ly), n: dep.t.lamps.length, l0: dep.t.lamps[0].lx }));
+      check(dr.cur === 1 && Math.abs(dr.x - 700) < 4 && Math.abs(dr.y - 900) < 4 && dr.n === 2 && dr.l0 === 200, 'лампа не перетащилась: ' + JSON.stringify(dr));
+      await penDrag(page, [[200, 300], [201, 300]]);
+      check(await page.evaluate(() => dep.t.cur === 0 && dep.t.lx === 200 && dep.t.lamps[1].lx > 690), 'клик по лампе 1 должен её выбрать, не сдвинув лампу 2');
       const n0 = await page.evaluate(() => doc.layers.length);
       await page.evaluate(() => relightAI());
       await until(page, () => !!aip && !dep, null, 5000, 'окно «Переосветить»');
