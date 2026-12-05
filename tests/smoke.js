@@ -91,6 +91,26 @@ const steps = [
       check(r.back === 2 && r.backMask, 'Ctrl+Z не вернул оба слоя с масками');
   }},
 
+  { name: 'Слить несколько слоёв с обтравленным «Цветовым балансом» (коррекция впекается только в свой слой)', run: async page => {
+      const r = await page.evaluate(() => {
+        const n0 = doc.layers.length;
+        const A = newLayer('Лево'); A.ctx.fillStyle = '#808080'; A.ctx.fillRect(0, 0, 300, 400); insertLayer(A, doc.active + 1);
+        const B = newLayer('Право'); B.ctx.fillStyle = '#808080'; B.ctx.fillRect(300, 0, 300, 400); insertLayer(B, doc.active + 1);
+        A.mask = newMask(A); A.mask.ctx.clearRect(0, 0, 50, 400);              // маска слева прячет полоску
+        const D = newLayer('Синий'); D.ctx.fillStyle = '#0000ff'; D.ctx.fillRect(0, 300, doc.w, 100); D.clip = true; D.opacity = 0.5; insertLayer(D, doc.active + 1); // обтравлен по «Право»
+        const C = newAdj('balance', 'Баланс'); C.adj.midtones.cyanRed = 100; C.clip = true; insertLayer(C, doc.active + 1);
+        const g = (L, x, y) => [...L.ctx.getImageData(x, y, 1, 1).data];
+        doc.pick = new Set([A, B, D, C]); doc.active = doc.layers.indexOf(C); mergeDown();
+        const M = AL(), out = { n: doc.layers.length - n0, adjLeft: doc.layers.includes(C), adjM: isAdj(M), left: g(M, 100, 100), right: g(M, 450, 100), hid: g(M, 20, 100)[3], blueL: g(M, 100, 350), blueR: g(M, 450, 350) };
+        undo(); out.back = doc.layers.length - n0 === 4 && doc.layers.includes(C) && !!C.clip && !!D.clip && !!A.mask;
+        undo(); undo(); undo(); undo(); return out; });
+      check(r.n === 1 && !r.adjLeft && !r.adjM, 'должен остаться один обычный слой, без коррекции: ' + JSON.stringify(r));
+      check(r.right[0] > r.right[1] + 15 && r.right[3] === 255, 'цветовой баланс не впечатался в свой слой: ' + JSON.stringify(r));
+      check(Math.abs(r.left[0] - 128) <= 2 && Math.abs(r.left[1] - 128) <= 2, 'обтравленный баланс задел соседний слой: ' + JSON.stringify(r));
+      check(r.hid === 0 && r.blueL[2] < 140 && r.blueR[2] > 140 && r.blueR[3] === 255, 'маска или обтравленный слой слились не как на экране: ' + JSON.stringify(r));
+      check(r.back, 'Ctrl+Z не вернул слои и обтравленную коррекцию');
+  }},
+
   { name: 'Ctrl+T: стрелки двигают слой на 1 px (Shift — на 10), на айпаде — кнопки', run: async (page, T) => {
       await page.evaluate(() => { const L = newLayer('Сдвиг'); L.ctx.fillStyle = '#0f0'; L.ctx.fillRect(100, 100, 50, 50); insertLayer(L, doc.active + 1); beginTransform(); });
       check(await page.evaluate(() => !!xf), 'трансформ не начался');

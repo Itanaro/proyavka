@@ -6527,16 +6527,18 @@ function groupPicked(){
     const rest=doc.layers.filter(x=>!moved.has(x)); G.parent=top.parent; for (const X of tops) X.parent=G;
     rest.splice(at,0,...blocks.flat(),G); doc.layers=rest; doc.active=doc.layers.indexOf(G); doc.pick=null; }, 'Слои собраны в группу');
 }
-function mergePicked(){
-  const leaves=[]; for (const X of pickTops()){ if (isGroup(X)){ for (const y of doc.layers) if (isDesc(y,X) && !isGroup(y)) leaves.push(y); } else leaves.push(X); }
+function mergePicked(){ // №185: like Photoshop's Merge Layers — corrections among the picked layers (clipped ones too) are baked in, clipped layers stay inside their base
+  const tops=pickTops().sort((a,b)=>doc.layers.indexOf(a)-doc.layers.indexOf(b));
+  const leaves=[]; for (const X of tops){ if (isGroup(X)){ for (const y of doc.layers) if (isDesc(y,X) && !isGroup(y)) leaves.push(y); } else leaves.push(X); }
   const px=leaves.filter(x=>x.kind!=='adj').sort((a,b)=>doc.layers.indexOf(a)-doc.layers.indexOf(b));
-  if (px.length<2){ toast('Для слияния нужно хотя бы два обычных слоя'); return; }
-  const top=px[px.length-1], M=newLayer(top.name);
-  for (const x of px){ if (!x.visible) continue; leafFull(M.ctx, x); } // bottom → top, each with its mask, opacity and blend
-  const drop=new Set(pickTops()), all=new Set(); for (const X of drop){ const s=blockStart(X), e=doc.layers.indexOf(X); for (let k=s;k<=e;k++) all.add(doc.layers[k]); }
-  for (const x of leaves) if (x.kind==='adj') all.delete(x); // corrections stay as they were
-  structEdit(()=>{ const ti=doc.layers.indexOf(top); M.parent=top.parent; doc.layers.splice(ti+1,0,M); doc.layers=doc.layers.filter(x=>!all.has(x) || x===M); doc.active=doc.layers.indexOf(M); doc.pick=null; },
-    'Слито '+px.length+' '+plurN(px.length,'слой','слоя','слоёв')+' в один');
+  if (!px.length || tops.length<2){ toast('Для слияния нужно хотя бы два слоя, и хотя бы один из них — обычный'); return; }
+  const top=px[px.length-1], hi=tops[tops.length-1], M=newLayer(top.name);
+  // bottom → top, each picked block exactly as it is drawn on screen: masks, opacity, blend, clipping, groups — and corrections applied to what is merged under them
+  for (const X of tops){ const P=X.parent; composeTree(M.ctx, leafFull, {skip:y=>y.parent===P && y!==X}, P); }
+  const all=new Set(); for (const X of tops){ const s=blockStart(X), e=doc.layers.indexOf(X); for (let k=s;k<=e;k++) all.add(doc.layers[k]); }
+  const nAdj=leaves.length-px.length;
+  structEdit(()=>{ const ti=doc.layers.indexOf(hi); M.parent=hi.parent; doc.layers.splice(ti+1,0,M); doc.layers=doc.layers.filter(x=>!all.has(x) || x===M); doc.active=doc.layers.indexOf(M); doc.pick=null; },
+    'Слито '+leaves.length+' '+plurN(leaves.length,'слой','слоя','слоёв')+' в один'+(nAdj?' · коррекции впечатаны':''));
 }
 function movePickedTo(T, zone, L){ // drag of several picked layers: their blocks keep their order and land together
   const tops=pickTops().sort((a,b)=>doc.layers.indexOf(a)-doc.layers.indexOf(b));
@@ -11194,7 +11196,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-04 · №184 Фильтр → Свет…'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-05 · №185 Слить слои с обтравленной коррекцией'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
