@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 12px; font-family: sans-serif; font-size: 12px; color: #ddd; background: #262626; }
+  h1 { font-size: 13px; margin: 0 0 8px; font-weight: 600; }
+  .row { display: flex; align-items: center; margin: 6px 0; }
+  .dot { width: 9px; height: 9px; border-radius: 5px; background: #777; margin-right: 8px; }
+  .dot.on { background: #4cc38a; } .dot.work { background: #f0b44c; } .dot.off { background: #e0605a; }
+  #status { flex: 1; }
+  #log { margin-top: 8px; color: #aaa; font-size: 11px; line-height: 15px; max-height: 1200px; overflow: auto; }
+  #log div { border-top: 1px solid #333; padding: 3px 0; }
+  .hint { color: #999; font-size: 11px; line-height: 15px; margin-top: 8px; }
+  label { display: flex; align-items: center; margin: 4px 0; color: #ccc; }
+  label input { margin-right: 6px; }
+  #tpl { color: #9fc4ff; }
+</style>
+</head>
+<body>
+  <h1>Заливка для Проявки</h1>
+  <div class="row"><div class="dot" id="dot"></div><div id="status">подключаюсь к мосту…</div></div>
+  <div class="row"><span>Модель: </span>&nbsp;<span id="tpl">по умолчанию</span></div>
+  <label><input type="checkbox" id="keep"> Не закрывать документ после заливки (для проверки)</label>
+  <label><input type="checkbox" id="spy" checked> Запоминать ручную заливку (модель и настройки)</label>
+  <div class="hint">Эта панель может быть свёрнута — главное, чтобы Фотошоп был открыт. Проявка (на ПК или айпаде) присылает кусок кадра и выделение, здесь делается родная генеративная заливка, варианты уходят обратно.<br>Хочешь другую модель (Firefly / партнёрскую)? Сделай один раз заливку руками в Фотошопе с нужной моделью — панель её запомнит.</div>
+  <div id="log"></div>
+  <script src="main.js"></script>
+</body>
+</html>

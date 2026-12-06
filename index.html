@@ -3763,7 +3763,7 @@ const edReady=()=>!!edProv();
 const GG_NB21='gemini-nano-banana-2.1';
 let gen=null; // {layer, r, W, H, img, mask, variants:[canvas], idx, prompt, str, busy, abort}
 const genBase=()=>String(genCfg.url||'').trim().replace(/\/+$/,'');
-const genReady=()=> genCfg.provider==='fal' ? hasKey('falKey') : genCfg.provider==='or' ? hasKey('orKey') : genCfg.provider==='google' ? hasKey('gemKey') : !!genBase();
+const genReady=()=> genCfg.fillPS ? true : genCfg.provider==='fal' ? hasKey('falKey') : genCfg.provider==='or' ? hasKey('orKey') : genCfg.provider==='google' ? hasKey('gemKey') : !!genBase();
 const genCloud=()=> genCfg.provider==='fal' || genCfg.provider==='or' || genCfg.provider==='google';
 const PROV_NAME={fal:'fal.ai', or:'OpenRouter', google:'Google AI Studio', comfy:'ComfyUI'};
 /* OpenRouter: one account, many image models (Nano Banana, FLUX.2, Seedream, GPT image). They edit by instruction and
@@ -4002,7 +4002,11 @@ function genBuildCtx(){
 function genMore(btn){
   const m=$('#lyCtx'); m.textContent=''; const nm=id=>String(id||'').split('/').pop();
   const H=t=>{ const d=document.createElement('div'); d.className='aih'; d.textContent=t; m.append(d); };
-  const or=edProv()==='or';
+  const or=edProv()==='or' && !genCfg.fillPS;
+  { const t=document.createElement('button'), on=!!genCfg.fillPS; t.id='genPS'; // №187
+    t.innerHTML='<span>'+(on?'✓ ':'')+'Через Фотошоп на ПК</span><small>'+(on?'родная генеративная заливка, кредиты Adobe':'Фотошоп должен быть открыт')+'</small>';
+    t.onclick=()=>{ m.hidden=true; psFillToggle(); }; m.append(t); }
+  if (genCfg.fillPS) H('Фотошоп на ПК · модель как в последней ручной заливке'); else
   H(or ? 'Вписать: '+nm(genCfg.orFillModel)+' · Убрать: '+nm(genCfg.orEraseModel) : PROV_NAME[genCfg.provider]+' · '+nm(genCfg.provider==='google'?genCfg.ggModel:genCfg.falModel));
   if (gen && gen.cost) H('Потрачено на эту заливку: $'+gen.cost.toFixed(3));
   if (or){ const t=document.createElement('button'), on=genCfg.fillSee!==false; // №139 «вписать»: the model sees what is under the selection, or a magenta hole (as before)
@@ -4166,6 +4170,7 @@ async function genGo(){
   try{
     if (!g.prep){ g.prep=genPrep(); g.selMask=mk(doc.w,doc.h); ctx2(g.selMask).drawImage(sel.mask,0,0); }
     const P=g.prep;
+    if (genCfg.fillPS) return await psFill(g, P);
     if (genCloud()){
       let prompt=null; const words=String(g.prompt||'').trim();
       if (genCfg.provider==='fal' && genCfg.gemKey){ g.busy='смотрю на кадр и пишу подсказку…'; genBuild();
@@ -4212,6 +4217,48 @@ async function genGo(){
       g.variants.push(c); if (g.idx<0 || i===0) genPick(g.variants.length-1, true); }
     g.busy=null; genBuild(); toast('Готово — выбери вариант',1500);
   }catch(e){ console.error(e); g.busy=null; genBuild(); if (e.message!=='cancel') toast('Генерация не удалась: '+e.message, 5000); else toast('Остановлено',1200); }
+}
+/* №187 «Через Фотошоп»: родная генеративная заливка Фотошопа на ПК. Кусок кадра в полном размере + выделение уходят в мост,
+   плагин «Заливка для Проявки» в открытом Фотошопе делает Generative Fill (модель — как в её последней ручной заливке)
+   и отдаёт картинку обратно; ложится так же, как облачная — слоем с маской выделения. Кредиты — её Adobe. */
+const psErr=e=>{ const m=/"error":\s*"([^"]+)"/.exec(e && e.message || ''); return m ? m[1] : e && e.message || String(e); };
+async function psFill(g, P){
+  const words=String(g.prompt||'').trim(); let id=null;
+  g.busy='отправляю в Фотошоп…'; genBuild();
+  if (!g.softMask && P.orig) g.softMask=genSoftMask(P, words);
+  const k=Math.min(1, 4096/Math.max(P.r.w,P.r.h)), w=Math.max(16,Math.round(P.r.w*k)), h=Math.max(16,Math.round(P.r.h*k));
+  const img=mk(w,h), ix=ctx2(img); ix.fillStyle='#fff'; ix.fillRect(0,0,w,h); ix.imageSmoothingQuality='high'; ix.drawImage(P.orig,0,0,w,h);
+  const m=mk(w,h), mx=ctx2(m); mx.imageSmoothingQuality='high'; mx.drawImage(P.selC,0,0,w,h); // the selection's own alpha — the bridge reads it as the mask
+  try{
+    const j=await (await sdFetch('/psfill/job',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({img:dataURL(img,'image/png'), mask:dataURL(m,'image/png'), prompt:words, who:IS_DESK?'ПК':'iPad'})},120000)).json();
+    id=j.id; let since=0, last='';
+    const t0=Date.now();
+    for (;;){
+      if (g.cancelled || gen!==g) throw new Error('cancel');
+      await new Promise(r=>setTimeout(r,900));
+      const s=await (await sdFetch('/psfill/job/'+id+'?since='+since,{},30000)).json();
+      for (const u of s.new||[]){ since++;
+        const bm=await createImageBitmap(await (await fetch(u)).blob()), c=mk(P.r.w,P.r.h), x=ctx2(c); x.imageSmoothingQuality='high'; x.drawImage(bm,0,0,P.r.w,P.r.h); bm.close&&bm.close();
+        const v=g.variants.length; (g.vWords||(g.vWords=[]))[v]=words; (g.vModel||(g.vModel=[]))[v]='Фотошоп'; (g.vCost||(g.vCost=[]))[v]=0;
+        g.variants.push(c); genPick(v, true); }
+      if (s.state==='done') break;
+      if (s.state==='error') throw new Error(s.msg||'ошибка в Фотошопе');
+      if (s.state==='cancel') throw new Error('cancel');
+      if (!s.ps && s.state==='wait' && Date.now()-t0>15000) throw new Error('Фотошоп не забирает задание — он открыт? плагин «Заливка для Проявки» включён?');
+      if (Date.now()-t0>240000) throw new Error('Фотошоп не ответил за 4 минуты');
+      const b=(s.msg||'Фотошоп работает…').replace(/^Фотошоп: /,'Фотошоп: '); if (b!==last){ last=b; g.busy=b; genBuild(); } }
+    g.busy=null; genBuild(); toast('Готово · Фотошоп'+(g.variants.length>1?' · вариантов: '+g.variants.length:''),1800);
+  }catch(e){
+    if (id && e.message==='cancel'){ try{ fetch(sdBase()+'/psfill/cancel/'+id,{method:'POST'}).catch(()=>{}); }catch(_){} }
+    if (e.message==='cancel') throw e;
+    throw new Error(psErr(e)); }
+}
+async function psFillToggle(){
+  genCfg.fillPS=!genCfg.fillPS; genSave();
+  if (!genCfg.fillPS){ toast('Заливка снова через облачные модели',2200); return; }
+  toast('Заливка через Фотошоп на ПК — проверяю, открыт ли он…',2200);
+  try{ const s=await (await sdFetch('/psfill/ping',{},8000)).json(); toast(s.ps ? 'Фотошоп на связи — заливка пойдёт через него' : 'Мост на связи, а Фотошопа нет: открой Фотошоп (плагин «Заливка для Проявки» запустится сам)', s.ps?2600:6000); }
+  catch(e){ toast('Мост на ПК не отвечает: '+psErr(e),5000); }
 }
 function genPrompt(t){ t=String(t||'').trim(); if (!t) return '';
   if (/[а-яё]/i.test(t)) return t+'. Фотореалистично, бесшовно вписано в окружающую сцену: то же направление света, цветовая температура, перспектива, зерно и глубина резкости.';
@@ -11210,7 +11257,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-05 · №186 Свет: лампы перетаскиваются'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-07 · №187 Заливка через Фотошоп'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

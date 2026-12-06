@@ -569,6 +569,134 @@ def vram_watch():
         except Exception as e: p('выгрузка нейросетей:', e)
         time.sleep(30)
 
+# ---------- 06.12: гензаливка Фотошопа — Проявка → мост → плагин «Заливка для Проявки» в Фотошопе → обратно ----------
+# Проявка (iPad или ПК) кладёт задание через HTTPS-мост с ключом; плагин в Фотошопе забирает его по http://127.0.0.1:7862
+# (только этот компьютер, без CORS — страницы в браузере ответы не прочитают), делает родную генеративную заливку
+# и отдаёт варианты обратно. Картинки между мостом и плагином — сырые байты RGB (PNG разбирает Pillow, не плагин).
+PS_PORT = 7862
+PSF = {'jobs': {}, 'queue': [], 'seen': 0.0, 'ver': '', 'cv': __import__('threading').Condition()}
+def _psf_alive(): return time.time() - PSF['seen'] < 30
+def _psf_png2raw(data_url, mode):
+    from PIL import Image
+    import base64, io
+    b = base64.b64decode(data_url.split(',', 1)[-1]); im = Image.open(io.BytesIO(b))
+    if mode == 'L':  # маска: белое = залить; прозрачность (альфа) тоже считается
+        if 'A' in im.getbands(): im = im.getchannel('A')
+        im = im.convert('L')
+    else: im = im.convert('RGB')
+    return im.size, im.tobytes()
+def _psf_raw2png(raw, w, h, comp):
+    from PIL import Image
+    import io
+    im = Image.frombytes({3: 'RGB', 4: 'RGBA', 1: 'L'}[comp], (w, h), raw)
+    if comp == 4: im = im.convert('RGB')
+    o = io.BytesIO(); im.save(o, 'PNG', compress_level=1); return o.getvalue()
+def _psf_gc():
+    now = time.time()
+    for k in [k for k, j in PSF['jobs'].items() if now - j['t'] > 1800]: PSF['jobs'].pop(k, None)
+def psf_new(body):
+    j = json.loads(body.decode('utf-8') or '{}')
+    if not _psf_alive():
+        return 503, {'error': 'Фотошоп не на связи: открой Фотошоп (в нём плагин «Заливка для Проявки»)', 'ps': False}
+    (w, h), rgb = _psf_png2raw(j['img'], 'RGB'); (mw, mh), m = _psf_png2raw(j['mask'], 'L')
+    if (mw, mh) != (w, h): return 400, {'error': 'маска и картинка разного размера'}
+    jid = secrets.token_hex(6)
+    job = {'id': jid, 't': time.time(), 'prompt': str(j.get('prompt') or '')[:1000], 'w': w, 'h': h, 'rgb': rgb, 'mask': m,
+           'state': 'wait', 'msg': 'жду Фотошоп…', 'out': [], 'want': int(j.get('n') or 3), 'who': j.get('who', '')}
+    with PSF['cv']:
+        _psf_gc(); PSF['jobs'][jid] = job; PSF['queue'].append(jid); PSF['cv'].notify_all()
+    p(time.strftime('%H:%M:%S'), f'Заливка Фотошопа: задание {w}×{h}', ('«' + job['prompt'][:40] + '»') if job['prompt'] else '(без слов)')
+    return 200, {'id': jid}
+def psf_status(jid, since):
+    j = PSF['jobs'].get(jid)
+    if not j: return 404, {'error': 'задание потерялось (мост перезапускался?)'}
+    import base64
+    out = ['data:image/png;base64,' + base64.b64encode(b).decode() for b in j['out'][since:]]
+    return 200, {'state': j['state'], 'msg': j['msg'], 'n': len(j['out']), 'new': out, 'ps': _psf_alive(), 'info': j.get('info')}
+def psf_cancel(jid):
+    j = PSF['jobs'].get(jid)
+    if j and j['state'] in ('wait', 'work'):
+        j['state'] = 'cancel'; j['msg'] = 'остановлено'
+        with PSF['cv']:
+            if jid in PSF['queue']: PSF['queue'].remove(jid)
+    return 200, {'ok': True}
+
+class PSH(BaseHTTPRequestHandler):  # только для плагина в Фотошопе на этом же ПК
+    protocol_version = 'HTTP/1.1'
+    def log_message(self, fmt, *a): pass
+    def reply(self, code, body=b'', ctype='application/json'):
+        if isinstance(body, (dict, list)): body = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(body))); self.end_headers()
+        if body: self.wfile.write(body)
+    def do_GET(self): self.go()
+    def do_POST(self): self.go()
+    def go(self):
+        if self.headers.get('Origin', '').startswith('http'):  # страницы браузера сюда не пускаем
+            return self.reply(403, {'error': 'только для плагина'})
+        u = urllib.parse.urlsplit(self.path); path = u.path; q = urllib.parse.parse_qs(u.query)
+        n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else b''
+        PSF['seen'] = time.time()
+        if path == '/psfill/hello':
+            PSF['ver'] = (q.get('v') or [''])[0]; return self.reply(200, {'ok': True, 'bridge': True})
+        if path == '/psfill/next':  # долгий опрос: задание или 204 через ~20 с
+            t_end = time.time() + min(25, float((q.get('wait') or ['20'])[0]))
+            with PSF['cv']:
+                while not PSF['queue'] and time.time() < t_end:
+                    PSF['cv'].wait(max(0.1, t_end - time.time())); PSF['seen'] = time.time()
+                jid = PSF['queue'].pop(0) if PSF['queue'] else None
+            PSF['seen'] = time.time()
+            j = jid and PSF['jobs'].get(jid)
+            if not j: return self.reply(204)
+            j['state'] = 'work'; j['msg'] = 'Фотошоп взял задание…'
+            return self.reply(200, {'id': j['id'], 'prompt': j['prompt'], 'w': j['w'], 'h': j['h'], 'want': j['want']})
+        parts = path.strip('/').split('/')
+        if len(parts) != 3 or parts[0] != 'psfill': return self.reply(404, {})
+        act, jid = parts[1], parts[2]
+        if act == 'spy':  # запись событий Фотошопа для настройки (какой запрос шлёт ручная заливка, переключение вариантов)
+            try:
+                with open(os.path.join(HERE, 'psfill-spy.jsonl'), 'ab') as f: f.write(body[:400000].rstrip() + b'\n')
+            except Exception as e: p('psfill spy:', e)
+            return self.reply(200, {'ok': True})
+        j = PSF['jobs'].get(jid)
+        if not j: return self.reply(404, {'error': 'нет такого задания'})
+        if act == 'img': return self.reply(200, j['rgb'], 'application/octet-stream')
+        if act == 'mask': return self.reply(200, j['mask'], 'application/octet-stream')
+        if act == 'state':  # ход работы и отмена: плагин спрашивает, не остановили ли
+            try: m = json.loads(body.decode('utf-8') or '{}')
+            except Exception: m = {}
+            if j['state'] == 'work' and m.get('msg'): j['msg'] = str(m['msg'])[:200]
+            if m.get('info'): j['info'] = m['info']
+            return self.reply(200, {'state': j['state']})
+        if act == 'put':  # один вариант: сырые байты RGB(A) w×h
+            try:
+                w = int(q['w'][0]); h = int(q['h'][0]); comp = int((q.get('c') or ['3'])[0])
+                j['out'].append(_psf_raw2png(body, w, h, comp))
+                if j['state'] == 'work': j['msg'] = f'готово вариантов: {len(j["out"])}'
+                return self.reply(200, {'ok': True, 'state': j['state']})
+            except Exception as e: return self.reply(400, {'error': str(e)})
+        if act == 'done':
+            if j['state'] == 'work':
+                j['state'] = 'done' if j['out'] else 'error'; j['msg'] = 'готово' if j['out'] else 'Фотошоп не вернул картинку'
+            p(time.strftime('%H:%M:%S'), f'Заливка Фотошопа: готово, вариантов {len(j["out"])}, {time.time() - j["t"]:.0f} с')
+            return self.reply(200, {'ok': True})
+        if act == 'fail':
+            try: m = json.loads(body.decode('utf-8') or '{}')
+            except Exception: m = {}
+            if j['state'] != 'cancel': j['state'] = 'error'; j['msg'] = str(m.get('error') or 'ошибка в Фотошопе')[:400]
+            p(time.strftime('%H:%M:%S'), 'Заливка Фотошопа: ошибка —', j['msg'])
+            return self.reply(200, {'ok': True})
+        return self.reply(404, {})
+
+def psf_serve():
+    for i in range(30):  # старый мост при перезапуске может ещё держать порт
+        try:
+            s = ThreadingHTTPServer(('127.0.0.1', PS_PORT), PSH); s.daemon_threads = True
+            p(time.strftime('%H:%M:%S'), f'Заливка Фотошопа: жду плагин на 127.0.0.1:{PS_PORT}')
+            s.serve_forever(); return
+        except OSError as e:
+            if i == 29: p('Заливка Фотошопа: порт', PS_PORT, 'занят —', e); return
+            time.sleep(1)
+
 class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, fmt, *a): pass
@@ -597,7 +725,7 @@ class H(BaseHTTPRequestHandler):
             return self.reply(403, json.dumps({'error': 'нужен адрес с ключом моста'}, ensure_ascii=False).encode())
         path = self.path[len(PREFIX):]
         if path == '/bridge/ping':
-            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 2, 'lama': direct_state('lama')}, ensure_ascii=False).encode())
+            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 2, 'lama': direct_state('lama'), 'psfill': _psf_alive()}, ensure_ascii=False).encode())
         if path == '/proyavka/note':  # 03.12: Проявка сообщает о сбое видеочасти — в журнал вместе с видеопамятью
             n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(min(n, 4000)) if n else b''
             try:
@@ -615,6 +743,18 @@ class H(BaseHTTPRequestHandler):
             try: r = sd_preset()
             except Exception as e: p('Промпт SD Inpaint — ошибка:', e); r = None
             return self.reply(200 if r else 404, json.dumps(r or {'error': 'не нашла настройки плагина SD Inpaint'}, ensure_ascii=False).encode())
+        if path.startswith('/psfill/'):  # 06.12: гензаливка Фотошопа (см. PSF выше)
+            n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else b''
+            try:
+                pp = urllib.parse.urlsplit(path); seg = pp.path.strip('/').split('/'); qq = urllib.parse.parse_qs(pp.query)
+                if seg[1:2] == ['ping']: code, r = 200, {'ps': _psf_alive(), 'ver': PSF['ver']}
+                elif seg[1:2] == ['job'] and len(seg) == 2 and self.command == 'POST': code, r = psf_new(body)
+                elif seg[1:2] == ['job'] and len(seg) == 3: code, r = psf_status(seg[2], int((qq.get('since') or ['0'])[0]))
+                elif seg[1:2] == ['cancel'] and len(seg) == 3: code, r = psf_cancel(seg[2])
+                else: code, r = 404, {'error': 'нет такого'}
+            except Exception as e:
+                p('Заливка Фотошопа — ошибка:', e); code, r = 500, {'error': str(e)}
+            return self.reply(code, json.dumps(r, ensure_ascii=False).encode())
         if path.startswith('/proyavka/subject'):
             n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else b''
             try:
@@ -769,6 +909,7 @@ def main():
     except Exception as e: p('Модель выделения недоступна:', e)
     __import__('threading').Thread(target=watch_self, args=(srv,), daemon=True).start()
     __import__('threading').Thread(target=vram_watch, daemon=True, name='vram').start()
+    __import__('threading').Thread(target=psf_serve, daemon=True, name='psfill').start()
     srv.serve_forever()
 
 if __name__ == '__main__':

@@ -36,7 +36,7 @@ python3 tools/map.py градиент     # русское название са
 
 Вокруг: `sw.js` (кэш `proyavka-shell-vNN` — поднимать номер, когда добавляется файл, который
 нужен офлайн), `version.json`, `vendor/` (ag-psd, fflate, onnxruntime-web, шрифты), `models/`
-(по частям ≤12 МБ), `assets/`, `icons/`, `pc-app/` (Electron-оболочка ПК), `pc-bridge/` (мост
+(по частям ≤12 МБ), `assets/`, `icons/`, `pc-app/` (Electron-оболочка ПК), `pc-plugin/` (плагин Фотошопа «Заливка для Проявки», №187), `pc-bridge/` (мост
 на Python: SD/A1111, нейросети ПК, прокси облака), `ios/` (оболочка для айпада, выпуск отложен).
 
 ## Разделы главного скрипта (по группам)
@@ -90,7 +90,8 @@ python3 tools/map.py градиент     # русское название са
   ИИ-окно `aiOpen/aiGo/aiPick/aiDone/aiCancel`; 1 Вписать в сцену, 2 Отрисовать, 3 Расширить кадр
   (`canvasExpand`, `expandAlign`), 4 Арт-директор (`critRun`) и заметки на полях (`notes*`).
 - `SD Inpaint` — Automatic1111 через мост (`sdBase`, `bridgePick` — дом / Tailscale), ⚙ генерации
-  (`genSettings`); F2 «SD-ретушь» без панели — `sdQuick` (по умолчанию ×2 — `sdPrep({x2})`, кусок вдвое крупнее; Shift+F2 1:1 — `sdQuick({x1})`), промпт из плагина ФШ — `sdPreset` (мост `/proyavka/sdpreset`).
+  (`genSettings`). №187 генеративная заливка через Фотошоп на ПК — `psFill` / `psFillToggle` (`genCfg.fillPS`), мост `/psfill/…` (блок `PSF`, плагину — http 127.0.0.1:7862), плагин — `pc-plugin/com.alisa.psfill_1.0.0`.
+  F2 «SD-ретушь» без панели — `sdQuick` (по умолчанию ×2 — `sdPrep({x2})`, кусок вдвое крупнее; Shift+F2 1:1 — `sdQuick({x1})`), промпт из плагина ФШ — `sdPreset` (мост `/proyavka/sdpreset`).
 - `object move` — «Сдвинуть объект» (Stardust), тень, перерисовать фон.
 - `AI Edit: the Photoshop plugin itself` (+ masks, image data, layers, executeAsModal, imaging,
   batchPlay, files) — **подмена API Фотошопа** для плагина. Код самого плагина не здесь и не наш.

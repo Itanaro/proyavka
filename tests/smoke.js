@@ -414,6 +414,24 @@ const steps = [
       await page.evaluate(() => { genCfg.fillCompare = false; genSave(); genCancel(); deselect(); });
   }},
 
+  { name: 'Генеративная заливка «Через Фотошоп на ПК»: задание уходит в мост, вариант ложится слоем (№187)', run: async page => {
+      await page.request.post(STUB + '/_reset'); await page.request.post(STUB + '/_psfill1');
+      await page.evaluate(stub => { genCfg.sdUrl = stub + '/k/test'; BR.base = null; BR.at = Date.now(); doc.active = 0; layersChanged(); setTool('rect'); }, STUB);
+      await penDrag(page, [[420, 520], [760, 860]]);
+      await page.evaluate(() => document.querySelector('#selbar [data-sel=gen]').click());
+      await page.evaluate(() => genMore(document.querySelector('#genbar button:last-child')));
+      check(await page.evaluate(() => !!document.getElementById('genPS')), 'в «⋯» заливки нет «Через Фотошоп на ПК»');
+      await page.evaluate(() => document.getElementById('genPS').click());
+      await until(page, () => genCfg.fillPS === true, null, 5000, 'переключатель Фотошопа');
+      await page.evaluate(() => { gen.editing = true; gen.prompt = 'фонарь'; genGo(); });
+      await until(page, () => gen && !gen.busy && gen.variants.length === 1, null, 20000, 'вариант из Фотошопа');
+      const log = (await (await page.request.get(STUB + '/_log')).json());
+      check(log.some(x => x.kind === 'psfill' && x.prompt === 'фонарь') && !log.some(x => x.kind === 'image'), 'задание ушло не в Фотошоп (или ещё и в облако): ' + JSON.stringify(log).slice(0, 200));
+      check(await page.evaluate(() => { const L = gen.layer, P = gen.prep, c = L.ctx.getImageData(P.r.x + P.r.w / 2 | 0, P.r.y + P.r.h / 2 | 0, 1, 1).data; return c[2] > 150 && c[0] < 90 && !!L.mask && /Фотошоп/.test(document.getElementById('genbar').textContent); }), 'синий «ответ Фотошопа» не лёг в слой с маской или нет подписи у счётчика');
+      await page.request.post(STUB + '/_psfill1');
+      await page.evaluate(() => { genCfg.fillPS = false; genCfg.sdUrl = ''; genSave(); genCancel(); deselect(); });
+  }},
+
   { name: 'ИИ на заглушке: Арт-директор → заметки', run: async page => {
       await page.evaluate(() => artDirector());
       await page.evaluate(() => critRun());

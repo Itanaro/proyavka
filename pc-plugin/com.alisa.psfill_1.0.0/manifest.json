@@ -1,0 +1,30 @@
+{
+  "id": "com.alisa.psfill",
+  "name": "Заливка для Проявки",
+  "version": "1.0.0",
+  "main": "index.html",
+  "manifestVersion": 5,
+  "host": { "app": "PS", "minVersion": "25.0.0" },
+  "requiredPermissions": {
+    "network": { "domains": "all" },
+    "allowCodeGenerationFromStrings": false
+  },
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "psfillPanel",
+      "label": { "default": "Заливка для Проявки" },
+      "minimumSize": { "width": 260, "height": 220 },
+      "maximumSize": { "width": 800, "height": 2000 },
+      "preferredDockedSize": { "width": 300, "height": 360 },
+      "preferredFloatingSize": { "width": 320, "height": 380 },
+      "icons": [
+        { "width": 23, "height": 23, "path": "icons/icon-dark.png", "scale": [1, 2], "theme": ["darkest", "dark", "medium"] },
+        { "width": 23, "height": 23, "path": "icons/icon-light.png", "scale": [1, 2], "theme": ["lightest", "light"] }
+      ]
+    }
+  ],
+  "icons": [
+    { "width": 48, "height": 48, "path": "icons/plugin-icon.png", "scale": [1, 2], "theme": ["darkest", "dark", "medium", "lightest", "light"], "species": ["pluginList"] }
+  ]
+}

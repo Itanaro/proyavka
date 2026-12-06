@@ -15,6 +15,7 @@
   GET  /_log                     — что приходило (модель, пропорция, число картинок) — для проверок в тестах
   POST /_reset                   — очистить журнал
   POST /_noprompt {on}           — плагин SD Inpaint отдаёт пустой промпт (№182)
+  /k/test/psfill/…               — гензаливка Фотошопа (№187): код заданий моста + «плагин» закрашивает выделение синим; POST /_psfill0 — Фотошоп закрыт
 """
 import base64, io, json, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,7 +27,19 @@ _spec = importlib.util.spec_from_file_location('bridge', os.path.join(os.path.di
 BRIDGE = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(BRIDGE)
 BRIDGE.HERE = tempfile.mkdtemp(prefix='pv-cats-'); open(os.path.join(BRIDGE.HERE, 'cats-folder.txt'), 'w').write(os.path.join(BRIDGE.HERE, 'Каты'))
 CATS = {'down': False}
-SD = {'down': False, 'noprompt': False}   # №115: «Automatic1111 не запущен», пока тест не попросит запуск
+SD = {'down': False, 'noprompt': False}
+PS = {'on': True}   # №187: «Photoshop with the fill plugin is open»
+
+def fake_ps(jid):   # the plugin: takes the job, «fills» the selection with blue, returns the piece
+    import time as _t
+    with BRIDGE.PSF['cv']:
+        if jid in BRIDGE.PSF['queue']: BRIDGE.PSF['queue'].remove(jid)
+    j = BRIDGE.PSF['jobs'][jid]; j['state'] = 'work'; j['msg'] = 'Фотошоп: генеративная заливка…'; _t.sleep(0.6)
+    im = Image.frombytes('RGB', (j['w'], j['h']), j['rgb']); m = Image.frombytes('L', (j['w'], j['h']), j['mask'])
+    im.paste(Image.new('RGB', im.size, (30, 60, 220)), (0, 0), m)
+    if j['state'] == 'work':
+        j['out'].append(BRIDGE._psf_raw2png(im.tobytes(), j['w'], j['h'], 3)); j['state'] = 'done'; j['msg'] = 'готово'
+   # №115: «Automatic1111 не запущен», пока тест не попросит запуск
 
 def png_b64(img):
     b = io.BytesIO(); img.save(b, 'PNG'); return base64.b64encode(b.getvalue()).decode()
@@ -86,6 +99,10 @@ class H(BaseHTTPRequestHandler):
         if p.startswith('/k/test/files/'): return self._files()
         if p == '/_log':
             with LOCK: return self._send(200, LOG)
+        if p == '/k/test/psfill/ping': return self._send(200, {'ps': PS['on'], 'ver': 'stub'})   # №187
+        if p.startswith('/k/test/psfill/job/'):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            code, r = BRIDGE.psf_status(p.rsplit('/', 1)[-1], int((q.get('since') or ['0'])[0])); r['ps'] = PS['on']; return self._send(code, r)
         if p == '/k/test/bridge/ping': return self._send(200, {'ok': True, 'host': 'stub', 'ml': False, 'cats': 2})
         if p == '/k/test/proyavka/sdpreset': return self._send(200, {'prompt': '', 'neg': ''} if SD['noprompt'] else {'prompt': 'STUBPROMPT smooth skin', 'neg': 'stub neg'})
         if p == '/k/test/sdapi/v1/sd-models': return self._send(502 if SD['down'] else 200, [{'title': 'stub.safetensors'}] if not SD['down'] else {'error': 'Automatic1111 не запущен на компьютере'})
@@ -105,6 +122,18 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith('/_catsedit'):   # «the file was changed on the PC»
             rel = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)['p'][0]; _, f = BRIDGE.cats_path(rel)
             import time as _t; _t.sleep(0.01); os.utime(f, None); return self._send(200, {'mtime': BRIDGE._mt(f)})
+        if self.path.startswith('/k/test/psfill/'):   # №187: the bridge's own job code; a fake «plugin in Photoshop» answers
+            n = int(self.headers.get('Content-Length') or 0); raw = self.rfile.read(n) if n else b''; p = self.path.split('?')[0]
+            if p == '/k/test/psfill/job':
+                if PS['on']: BRIDGE.PSF['seen'] = __import__('time').time()
+                code, r = BRIDGE.psf_new(raw)
+                if code == 200:
+                    with LOCK: LOG.append({'kind': 'psfill', 'prompt': json.loads(raw).get('prompt')})
+                    threading.Thread(target=fake_ps, args=(r['id'],), daemon=True).start()
+                return self._send(code, r)
+            if p.startswith('/k/test/psfill/cancel/'): return self._send(*BRIDGE.psf_cancel(p.rsplit('/', 1)[-1]))
+            return self._send(404, {})
+        if self.path.startswith('/_psfill'): PS['on'] = self.path.endswith('1'); BRIDGE.PSF['seen'] = 0; return self._send(200, {'ok': True})
         n = int(self.headers.get('Content-Length') or 0)
         try:
             body = json.loads(self.rfile.read(n) or b'{}')
