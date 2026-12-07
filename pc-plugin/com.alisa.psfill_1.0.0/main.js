@@ -5,7 +5,7 @@
 // иначе — набор по умолчанию.
 const { app, core, action, imaging } = require("photoshop");
 const { batchPlay } = action;
-const VER = "1.2.1";
+const VER = "1.2.2";
 const BASE = "http://127.0.0.1:7862/psfill";
 const SRGB = "sRGB IEC61966-2.1";
 
@@ -178,7 +178,10 @@ async function runJob(job) {
     crumb(job, "заливка ответила, жду слой; слоёв " + doc.layers.length + " (было " + layerCount + ")");
 
     // 3) ждём, пока появится слой с заливкой (Фотошоп может досчитывать уже после ответа)
-    const tEnd = Date.now() + 180000; let tAsk = Date.now();
+    // обычно слой уже есть, когда заливка ответила. Нет — значит, Фотошоп молча отказал (так бывает, когда он хочет показать
+    // своё окно: вход в Adobe, условия, кредиты — а мы просим без окон). Долго не ждём.
+    const silentNo = doc.layers.length <= layerCount;
+    const tEnd = Date.now() + (silentNo ? 12000 : 180000); let tAsk = Date.now();
     while (doc.layers.length <= layerCount && Date.now() < tEnd) {
       await sleep(500);
       if (Date.now() - tAsk > 4000) {
@@ -186,7 +189,9 @@ async function runJob(job) {
         if (await jobState(job, "Фотошоп: генеративная заливка… " + Math.round((Date.now() - t0) / 1000) + " с") === "cancel") throw new Error("cancel");
       }
     }
-    if (doc.layers.length <= layerCount) throw new Error("заливка не появилась за 3 минуты");
+    if (doc.layers.length <= layerCount) throw new Error(silentNo
+      ? "Фотошоп ничего не сгенерировал — наверное, ждёт ответа в своём окне (вход в Adobe, условия, кредиты). Нажми в пульте «показать» и посмотри"
+      : "заливка не появилась за 3 минуты");
     crumb(job, "слой появился через " + Math.round((Date.now() - t0) / 1000) + " с");
 
     // 4) варианты: Фотошоп держит их внутри слоя генерации (смарт-объект generative.psb). Открываем его содержимое
