@@ -1524,6 +1524,10 @@ const steps = [
         out.halo = near[0] > 70 && Math.abs(far[0] - 64) < 3;                       // light spills around the bright square, far away nothing changes
         filt.t.temp = 1; filtPreview(); const w = px(filt.prev, sx(30), sx(30)); out.warm = w[0] > w[2] + 10;
         filt.t.temp = 0; filtPreview(); const c = px(filt.prev, sx(30), sx(30)); out.cool = c[2] > c[0] + 10;
+        filt.t.temp = 0.5; filt.t.vig = 1; filtPreview(); const vc = px(filt.prev, sx(3), sx(3));
+        out.vignette = $('#filtbar').textContent.includes('Виньетка') && vc[0] < 40 && vc[0] > 25; // corners about −50 %, soft
+        { const cy = Math.round(filt.ph / 2), cxp = Math.round(filt.pw / 2); const cc = px(filt.prev, cxp, cy); out.vigCentre = cc[0] >= 62; }
+        filt.t.vig = 0;
         filt.t.temp = 0.8; const u0 = undoStack.length; await filtApply(); await nextFrame();
         const a = px(A.canvas, 30, 30); out.applied = !filt && undoStack.length === u0 + 1 && a[0] > a[2] + 3;
         out.remembered = JSON.parse(localStorage.getItem('proyavka.soft')).temp === 0.8;
