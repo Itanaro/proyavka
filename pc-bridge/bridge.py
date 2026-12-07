@@ -637,28 +637,33 @@ def _ps_windows():
         return True
     u.EnumWindows(cb, 0); return res
 def psf_guard(j):
+    """07.12 (2): не сворачивать насильно (свёрнутый Фотошоп заливал очень долго, и его нельзя было открыть).
+    Фотошоп выскочил поверх твоей программы — он уходит назад, под неё, без сворачивания, фокус — обратно.
+    Не больше 3 раз за задание и только пока ты сама не открыла Фотошоп (тогда мост его не трогает)."""
     if os.name != 'nt': return
     try:
         import ctypes; u = ctypes.windll.user32
         u.GetForegroundWindow.restype = ctypes.c_void_p
-        ws = _ps_windows()
+        ws = [int(w or 0) for w in _ps_windows()]
         if not ws: return
-        was_min = all(u.IsIconic(w) for w in ws); fg = u.GetForegroundWindow(); fg_ps = fg in [int(w or 0) for w in ws]
-        end = None; n = 0
-        while True:
+        fg = u.GetForegroundWindow() or 0
+        if fg in ws: return  # работаешь в самом Фотошопе — не мешаем
+        moves = 0; end = None; n = 0; last = 0
+        while moves < 3:
             if j['state'] != 'work' and end is None: end = time.time() + 2.5
-            if end and time.time() > end: break
-            if time.time() - j['t'] > 400: break
-            cur = u.GetForegroundWindow(); ws = _ps_windows() if n % 10 == 0 else ws; n += 1
-            for w in ws:
-                if was_min and not u.IsIconic(w):
-                    u.ShowWindow(w, 6 if cur == int(w or 0) else 7)  # свернуть; если он в фокусе — фокус уйдёт обратно на прежнее окно
-                    j['hid'] = j.get('hid', 0) + 1
-            if not was_min and not fg_ps and fg and cur != fg and cur in [int(w or 0) for w in ws]:
+            if (end and time.time() > end) or time.time() - j['t'] > 400: break
+            if n % 10 == 0: ws = [int(w or 0) for w in _ps_windows()]
+            n += 1
+            cur = u.GetForegroundWindow() or 0
+            if cur in ws and moves and (u.GetAsyncKeyState(0x01) & 0x8001): break  # ты сама щёлкнула по Фотошопу — оставляю его тебе
+            if cur in ws:
+                time.sleep(0.25)  # дать Фотошопу дорисовать, потом убрать назад
+                for w in ws: u.SetWindowPos(ctypes.c_void_p(w), ctypes.c_void_p(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # HWND_BOTTOM, без размера/места/активации
                 try: u.SetForegroundWindow(ctypes.c_void_p(fg))
                 except Exception: pass
+                moves += 1; j['hid'] = moves; last = time.time()
             time.sleep(0.12)
-        if j.get('hid'): p(time.strftime('%H:%M:%S'), f'Заливка Фотошопа: Фотошоп пытался развернуться — свернула ({j["hid"]})')
+        if j.get('hid'): p(time.strftime('%H:%M:%S'), f'Заливка Фотошопа: Фотошоп выскакивал — убрала назад ({j["hid"]})')
     except Exception as e: p('Заливка Фотошопа: окно —', e)
 
 def psf_status(jid, since):

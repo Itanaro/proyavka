@@ -113,6 +113,7 @@ async function jobState(job, msg) {
   try { const r = await post("/state/" + job.id, { msg }); const j = await r.json(); return j.state; } catch (e) { return "work"; }
 }
 
+const crumb = (job, what) => post("/spy/" + job.id, { t: new Date().toISOString(), name: "_step", desc: what }).catch(() => {});
 async function runJob(job) {
   busy = true; const t0 = Date.now();
   status("заливаю: " + (job.prompt ? "«" + job.prompt.slice(0, 30) + "»" : "без слов"), "work");
@@ -174,6 +175,7 @@ async function runJob(job) {
       } finally { ours = false; }
     }, { commandName: "Заливка для Проявки: генерация" });
     if (err) throw new Error("Фотошоп: " + err);
+    crumb(job, "заливка ответила, жду слой; слоёв " + doc.layers.length + " (было " + layerCount + ")");
 
     // 3) ждём, пока появится слой с заливкой (Фотошоп может досчитывать уже после ответа)
     const tEnd = Date.now() + 180000; let tAsk = Date.now();
@@ -185,6 +187,7 @@ async function runJob(job) {
       }
     }
     if (doc.layers.length <= layerCount) throw new Error("заливка не появилась за 3 минуты");
+    crumb(job, "слой появился через " + Math.round((Date.now() - t0) / 1000) + " с");
 
     // 4) варианты: Фотошоп держит их внутри слоя генерации (смарт-объект generative.psb). Открываем его содержимое
     //    и забираем каждый слой-вариант со своим местом в кадре; не вышло — сведённая картинка (тот вариант, что виден).
@@ -209,7 +212,9 @@ async function runJob(job) {
         const fx = Math.round(Math.min(...xs)), fy = Math.round(Math.min(...ys)), fw = Math.round(Math.max(...xs)) - fx, fh = Math.round(Math.max(...ys)) - fy;
         let sd = null;
         try {
+          crumb(job, "открываю содержимое слоя");
           await batchPlay([{ _obj: "placedLayerEditContents", _options: { dialogOptions: "dontDisplay" } }], {});
+          crumb(job, "содержимое открыто");
           sd = app.activeDocument;
           if (!sd || sd.id === doc.id) throw new Error("содержимое не открылось");
           const flat = [], walk = ls => { for (const l of ls) { if (l.layers && l.layers.length) walk(l.layers); else flat.push(l); } };
