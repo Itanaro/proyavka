@@ -696,6 +696,9 @@ class PSH(BaseHTTPRequestHandler):  # только для плагина в Фо
         n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else b''
         if path == '/psfill/alive':  # 07.12: для пульта — только смотрит, плагином не считается
             return self.reply(200, {'ps': _psf_alive(), 'ver': PSF['ver'], 'busy': bool(PSF['queue'])})
+        if path == '/psfill/closeall':  # 07.12: перед выключением Фотошопа — плагин закрывает все документы без сохранения
+            with PSF['cv']: PSF['closeall'] = time.time(); PSF['cv'].notify_all()
+            return self.reply(200, {'ok': True, 'ps': _psf_alive()})
         if not _psf_alive(): p('Заливка Фотошопа: плагин на связи (' + path.rsplit('/', 1)[-1] + ')')
         PSF['seen'] = time.time()
         if path == '/psfill/hello':
@@ -703,9 +706,11 @@ class PSH(BaseHTTPRequestHandler):  # только для плагина в Фо
         if path == '/psfill/next':  # долгий опрос: задание или 204 через ~20 с
             t_end = time.time() + min(25, float((q.get('wait') or ['20'])[0]))
             with PSF['cv']:
-                while not PSF['queue'] and time.time() < t_end:
+                while not PSF['queue'] and not PSF.get('closeall') and time.time() < t_end:
                     PSF['cv'].wait(max(0.1, t_end - time.time())); PSF['seen'] = time.time()
-                jid = PSF['queue'].pop(0) if PSF['queue'] else None
+                ca = PSF.get('closeall'); PSF['closeall'] = 0
+                jid = None if ca else (PSF['queue'].pop(0) if PSF['queue'] else None)
+            if ca and time.time() - ca < 60: return self.reply(200, {'closeAll': True})
             PSF['seen'] = time.time()
             j = jid and PSF['jobs'].get(jid)
             if not j: return self.reply(204)

@@ -128,6 +128,8 @@ public static class PsW {
   }
   if ($Stop) {
     if ($running) {
+      # сначала плагин закрывает все документы без сохранения (через мост) — тогда Фотошоп не спросит «Сохранить?»
+      try { $r = Invoke-RestMethod -Uri 'http://127.0.0.1:7862/psfill/closeall' -Method Post -TimeoutSec 3; if ($r.ps) { Start-Sleep -Seconds 4; L 'плагин закрыл документы' } } catch { L ('мост не ответил: ' + $_.Exception.Message) }
       foreach ($h in [PsW]::Of($running.Id)) { [void][PsW]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE, как крестик
       L 'попросила Фотошоп закрыться'
       if (-not $running.WaitForExit(20000)) {

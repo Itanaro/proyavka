@@ -5,7 +5,7 @@
 // иначе — набор по умолчанию.
 const { app, core, action, imaging } = require("photoshop");
 const { batchPlay } = action;
-const VER = "1.2.2";
+const VER = "1.2.3";
 const BASE = "http://127.0.0.1:7862/psfill";
 const SRGB = "sRGB IEC61966-2.1";
 
@@ -302,6 +302,16 @@ async function runJob(job) {
 }
 
 // ---------- связь с мостом: долгий опрос ----------
+// перед выключением Фотошопа (пульт): закрыть все документы без сохранения — иначе Фотошоп спросит
+// «Сохранить?», пульт закроет его силой, а при следующем запуске всплывёт «восстановленный» документ с окнами
+async function closeAll() {
+  try {
+    await core.executeAsModal(async () => {
+      for (const d of [...app.documents]) { try { await d.closeWithoutSaving(); } catch (e) { /* ignore */ } }
+    }, { commandName: "Заливка для Проявки: закрыть документы" });
+    log("закрыла документы перед выключением");
+  } catch (e) { log("не закрыла документы: " + e.message); }
+}
 async function loop() {
   let fails = 0;
   for (;;) {
@@ -310,7 +320,10 @@ async function loop() {
       status("на связи — жду задание из Проявки", "on");
       const r = await fetch(BASE + "/next?wait=20");
       if (fails) { log("мост на связи"); fails = 0; }
-      if (r.status === 200) await runJob(await r.json());
+      if (r.status === 200) {
+        const job = await r.json();
+        if (job.closeAll) await closeAll(); else await runJob(job);
+      }
       else if (r.status !== 204) await sleep(2000);
     } catch (e) {
       if (!fails) log("нет связи с мостом Проявки: " + e.message);
