@@ -3788,6 +3788,81 @@ function liqFrz(s, create){
   return z||null;
 }
 const liqFrzAny = z => !!z && z.a.some(v=>v>0);
+/* №198 «Защитить фон»: the person is found by the same network as «Удалить фон» (BiRefNet on the PC, ISNet here).
+   «Заморозить фон» — everything around the person gets the freeze mask (instant, nothing else changes).
+   «Отделить человека» — the person goes onto its own layer (real transparency, so liquify moves the soft edge too) and the
+   layer below gets the person's place (a little wider) repainted by the removal network — narrowing a waist then reveals clean
+   background instead of stretched pixels. */
+function liqCanStart(L){
+  if (filt||harm){ toast('Сначала примени или отмени фильтр'); return false; }
+  if (!pixelOnly()) return false;
+  if (!L || isGroup(L) || L.kind==='adj'){ toast('Выбери слой с картинкой',2000); return false; }
+  if (doc.editMask){ toast('Пластика двигает картинку, а не маску — тапни миниатюру слоя'); return false; }
+  if (!shown(L)){ toast('Слой скрыт, включи видимость'); return false; }
+  return true;
+}
+async function liqPersonAlpha(L){ // the person on layer L → canvas doc.w×doc.h, alpha = person
+  const b=aeMaskBounds(aeM(L.canvas,{x:0,y:0,w:doc.w,h:doc.h})); if (!b){ toast('Слой пустой'); return null; }
+  const src=mk(b.w,b.h); ctx2(src).drawImage(L.canvas, b.x,b.y,b.w,b.h, 0,0,b.w,b.h);
+  const r=await matteOf(src,'matting');
+  const m=mk(r.W,r.H), mx=ctx2(m), id=mx.createImageData(r.W,r.H); for (let i=0,j=0;i<r.a8.length;i++,j+=4){ id.data[j]=id.data[j+1]=id.data[j+2]=255; id.data[j+3]=r.a8[i]; } mx.putImageData(id,0,0);
+  const full=mk(doc.w,doc.h), fx=ctx2(full); fx.imageSmoothingQuality='high'; fx.drawImage(m, b.x,b.y,b.w,b.h); full._by=r.by; return full;
+}
+let liqBgBusy=false;
+async function liqFreezeBg(){
+  if (!doc || liqBgBusy || liqStroke) return; const L=AL(); if (!liqCanStart(L)) return; if (!lqGet()){ toast('Пластике нужен WebGL2'); return; }
+  liqBgBusy=true; let full;
+  try{ busy(true,'Ищу человека…'); await nextFrame(); full=await liqPersonAlpha(L); }
+  catch(e){ console.error(e); toast('Человек не нашёлся: '+(e.message||'ошибка'),4000); }
+  finally{ busy(false); liqBgBusy=false; }
+  if (!full || AL()!==L) return;
+  const s=lqSession(L), z=liqFrz(s,true), c=mk(s.fw,s.fh), x=ctx2(c,{willReadFrequently:true}); x.imageSmoothingQuality='high'; x.drawImage(full,0,0,s.fw,s.fh);
+  const d=x.getImageData(0,0,s.fw,s.fh).data, before=z.a.slice(); let n=0;
+  for (let i=0;i<z.a.length;i++){ const v=255-d[i*4+3]; if (v>z.a[i]){ z.a[i]=v; } if (d[i*4+3]>127) n++; }
+  if (n<z.a.length*0.002){ z.a.set(before); toast('Не нашла человека в кадре',2400); return; }
+  z.ver++; const after=z.a.slice(), set=a=>{ z.a.set(a); z.ver++; renderOverlay(); };
+  pushHist({ undo(){ set(before); }, redo(){ set(after); }, bytes:before.byteLength*2, sel:true });
+  renderOpts(); renderOverlay(); toast('Фон заморожен ('+full._by+'). Подправить — кистью «Заморозить» / «Разморозить»',3200);
+}
+// square dilation of a 0/1 mask by rad pixels (two separable passes)
+function dilate01(m, W, H, rad){
+  const t=new Uint8Array(W*H), o=new Uint8Array(W*H);
+  for (let y=0;y<H;y++){ const r=y*W; let last=-1e9; for (let x=0;x<W;x++){ if (m[r+x]) last=x; if (x-last<=rad) t[r+x]=1; } last=1e9; for (let x=W-1;x>=0;x--){ if (m[r+x]) last=x; if (last-x<=rad) t[r+x]=1; } }
+  for (let x=0;x<W;x++){ let last=-1e9; for (let y=0;y<H;y++){ if (t[y*W+x]) last=y; if (y-last<=rad) o[y*W+x]=1; } last=1e9; for (let y=H-1;y>=0;y--){ if (t[y*W+x]) last=y; if (last-y<=rad) o[y*W+x]=1; } }
+  return o;
+}
+async function liqSplitPerson(){
+  if (!doc || liqBgBusy || liqStroke) return; const L=AL(); if (!liqCanStart(L)) return;
+  liqBgBusy=true;
+  try{
+    busy(true,'Ищу человека…'); await nextFrame();
+    const full=await liqPersonAlpha(L); if (!full || AL()!==L) return;
+    const fa=ctx2(full,{willReadFrequently:true}).getImageData(0,0,doc.w,doc.h).data;
+    let x0=doc.w,y0=doc.h,x1=-1,y1=-1; const N=doc.w*doc.h, m=new Uint8Array(N);
+    for (let i=0;i<N;i++) if (fa[i*4+3]>12){ m[i]=1; const x=i%doc.w, y=(i/doc.w)|0; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
+    if (x1<0 || (x1-x0)*(y1-y0)<N*0.002){ toast('Не нашла человека в кадре',2400); return; }
+    // the hole: the person a little wider (so its soft edge and the shadow line go too), in a box with room around it
+    const rad=Math.max(6, Math.round(Math.max(doc.w,doc.h)*0.008)), pad=rad*4;
+    const r=clipRect(x0-pad, y0-pad, x1-x0+1+pad*2, y1-y0+1+pad*2);
+    const sub=new Uint8Array(r.w*r.h); for (let y=0;y<r.h;y++) for (let x=0;x<r.w;x++) sub[y*r.w+x]=m[(y+r.y)*doc.w+x+r.x];
+    const dil=dilate01(sub, r.w, r.h, rad), hole=new Uint8Array(r.w*r.h); for (let i=0;i<hole.length;i++) hole[i]=dil[i]?255:0;
+    const D=L.ctx.getImageData(r.x,r.y,r.w,r.h).data;
+    busy(true,'Дорисовываю фон за человеком…'); await nextFrame();
+    const G=await generateFill(r, D, hole, 'ai');
+    if (AL()!==L) return;
+    // 1) the person — its own layer above, pixels × person alpha
+    const P=newLayer(L.name+' · человек'); P.ctx.drawImage(L.canvas,0,0); P.ctx.globalCompositeOperation='destination-in'; P.ctx.drawImage(full,0,0); P.ctx.globalCompositeOperation='source-over';
+    P.opacity=L.opacity; P.blend=L.blend;
+    // 2) the layer below — the person's place repainted
+    writeFill(r, D, G, hole, 'Фон без человека', L, false);
+    insertLayer(P, doc.layers.indexOf(L)+1);
+    if (L.mask){ P.mask={canvas:mk(doc.w,doc.h), enabled:L.mask.enabled}; P.mask.ctx=ctx2(P.mask.canvas); P.mask.ctx.drawImage(L.mask.canvas,0,0); }
+    P.dirty=L.dirty=true; thumbSoon(P); thumbSoon(L); layersChanged(); requestRender();
+    if (S.tool!=='liquify') setTool('liquify'); else renderOpts();
+    toast('Человек — отдельным слоем, фон под ним дорисован. Пластика теперь двигает только человека',3600);
+  }catch(e){ console.error(e); toast('Не вышло отделить человека: '+(e.message||'ошибка'),4000); }
+  finally{ busy(false); liqBgBusy=false; }
+}
 function liqThawAll(){
   const L=AL(); if (!doc||!L) return; const z=liqFrzMap.get(L); if (!liqFrzAny(z)){ toast('Ничего не заморожено',1200); return; }
   const before=z.a.slice(); const set=a=>{ z.a.set(a); z.ver++; renderOverlay(); };
@@ -7696,7 +7771,11 @@ function renderOpts0(){
     o.append(seg);
     if (S.liqMode==='twirl') o.append(chk('Против часовой','liqCCW'));
     o.append(rng('Плотность','liqDens',0,100,pct));
-    const mesh=chk('Сетка','liqMesh'); const mo=mesh.onclick; mesh.onclick=()=>{ mo(); renderOverlay(); }; o.append(mesh, rs);
+    const mesh=chk('Сетка','liqMesh'); const mo=mesh.onclick; mesh.onclick=()=>{ mo(); renderOverlay(); }; o.append(mesh);
+    { const fb=document.createElement('button'); fb.className='chk'; fb.textContent='❄ Заморозить фон'; fb.title='Найти человека и заморозить всё вокруг — фон не поплывёт (подправить кистью «Заморозить» / «Разморозить»)'; fb.onclick=liqFreezeBg;
+      const sp=document.createElement('button'); sp.className='chk'; sp.textContent='✂ Отделить человека'; sp.title='Человек — отдельным слоем, фон под ним дорисует нейросеть: при сужении открывается чистый фон, а не растянутые пиксели'; sp.onclick=liqSplitPerson;
+      o.append(fb, sp); }
+    o.append(rs);
     { const z=doc&&AL()?liqFrzMap.get(AL()):null; if (liqFrzAny(z)){ const th=document.createElement('button'); th.className='chk'; th.textContent='Разморозить всё'; th.onclick=liqThawAll; o.append(th); } }
     o.append(h);
   } else if (S.tool==='spot'||S.tool==='remove'){
@@ -9932,7 +10011,7 @@ function refWire(el){
 var histHint=null, histCmp=null;
 const HIST_FN={strokeEnd:'@tool', strokeBegin:'@tool', gradApply:'Градиент', fillWith:'Заливка', selFill:'Заливка выделения', invertPixels:'Инверсия', invertMask:'Инверсия маски',
   adjClose:'Коррекция', blendStep:'Режим наложения', clearLayer:'Очистка слоя', filtApply:'Фильтр', harmApply:'Гармонизация', imageResize:'Размер изображения', canvasReframe:'Размер холста',
-  cropApply:'Кадрирование', liqReset:'Пластика', liqEnd:'Пластика', liqThawAll:'Пластика: разморозить', patchUp:'Заплатка', pupApply:'Марионетка', removeBackground:'Удаление фона', removeMask:'Маска удалена',
+  cropApply:'Кадрирование', liqReset:'Пластика', liqEnd:'Пластика', liqThawAll:'Пластика: разморозить', liqFreezeBg:'Пластика: заморозить фон', liqSplitPerson:'Отделить человека', patchUp:'Заплатка', pupApply:'Марионетка', removeBackground:'Удаление фона', removeMask:'Маска удалена',
   selDelete:'Удаление выделенного', selCut:'Вырезать', maskBlurApply:'Размытие маски', selToMask:'Маска из выделения', toggleClip:'Обтравочная маска', toggleMask:'Маска вкл/выкл', mergeDown:'Слить вниз', objLift:'Объект на слой',
   occlApply:'Перекрытие', aeEndModal:'AI Edit', writeFill:'Нейросеть', xfApply:'Трансформ', deletePicked:'Удаление слоёв', groupPicked:'В группу', mergePicked:'Слить слои',
   movePickedTo:'Порядок слоёв', deleteLayer:'Удаление слоя', attachLayerDrag:'Порядок слоёв', moveLayer:'Порядок слоёв', dupGroup:'Копия группы', makeGroup:'В группу',
@@ -11729,7 +11808,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-07 · №197 Пластика как в Фотошопе: заморозка, Сгладить, Плотность, Alt, сетка'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-07 · №198 Пластика: Заморозить фон и Отделить человека'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

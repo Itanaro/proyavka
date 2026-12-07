@@ -1629,6 +1629,38 @@ const steps = [
       check(r.thawed, 'отмена не сняла заморозку');
   }},
 
+  { name: '№198: Пластика — «Заморозить фон» и «Отделить человека» (нейросети на заглушке)', run: async page => {
+      const r = await page.evaluate(async () => {
+        const out = {}, mo = matteOf, gf = generateFill;
+        matteOf = async src => { const W = src.width, H = src.height, a8 = new Uint8Array(W * H);   // «человек» — овал в середине слоя
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = (x / W - 0.5) / 0.25, v = (y / H - 0.5) / 0.35; a8[y * W + x] = u * u + v * v < 1 ? 255 : 0; }
+          return { a8, W, H, by: 'заглушка' }; };
+        generateFill = async (r, D, hole) => { const G = new Uint8ClampedArray(D); for (let i = 0; i < hole.length; i++) if (hole[i]) { G[i * 4] = 20; G[i * 4 + 1] = 200; G[i * 4 + 2] = 20; G[i * 4 + 3] = 255; } return G; };
+        try {
+          const A = newLayer('Т·человек'); A.ctx.fillStyle = '#808080'; A.ctx.fillRect(0, 0, doc.w, doc.h); A.ctx.fillStyle = '#c03030'; A.ctx.fillRect(doc.w * 0.4, doc.h * 0.4, doc.w * 0.2, doc.h * 0.2);
+          insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); doc.editMask = false; layersChanged(); sel = null;
+          const top = undoStack[undoStack.length - 1], n0 = doc.layers.length;
+          setTool('liquify'); renderOpts();
+          const bar = $('#opts').textContent + ($('#optPop') ? $('#optPop').textContent : '');
+          out.buttons = bar.includes('Заморозить фон') && bar.includes('Отделить человека');
+          await liqFreezeBg();
+          const z = liqFrzMap.get(A), s = liq, at = (x, y) => z.a[Math.floor(y / s.cy) * s.fw + Math.floor(x / s.cx)];
+          out.frozenBg = !!z && at(30, 30) > 240 && at(doc.w / 2, doc.h / 2) < 10;
+          await liqSplitPerson();
+          const P = AL(), px = (c, x, y) => [...ctx2(c, { willReadFrequently: true }).getImageData(x, y, 1, 1).data];
+          out.layer = doc.layers.length === n0 + 1 && P !== A && /человек/.test(P.name) && doc.layers.indexOf(P) === doc.layers.indexOf(A) + 1;
+          out.cut = px(P.canvas, 30, 30)[3] === 0 && px(P.canvas, doc.w / 2, doc.h / 2)[0] > 150;          // only the person on the new layer
+          const bg = px(A.canvas, doc.w / 2, doc.h / 2), far = px(A.canvas, 30, 30);
+          out.filled = bg[1] > 150 && bg[0] < 60 && far[0] === 128;                                        // the person's place repainted, the rest untouched
+          out.tool = S.tool === 'liquify';
+          while (undoStack.length && undoStack[undoStack.length - 1] !== top) undo();
+          out.undone = doc.layers.length === n0 && px(A.canvas, doc.w / 2, doc.h / 2)[0] > 150 && !liqFrzAny(liqFrzMap.get(A));
+          doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.max(0, doc.active - 1); layersChanged(); setTool('brush'); requestRender();
+        } finally { matteOf = mo; generateFill = gf; }
+        return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'Защитить фон: не так — ' + k);
+  }},
+
   { name: 'Копия для навигации: пустая или сброшенная — пересобирается (№179)', run: async page => {
       const r = await page.evaluate(async () => { const out = {};
         const A = newLayer('ПробаНав'); ctx2(A.canvas).fillStyle = '#c33'; ctx2(A.canvas).fillRect(0, 0, doc.w, doc.h); layersChanged(); bumpContent(); requestRender();
