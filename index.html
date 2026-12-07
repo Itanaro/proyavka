@@ -1797,6 +1797,7 @@ function renderOverlay(){ if(!doc) return;
   if (histCmp && doc && histCmp.doc===doc){ const m=viewM(); ox.save(); ox.setTransform(dpr*m[0],dpr*m[1],dpr*m[2],dpr*m[3],dpr*m[4],dpr*m[5]); ox.imageSmoothingEnabled=true; ox.imageSmoothingQuality='high'; ox.drawImage(histCmp.c,0,0,doc.w,doc.h); ox.restore(); }
   if (depPrev && dep){ const m=viewM(); ox.save(); ox.setTransform(dpr*m[0],dpr*m[1],dpr*m[2],dpr*m[3],dpr*m[4],dpr*m[5]); ox.imageSmoothingEnabled=true; ox.imageSmoothingQuality='high'; ox.drawImage(depPrev,0,0,doc.w,doc.h); ox.restore(); ox.setTransform(dpr,0,0,dpr,0,0); }
   if (dep && dep.t.mode==='light') lampMarks(ox);
+  if (filt && filt.kind==='soft') veMarks(ox);
   if (edgePrev && edge){ const m=viewM(); ox.save(); ox.setTransform(dpr*m[0],dpr*m[1],dpr*m[2],dpr*m[3],dpr*m[4],dpr*m[5]); ox.imageSmoothingEnabled=true; ox.drawImage(edgePrev,0,0,doc.w,doc.h); ox.restore(); ox.setTransform(dpr,0,0,dpr,0,0); }
   else if (sel && !xf && sel.outline){ const m=viewM().slice(); if (sel.mv){ m[4]+=m[0]*sel.mv.dx+m[2]*sel.mv.dy; m[5]+=m[1]*sel.mv.dx+m[3]*sel.mv.dy; } ox.beginPath();
     for (const ln of sel.outline){ ox.moveTo(m[0]*ln[0]+m[2]*ln[1]+m[4], m[1]*ln[0]+m[3]*ln[1]+m[5]); for(let i=2;i<ln.length;i+=2) ox.lineTo(m[0]*ln[i]+m[2]*ln[i+1]+m[4], m[1]*ln[i]+m[3]*ln[i+1]+m[5]); ox.closePath(); }
@@ -3414,7 +3415,7 @@ function noiseFree(){ const G=NGL; if (!G.gl) return; G.owner=null; if (G.canvas
 /* ============ layer filters: Gaussian blur and unsharp mask on the whole layer (or the selection on it) ============ */
 let filt=null, filtRaf=0;
 const FILT_DEF={blur:{r:0.25}, sharp:{amt:0.5, r:0.2, thr:0}, lens:{r:0.35, bright:0.45, thr:0.7, blades:0, grain:0, cat:0}, noise:{amt:noiseT(10), dist:'g', mono:false, size:0, seed:1, sep:false},
-  soft:{amt:0.45, r:0.45, glow:0.35, temp:0.5, tint:0.5, sat:0.5, vig:0}};
+  soft:{amt:0.45, r:0.45, glow:0.35, temp:0.5, tint:0.5, sat:0.5, vig:0, ve:{cx:0.5, cy:0.5, a:0.2, b:0.24}}};
 const SOFT_KEYS=['amt','r','glow','temp','tint','sat','vig'];
 const lensPx = r => 1+r*r*0.035*Math.max(doc.w,doc.h);
 const filtSigma = (kind,t) => kind==='blur' ? 0.3+t.r*t.r*60 : kind==='soft' ? 1+t.r*t.r*150 : 0.4+t.r*4;        // px at full size
@@ -3439,7 +3440,11 @@ function softProcess(d,N,ch,W,H,t,sig,wts,geo){
   const bl=ch.map(f=>gauss(Float32Array.from(f),W,H,sig)), am=t.amt*0.8, gl=t.glow*1.1,
     tk=(t.temp-0.5)*2, tn=(t.tint-0.5)*2, sa=(t.sat-0.5)*2,
     mr=(1+0.2*tk)*(1+0.05*tn), mg=(1+0.03*tk)*(1-0.12*tn), mb=(1-0.24*tk)*(1+0.05*tn), sat=sa>=0 ? 1+sa*0.8 : 1+sa,
-    vg=(t.vig||0)*0.5, cx=doc.w/2, cy=doc.h/2, rx=doc.w/2, ry=doc.h/2;
+    vg=(t.vig||0)*0.5, ve=t.ve, el=!!(ve && ve.a>0.005 && ve.b>0.005), cx=el?ve.cx*doc.w:doc.w/2, cy=el?ve.cy*doc.h:doc.h/2,
+    rx=el?ve.a*doc.w:doc.w/2, ry=el?ve.b*doc.h:doc.h/2;
+  // №194 with the ellipse: inside it nothing darkens; outside the darkening starts from zero with zero slope (no seam) and is fullest in the farthest corner
+  let rmax=1; if (el) for (const [X,Y] of [[0,0],[doc.w,0],[0,doc.h],[doc.w,doc.h]]) rmax=Math.max(rmax, Math.hypot((X-cx)/rx,(Y-cy)/ry));
+  const rsp=rmax-1;
   geo=geo||{ox:0, oy:0, s:1};
   for (let i=0;i<N;i++){ const k=wts?wts[i]:1, a=d[i*4+3]; if (k<0.004 || !a) continue; const j=i*4, ia=255/a, ba=bl[3][i];
     let r=ch[0][i]*ia, g=ch[1][i]*ia, b=ch[2][i]*ia;
@@ -3447,13 +3452,37 @@ function softProcess(d,N,ch,W,H,t,sig,wts,geo){
       r+=(br-r)*am; g+=(bg-g)*am; b+=(bb-b)*am;
       if (gl>0){ const lb=(0.299*br+0.587*bg+0.114*bb)/255, h=lb<=0.4?0:lb>=1?1:((lb-0.4)/0.6)*((lb-0.4)/0.6)*(3-2*(lb-0.4)/0.6), q=h*gl/255;
         r=255-(255-r)*(1-br*q); g=255-(255-g)*(1-bg*q); b=255-(255-b)*(1-bb*q); } }
-    if (vg){ const x=(geo.ox+(i%W+0.5)*geo.s-cx)/rx, y=(geo.oy+(((i/W)|0)+0.5)*geo.s-cy)/ry, q=Math.min(1,Math.sqrt(x*x+y*y)*0.7071),
-      m=1-vg*q*q*(1.6-0.6*q); r*=m; g*=m; b*=m; }
+    if (vg){ const x=(geo.ox+(i%W+0.5)*geo.s-cx)/rx, y=(geo.oy+(((i/W)|0)+0.5)*geo.s-cy)/ry, rr=Math.sqrt(x*x+y*y),
+      q = el ? (rsp>0.001 && rr>1 ? Math.min(1,(rr-1)/rsp) : 0) : Math.min(1,rr*0.7071), m=1-vg*q*q*(1.6-0.6*q); r*=m; g*=m; b*=m; }
     if (tk || tn || sa){ const L0=0.299*r+0.587*g+0.114*b; r*=mr; g*=mg; b*=mb;
       const L1=0.299*r+0.587*g+0.114*b; if (L1>0.001){ const s=L0/L1; r*=s; g*=s; b*=s; }
       if (sa){ r=L0+(r-L0)*sat; g=L0+(g-L0)*sat; b=L0+(b-L0)*sat; } }
     d[j]+=(clamp(r,0,255)-d[j])*k; d[j+1]+=(clamp(g,0,255)-d[j+1])*k; d[j+2]+=(clamp(b,0,255)-d[j+2])*k; }
 }
+/* №194 the vignette's untouched zone: an ellipse on the canvas while «Софт-фокус» is open and «Виньетка» > 0.
+   Drag inside — move; the four squares — width / height; the outline — size. Stored as fractions of the document. */
+let veDrag=null, veRaf=0;
+const veOn = () => !!(filt && filt.kind==='soft' && filt.t.vig>0 && filt.t.ve && !filt.applying);
+function veGeom(){ const v=filt.t.ve; return {cx:v.cx*doc.w, cy:v.cy*doc.h, A:Math.max(1,v.a*doc.w), B:Math.max(1,v.b*doc.h)}; }
+function veMarks(ox){ if (!veOn()) return; const g=veGeom(), m=viewM(), S2=(x,y)=>[m[0]*x+m[2]*y+m[4], m[1]*x+m[3]*y+m[5]];
+  ox.save(); ox.beginPath(); for (let k=0;k<=96;k++){ const a=k/96*Math.PI*2, [X,Y]=S2(g.cx+Math.cos(a)*g.A, g.cy+Math.sin(a)*g.B); k?ox.lineTo(X,Y):ox.moveTo(X,Y); } ox.closePath();
+  ox.lineWidth=1.5; ox.setLineDash([]); ox.strokeStyle='rgba(0,0,0,.6)'; ox.stroke(); ox.setLineDash([6,5]); ox.strokeStyle='#fff'; ox.stroke(); ox.setLineDash([]);
+  const [cX,cY]=S2(g.cx,g.cy); ox.beginPath(); ox.moveTo(cX-6,cY); ox.lineTo(cX+6,cY); ox.moveTo(cX,cY-6); ox.lineTo(cX,cY+6); ox.lineWidth=1; ox.strokeStyle='#fff'; ox.stroke();
+  for (const [x,y] of [[g.cx-g.A,g.cy],[g.cx+g.A,g.cy],[g.cx,g.cy-g.B],[g.cx,g.cy+g.B]]){ const [X,Y]=S2(x,y); ox.fillStyle='#fff'; ox.strokeStyle='rgba(0,0,0,.7)'; ox.fillRect(X-4.5,Y-4.5,9,9); ox.strokeRect(X-4.5,Y-4.5,9,9); }
+  ox.restore(); }
+function veHit(p, R){ if (!veOn()) return null; const g=veGeom(), m=viewM(), S2=(x,y)=>[m[0]*x+m[2]*y+m[4], m[1]*x+m[3]*y+m[5]];
+  const hs=[['a',g.cx-g.A,g.cy],['a',g.cx+g.A,g.cy],['b',g.cx,g.cy-g.B],['b',g.cx,g.cy+g.B]];
+  for (const [k,x,y] of hs){ const [X,Y]=S2(x,y); if (Math.hypot(X-p[0],Y-p[1])<R) return {k}; }
+  const [x,y]=toDoc(...p), rr=Math.hypot((x-g.cx)/g.A,(y-g.cy)/g.B), sc=Math.hypot(m[0],m[1]);
+  if (Math.abs(rr-1)*Math.min(g.A,g.B)*sc<R) return {k:'s'}; if (rr<1) return {k:'m'}; return null; }
+function veDown(h,p){ const [x,y]=toDoc(...p), g=veGeom(); veDrag={k:h.k, x0:x, y0:y, v:Object.assign({},filt.t.ve), r0:Math.max(0.05,Math.hypot((x-g.cx)/g.A,(y-g.cy)/g.B))}; }
+function veMove(p){ const d=veDrag; if (!d || !veOn()){ veDrag=null; return; } const [x,y]=toDoc(...p), v=filt.t.ve, o=d.v;
+  if (d.k==='m'){ v.cx=clamp(o.cx+(x-d.x0)/doc.w,-0.5,1.5); v.cy=clamp(o.cy+(y-d.y0)/doc.h,-0.5,1.5); }
+  else if (d.k==='a') v.a=clamp(Math.abs(x-o.cx*doc.w)/doc.w,0.02,1.5);
+  else if (d.k==='b') v.b=clamp(Math.abs(y-o.cy*doc.h)/doc.h,0.02,1.5);
+  else { const r=Math.hypot((x-o.cx*doc.w)/(o.a*doc.w),(y-o.cy*doc.h)/(o.b*doc.h))/d.r0; v.a=clamp(o.a*r,0.02,1.5); v.b=clamp(o.b*r,0.02,1.5); }
+  requestOverlay(); if (!veRaf) veRaf=requestAnimationFrame(()=>{ veRaf=0; if (filt && filt.kind==='soft') filtPreview(); }); }
+function veUp(){ veDrag=null; if (filt && filt.kind==='soft') filtPreview(); requestOverlay(); }
 function filtOpen(kind){
   if (kind==='blur' && doc && doc.editMask && AL() && AL().mask) return maskBlurOpen(); // №151: like Photoshop — a filter on the picked mask blurs the mask
   if (!doc || xf || edge || stroke || harm || filt || mblur) return; if (dep) depthClose(); if (adjEdit) adjClose();
@@ -3469,7 +3498,7 @@ function filtOpen(kind){
     if (filt.t.sep) noiseSepOn(filt);
     if (useSel){ filt.maskC=mk(box.w,box.h); ctx2(filt.maskC).drawImage(sel.mask,-box.x,-box.y); }
     filtBuild(); $('#filtbar').hidden=false; filtPreview(); updateSelBar(); return; }
-  if (kind==='soft') try{ const o=JSON.parse(localStorage.getItem('proyavka.soft')||'null'); if (o) for (const k of SOFT_KEYS) if (typeof o[k]==='number') filt.t[k]=o[k]; }catch(_){}
+  if (kind==='soft') try{ const o=JSON.parse(localStorage.getItem('proyavka.soft')||'null'); if (o){ for (const k of SOFT_KEYS) if (typeof o[k]==='number') filt.t[k]=o[k]; if (o.ve && typeof o.ve.a==='number') filt.t.ve=Object.assign({}, filt.t.ve, o.ve); } }catch(_){}
   const pk=Math.min(1,1200/Math.max(box.w,box.h)); filt.pk=pk; filt.pw=Math.max(1,Math.round(box.w*pk)); filt.ph=Math.max(1,Math.round(box.h*pk));
   const pc=mk(filt.pw,filt.ph), px=ctx2(pc,{willReadFrequently:true}); px.imageSmoothingQuality='high'; px.drawImage(L.canvas,box.x,box.y,box.w,box.h,0,0,filt.pw,filt.ph);
   filt.src=px.getImageData(0,0,filt.pw,filt.ph);
@@ -3482,7 +3511,7 @@ function filtBuild(){
   head.lastChild.textContent = (f.useSel ? 'выделенное на слое «' : 'слой «')+f.layer.name+'»'; box.append(head);
   const row=(label,key,fmt)=>{ const r=document.createElement('div'); r.className='er'; r.innerHTML='<label></label><div></div><span class="v"></span>'; r.firstChild.textContent=label;
     const v=r.lastChild, show=()=>v.textContent=fmt(t[key]); show();
-    hslider(r.children[1],{min:0,max:1,get:()=>t[key],set:x=>{ t[key]=x; show(); if(!filtRaf) filtRaf=requestAnimationFrame(filtPreview); }}); box.append(r); };
+    hslider(r.children[1],{min:0,max:1,get:()=>t[key],set:x=>{ t[key]=x; show(); if(!filtRaf) filtRaf=requestAnimationFrame(filtPreview); if (key==='vig') requestOverlay(); }}); box.append(r); };
   const pxf=()=>filtSigma(f.kind,t).toFixed(1)+' px', pc=x=>Math.round(x*100)+'%';
   if (f.kind==='lens'){ row('Радиус','r',()=>Math.round(lensPx(t.r))+' px'); row('Блики','bright',pc); row('Порог бликов','thr',x=>Math.round(x*100)+'%'); row('Кошачий глаз','cat',pc); row('Зерно','grain',pc);
     const sg=document.createElement('div'); sg.className='er'; sg.innerHTML='<label>Диафрагма</label><div class="seg"></div><span></span>';
@@ -3508,9 +3537,11 @@ function filtBuild(){
   else if (f.kind==='soft'){ const sg=x=>{ const v=Math.round((x-0.5)*200); return (v>0?'+':'')+v; };
     row('Мягкость','amt',pc); row('Радиус','r',()=>Math.round(filtSigma('soft',t))+' px'); row('Сияние','glow',pc);
     row('Температура','temp',sg); row('Оттенок','tint',sg); row('Насыщенность','sat',sg); row('Виньетка','vig',pc);
+    const vh=document.createElement('div'); vh.className='aih'; vh.style.cssText='font-size:11px;color:var(--muted);padding:2px 2px 6px';
+    vh.textContent='Овал на холсте — нетронутая зона: тяни внутри — двигать, за квадратики — ширина и высота, за край — размер'; box.append(vh);
     const rs=document.createElement('div'); rs.className='er'; rs.innerHTML='<label></label><div class="seg"><button>Сбросить</button><button>Только цвет</button></div><span></span>';
     const [b0,b1]=rs.querySelectorAll('button'); b1.title='убрать мягкость и сияние — останутся температура, оттенок, насыщенность и виньетка';
-    b0.onclick=()=>{ Object.assign(t, FILT_DEF.soft); filtBuild(); filtPreview(); };
+    b0.onclick=()=>{ Object.assign(t, JSON.parse(JSON.stringify(FILT_DEF.soft))); filtBuild(); filtPreview(); requestOverlay(); };
     b1.onclick=()=>{ t.amt=0; t.glow=0; filtBuild(); filtPreview(); }; box.append(rs); }
   else { row('Сила','amt',x=>Math.round(x*250)+'%'); row('Радиус','r',pxf); row('Порог','thr',x=>Math.round(x*40)); }
   const foot=document.createElement('div'); foot.className='eb'; const sp=document.createElement('span'); sp.style.flex='1';
@@ -3646,7 +3677,7 @@ async function filtApply(){
       if (doc!==D || filt!==f) throw new Error('gone'); }
     L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(work,r.x,r.y);
     pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); markDirty();
-    if (f.kind==='soft') try{ const o={}; for (const k of SOFT_KEYS) o[k]=f.t[k]; localStorage.setItem('proyavka.soft', JSON.stringify(o)); }catch(_){}
+    if (f.kind==='soft') try{ const o={ve:f.t.ve}; for (const k of SOFT_KEYS) o[k]=f.t[k]; localStorage.setItem('proyavka.soft', JSON.stringify(o)); }catch(_){}
   }catch(e){ if (e.message==='gone'){ busyChip(false); return; } console.error(e); toast('Не хватило памяти — попробуй с выделением'); }
   busyChip(false); filtClose(true);
 }
@@ -10296,7 +10327,7 @@ stage.addEventListener('pointerdown', e=>{
     const p=stagePos(e); touches.set(e.pointerId,{x:p[0],y:p[1],x0:p[0],y0:p[1]}); capture(e);
     clearTimeout(holdT);
     if (touches.size===1){
-      if (S.fingerDraw || (S.tool==='transform' && xf) || S.tool==='tap' || S.tool==='depth' || S.tool==='wand'){ fingerTool=true; toolDown(e,p); }
+      if (S.fingerDraw || (S.tool==='transform' && xf) || S.tool==='tap' || S.tool==='depth' || S.tool==='wand' || veHit(p,30)){ fingerTool=true; toolDown(e,p); }
       else { onePan={x:p[0],y:p[1],vx:view.x,vy:view.y,moved:false};
         holdT=setTimeout(()=>{ if(onePan&&!onePan.moved&&touches.size===1){ onePan.pick=true; eyeStart(p,true); } },320); }
       gesture={t0:Date.now(), max:1, moved:false, start:null};
@@ -10393,6 +10424,7 @@ let activeTool='brush', tmpMode=null;
 function toolDown(e,p){
   if (pup){ if (e.button===2) return; toolPtr=e.pointerId; activeTool='pup'; pupDown(e,p); return; }
   if (crop){ if (e.button===2) return; toolPtr=e.pointerId; activeTool='crop'; cropDown(p); return; }
+  if (veOn() && e.button!==2){ const h=veHit(p, e.pointerType==='touch'?30:14); if (h){ toolPtr=e.pointerId; activeTool='vig'; veDown(h,p); return; } } // №194
   if (sel && !xf && !edge && ['lasso','rect','wand','tap','patch'].includes(S.tool) && !altDown){ const [dx,dy]=toDoc(...p); if (dx<0||dy<0||dx>=doc.w||dy>=doc.h){ toolPtr=null; quickDeselect(); return; } }
   if (edge){ toast('Сначала примени или отмени край выделения'); toolPtr=null; return; }
   toolPtr=e.pointerId; hover=null; document.body.classList.add('tooling'); if (sel) selShy(true);
@@ -10427,6 +10459,7 @@ function toolMove(e){
   const t=activeTool;
   if (t==='pup'){ if (pup) pupMove(stagePos(e)); return; }
   if (t==='crop'){ if (crop) cropMove(stagePos(e), e.shiftKey); return; }
+  if (t==='vig'){ veMove(stagePos(e)); return; }
   if (lampDrag){ lampDragMove(stagePos(e)); return; }
   if (selMv.p){ const q=stagePos(e), [x,y]=toDoc(...q); if (!selMv.on && Math.hypot(q[0]-selMv.p[0],q[1]-selMv.p[1])>4) selMv.on=true;
     if (selMv.on && sel){ if (!selMv.cur){ selMv.cur=true; updateCursor(); } let dx=Math.round(x-selMv.x0), dy=Math.round(y-selMv.y0); if (e.shiftKey){ if (Math.abs(dx)>Math.abs(dy)) dy=0; else dx=0; } sel.mv={dx,dy}; requestOverlay(); } return; }
@@ -10575,7 +10608,7 @@ function toolUp(e){
   if (selMv.p){ const m=selMv; selMv={skip:false}; toolPtr=null;
     if (m.on && sel && sel.mv){ selShift(sel.mv.dx, sel.mv.dy); updateCursor(); return; }
     if (sel) delete sel.mv; selMv.skip=true; try{ toolDown(m.ev, m.p); }finally{ selMv.skip=false; } } // just a click inside: what the tool does on a click
-  const t=activeTool; toolPtr=null; if (t==='pup'){ activeTool=null; if (pup) pupUp(); return; } if (t==='crop'){ activeTool=null; cropUp(); return; } if (penHold){ clearTimeout(penHold.T); penHold=null; }
+  const t=activeTool; toolPtr=null; if (t==='pup'){ activeTool=null; if (pup) pupUp(); return; } if (t==='crop'){ activeTool=null; cropUp(); return; } if (t==='vig'){ activeTool=null; veUp(); return; } if (penHold){ clearTimeout(penHold.T); penHold=null; }
   if (srcDrag){ srcDrag=null; cloneOff=null; renderOverlay(); toast('Источник на месте. Рисуй карандашом',1300); }
   else if (t==='brush'||t==='eraser'||t==='clone'||t==='heal'||t==='spot'||t==='remove'||FX_TOOLS.includes(t)) strokeEnd(false);
   else if (t==='patch') patchUp();
@@ -10593,7 +10626,7 @@ function toolUp(e){
   if (e.pointerType!=='touch') hover=stagePos(e);
   renderOverlay();
 }
-function toolCancel(){ document.body.classList.remove('tooling'); selShy(false); toolPtr=null; if (pup) pup.drag=null; if(liqStroke) liqEnd(true); if(penHold){ clearTimeout(penHold.T); penHold=null; } if(eye) eyeEnd(true); srcDrag=null; gradDrag=null; if(patchDrag){ patchDrag=null; patchPrev=null; } if(t_patchLasso()) lassoPts=null; wandDrag=null; wandPrev=null; if(stroke) strokeEnd(true); lassoPts=null; rectSel=null; if(xf) xf.drag=null; requestRender(); }
+function toolCancel(){ document.body.classList.remove('tooling'); selShy(false); toolPtr=null; veDrag=null; if (pup) pup.drag=null; if(liqStroke) liqEnd(true); if(penHold){ clearTimeout(penHold.T); penHold=null; } if(eye) eyeEnd(true); srcDrag=null; gradDrag=null; if(patchDrag){ patchDrag=null; patchPrev=null; } if(t_patchLasso()) lassoPts=null; wandDrag=null; wandPrev=null; if(stroke) strokeEnd(true); lassoPts=null; rectSel=null; if(xf) xf.drag=null; requestRender(); }
 
 /* ============ Кадрирование (C), Размер холста (Ctrl+Alt+C), Размер изображения (Ctrl+Alt+I) — like Photoshop ============ */
 /* new canvas rw×rh whose top-left is (rx,ry) of the old one: crop, extend or both; one undo step */
@@ -11412,7 +11445,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-07 · №193 Софт-фокус: виньетка'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-07 · №194 Виньетка: овал нетронутой зоны'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

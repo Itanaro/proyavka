@@ -1527,7 +1527,16 @@ const steps = [
         filt.t.temp = 0.5; filt.t.vig = 1; filtPreview(); const vc = px(filt.prev, sx(3), sx(3));
         out.vignette = $('#filtbar').textContent.includes('Виньетка') && vc[0] < 40 && vc[0] > 25; // corners about −50 %, soft
         { const cy = Math.round(filt.ph / 2), cxp = Math.round(filt.pw / 2); const cc = px(filt.prev, cxp, cy); out.vigCentre = cc[0] >= 62; }
-        filt.t.vig = 0;
+        // №194 the untouched ellipse: inside — nothing, just outside — barely, corners — dark; drag inside moves it
+        filt.t.ve = { cx: 0.5, cy: 0.5, a: 0.3, b: 0.3 }; filtPreview(); renderOverlay();
+        const ins = px(filt.prev, Math.round(filt.pw * 0.5), Math.round(filt.ph * 0.5)), edge = px(filt.prev, Math.round(filt.pw * 0.82), Math.round(filt.ph * 0.5)), cor = px(filt.prev, sx(3), sx(3));
+        out.veInside = ins[0] >= 63; out.veSoftEdge = edge[0] >= 58; out.veCorner = cor[0] < 40;
+        { const m = viewM(), sp = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+          const h = veHit(sp(doc.w / 2, doc.h / 2), 14); out.veHitMove = !!h && h.k === 'm';
+          const hh = veHit(sp(doc.w * 0.8, doc.h / 2), 14); out.veHitA = !!hh && hh.k === 'a';
+          veDown(h, sp(doc.w / 2, doc.h / 2)); veMove(sp(doc.w / 2 + doc.w * 0.1, doc.h / 2)); veUp(); out.veMoved = Math.abs(filt.t.ve.cx - 0.6) < 0.01;
+          veDown(hh, sp(doc.w * 0.8, doc.h / 2)); veMove(sp(doc.w * 0.6 + doc.w * 0.2, doc.h / 2)); veUp(); out.veWidth = Math.abs(filt.t.ve.a - 0.2) < 0.01; }
+        filt.t.vig = 0; filt.t.ve = { cx: 0.5, cy: 0.5, a: 0.2, b: 0.24 };
         filt.t.temp = 0.8; const u0 = undoStack.length; await filtApply(); await nextFrame();
         const a = px(A.canvas, 30, 30); out.applied = !filt && undoStack.length === u0 + 1 && a[0] > a[2] + 3;
         out.remembered = JSON.parse(localStorage.getItem('proyavka.soft')).temp === 0.8;
