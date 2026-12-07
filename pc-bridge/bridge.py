@@ -601,12 +601,66 @@ def psf_new(body):
     (w, h), rgb = _psf_png2raw(j['img'], 'RGB'); (mw, mh), m = _psf_png2raw(j['mask'], 'L')
     if (mw, mh) != (w, h): return 400, {'error': 'маска и картинка разного размера'}
     jid = secrets.token_hex(6)
-    job = {'id': jid, 't': time.time(), 'prompt': str(j.get('prompt') or '')[:1000], 'w': w, 'h': h, 'rgb': rgb, 'mask': m,
+    r = [int(v) for v in (j.get('rect') or [0, 0, w, h])]; r[0] = max(0, min(w - 1, r[0])); r[1] = max(0, min(h - 1, r[1]))
+    r[2] = max(1, min(w - r[0], r[2])); r[3] = max(1, min(h - r[1], r[3]))
+    job = {'id': jid, 't': time.time(), 'prompt': str(j.get('prompt') or '')[:1000], 'w': w, 'h': h, 'rgb': rgb, 'mask': m, 'rect': r,
            'state': 'wait', 'msg': 'жду Фотошоп…', 'out': [], 'want': int(j.get('n') or 3), 'who': j.get('who', '')}
     with PSF['cv']:
         _psf_gc(); PSF['jobs'][jid] = job; PSF['queue'].append(jid); PSF['cv'].notify_all()
     p(time.strftime('%H:%M:%S'), f'Заливка Фотошопа: задание {w}×{h}', ('«' + job['prompt'][:40] + '»') if job['prompt'] else '(без слов)')
     return 200, {'id': jid}
+def _psf_add(j, raw, x, y, w, h, comp, tw=0, th=0):
+    """07.12: вариант (весь кадр или кусок со своим местом x,y) кладётся поверх исходного кадра и обрезается по рамке задания."""
+    from PIL import Image
+    import io
+    base = Image.frombytes('RGB', (j['w'], j['h']), j['rgb'])
+    v = Image.frombytes({3: 'RGB', 4: 'RGBA', 1: 'L'}[comp], (w, h), raw)
+    if tw and th and (tw, th) != (w, h): v = v.resize((tw, th), Image.LANCZOS)
+    if v.mode == 'RGBA': base.paste(v.convert('RGB'), (x, y), v.getchannel('A'))
+    else: base.paste(v.convert('RGB'), (x, y))
+    rx, ry, rw, rh = j['rect']; o = io.BytesIO(); base.crop((rx, ry, rx + rw, ry + rh)).save(o, 'PNG', compress_level=1)
+    j['out'].append(o.getvalue())
+
+# 07.12: Фотошоп во время заливки разворачивался поверх Проявки. Был свёрнут — держим свёрнутым; забрал фокус — отдаём обратно.
+def _ps_windows():
+    import ctypes, ctypes.wintypes as wt
+    u = ctypes.windll.user32; k = ctypes.windll.kernel32; res = []
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+    def cb(hw, _l):
+        if not u.IsWindowVisible(hw) or u.GetWindow(hw, 4): return True  # видимые и не «чьи-то» (диалоги)
+        pid = wt.DWORD(); u.GetWindowThreadProcessId(hw, ctypes.byref(pid))
+        hp = k.OpenProcess(0x1000, False, pid.value)
+        if hp:
+            buf = ctypes.create_unicode_buffer(520); n = wt.DWORD(520)
+            if k.QueryFullProcessImageNameW(hp, 0, buf, ctypes.byref(n)) and buf.value.lower().endswith('photoshop.exe'): res.append(hw)
+            k.CloseHandle(hp)
+        return True
+    u.EnumWindows(cb, 0); return res
+def psf_guard(j):
+    if os.name != 'nt': return
+    try:
+        import ctypes; u = ctypes.windll.user32
+        u.GetForegroundWindow.restype = ctypes.c_void_p
+        ws = _ps_windows()
+        if not ws: return
+        was_min = all(u.IsIconic(w) for w in ws); fg = u.GetForegroundWindow(); fg_ps = fg in [int(w or 0) for w in ws]
+        end = None; n = 0
+        while True:
+            if j['state'] != 'work' and end is None: end = time.time() + 2.5
+            if end and time.time() > end: break
+            if time.time() - j['t'] > 400: break
+            cur = u.GetForegroundWindow(); ws = _ps_windows() if n % 10 == 0 else ws; n += 1
+            for w in ws:
+                if was_min and not u.IsIconic(w):
+                    u.ShowWindow(w, 6 if cur == int(w or 0) else 7)  # свернуть; если он в фокусе — фокус уйдёт обратно на прежнее окно
+                    j['hid'] = j.get('hid', 0) + 1
+            if not was_min and not fg_ps and fg and cur != fg and cur in [int(w or 0) for w in ws]:
+                try: u.SetForegroundWindow(ctypes.c_void_p(fg))
+                except Exception: pass
+            time.sleep(0.12)
+        if j.get('hid'): p(time.strftime('%H:%M:%S'), f'Заливка Фотошопа: Фотошоп пытался развернуться — свернула ({j["hid"]})')
+    except Exception as e: p('Заливка Фотошопа: окно —', e)
+
 def psf_status(jid, since):
     j = PSF['jobs'].get(jid)
     if not j: return 404, {'error': 'задание потерялось (мост перезапускался?)'}
@@ -648,7 +702,8 @@ class PSH(BaseHTTPRequestHandler):  # только для плагина в Фо
             j = jid and PSF['jobs'].get(jid)
             if not j: return self.reply(204)
             j['state'] = 'work'; j['msg'] = 'Фотошоп взял задание…'
-            return self.reply(200, {'id': j['id'], 'prompt': j['prompt'], 'w': j['w'], 'h': j['h'], 'want': j['want']})
+            __import__('threading').Thread(target=psf_guard, args=(j,), daemon=True).start()
+            return self.reply(200, {'id': j['id'], 'prompt': j['prompt'], 'w': j['w'], 'h': j['h'], 'want': j['want'], 'rect': j['rect']})
         parts = path.strip('/').split('/')
         if len(parts) != 3 or parts[0] != 'psfill': return self.reply(404, {})
         act, jid = parts[1], parts[2]
@@ -669,8 +724,10 @@ class PSH(BaseHTTPRequestHandler):  # только для плагина в Фо
             return self.reply(200, {'state': j['state']})
         if act == 'put':  # один вариант: сырые байты RGB(A) w×h
             try:
-                w = int(q['w'][0]); h = int(q['h'][0]); comp = int((q.get('c') or ['3'])[0])
-                j['out'].append(_psf_raw2png(body, w, h, comp))
+                g = lambda k, d=0: int(float((q.get(k) or [d])[0]))
+                w = g('w'); h = g('h'); comp = g('c', 3)
+                if len(body) != w * h * comp: raise ValueError(f'пришло {len(body)} байт вместо {w * h * comp}')
+                _psf_add(j, body, g('x'), g('y'), w, h, comp, g('tw'), g('th'))
                 if j['state'] == 'work': j['msg'] = f'готово вариантов: {len(j["out"])}'
                 return self.reply(200, {'ok': True, 'state': j['state']})
             except Exception as e: return self.reply(400, {'error': str(e)})

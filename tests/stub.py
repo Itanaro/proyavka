@@ -35,10 +35,11 @@ def fake_ps(jid):   # the plugin: takes the job, «fills» the selection with bl
     with BRIDGE.PSF['cv']:
         if jid in BRIDGE.PSF['queue']: BRIDGE.PSF['queue'].remove(jid)
     j = BRIDGE.PSF['jobs'][jid]; j['state'] = 'work'; j['msg'] = 'Фотошоп: генеративная заливка…'; _t.sleep(0.6)
-    im = Image.frombytes('RGB', (j['w'], j['h']), j['rgb']); m = Image.frombytes('L', (j['w'], j['h']), j['mask'])
-    im.paste(Image.new('RGB', im.size, (30, 60, 220)), (0, 0), m)
-    if j['state'] == 'work':
-        j['out'].append(BRIDGE._psf_raw2png(im.tobytes(), j['w'], j['h'], 3)); j['state'] = 'done'; j['msg'] = 'готово'
+    m = Image.frombytes('L', (j['w'], j['h']), j['mask']); x0, y0, x1, y1 = m.getbbox() or (0, 0, 8, 8)
+    for i, col in enumerate([(30, 60, 220, 255), (30, 200, 60, 255)]):   # two variants, each only over the selection box, like layers inside the generative layer
+        v = Image.new('RGBA', (x1 - x0, y1 - y0), col)
+        if j['state'] == 'work': BRIDGE._psf_add(j, v.tobytes(), x0, y0, v.width, v.height, 4)
+    if j['state'] == 'work': j['state'] = 'done'; j['msg'] = 'готово'
    # №115: «Automatic1111 не запущен», пока тест не попросит запуск
 
 def png_b64(img):
@@ -128,7 +129,7 @@ class H(BaseHTTPRequestHandler):
                 if PS['on']: BRIDGE.PSF['seen'] = __import__('time').time()
                 code, r = BRIDGE.psf_new(raw)
                 if code == 200:
-                    with LOCK: LOG.append({'kind': 'psfill', 'prompt': json.loads(raw).get('prompt')})
+                    with LOCK: jj = BRIDGE.PSF['jobs'][r['id']]; LOG.append({'kind': 'psfill', 'prompt': json.loads(raw).get('prompt'), 'w': jj['w'], 'h': jj['h'], 'rect': jj['rect']})
                     threading.Thread(target=fake_ps, args=(r['id'],), daemon=True).start()
                 return self._send(code, r)
             if p.startswith('/k/test/psfill/cancel/'): return self._send(*BRIDGE.psf_cancel(p.rsplit('/', 1)[-1]))

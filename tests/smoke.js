@@ -424,10 +424,12 @@ const steps = [
       await page.evaluate(() => document.getElementById('genPS').click());
       await until(page, () => genCfg.fillPS === true, null, 5000, 'переключатель Фотошопа');
       await page.evaluate(() => { gen.editing = true; gen.prompt = 'фонарь'; genGo(); });
-      await until(page, () => gen && !gen.busy && gen.variants.length === 1, null, 20000, 'вариант из Фотошопа');
+      await until(page, () => gen && !gen.busy && gen.variants.length === 2, null, 20000, 'два варианта из Фотошопа');
       const log = (await (await page.request.get(STUB + '/_log')).json());
       check(log.some(x => x.kind === 'psfill' && x.prompt === 'фонарь') && !log.some(x => x.kind === 'image'), 'задание ушло не в Фотошоп (или ещё и в облако): ' + JSON.stringify(log).slice(0, 200));
-      check(await page.evaluate(() => { const L = gen.layer, P = gen.prep, c = L.ctx.getImageData(P.r.x + P.r.w / 2 | 0, P.r.y + P.r.h / 2 | 0, 1, 1).data; return c[2] > 150 && c[0] < 90 && !!L.mask && /Фотошоп/.test(document.getElementById('genbar').textContent); }), 'синий «ответ Фотошопа» не лёг в слой с маской или нет подписи у счётчика');
+      const pj = log.find(x => x.kind === 'psfill'), dims = await page.evaluate(() => [doc.w, doc.h, gen.prep.r.x, gen.prep.r.y, gen.prep.r.w, gen.prep.r.h]);
+      check(pj && pj.w === dims[0] && pj.h === dims[1] && pj.rect.join() === dims.slice(2).join(), 'в Фотошоп ушёл не весь кадр или не та рамка: ' + JSON.stringify(pj) + ' / ' + dims.join());
+      check(await page.evaluate(() => { const L = gen.layer, P = gen.prep; genPick(0); const c0 = L.ctx.getImageData(P.r.x + P.r.w / 2 | 0, P.r.y + P.r.h / 2 | 0, 1, 1).data; genPick(1); const c1 = L.ctx.getImageData(P.r.x + P.r.w / 2 | 0, P.r.y + P.r.h / 2 | 0, 1, 1).data; return c0[2] > 150 && c0[0] < 90 && c1[1] > 150 && c1[2] < 120 && !!L.mask && /Фотошоп/.test(document.getElementById('genbar').textContent); }), 'синий «ответ Фотошопа» не лёг в слой с маской или нет подписи у счётчика');
       await page.request.post(STUB + '/_psfill1');
       await page.evaluate(() => { genCfg.fillPS = false; genCfg.sdUrl = ''; genSave(); genCancel(); deselect(); });
   }},

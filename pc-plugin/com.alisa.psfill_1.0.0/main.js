@@ -5,7 +5,7 @@
 // иначе — набор по умолчанию.
 const { app, core, action, imaging } = require("photoshop");
 const { batchPlay } = action;
-const VER = "1.0.1";
+const VER = "1.1.0";
 const BASE = "http://127.0.0.1:7862/psfill";
 const SRGB = "sRGB IEC61966-2.1";
 
@@ -186,23 +186,57 @@ async function runJob(job) {
     }
     if (doc.layers.length <= layerCount) throw new Error("заливка не появилась за 3 минуты");
 
-    // 4) забираем картинку (сведённую, в sRGB) и описание слоя — для настройки вариантов
-    let out = null;
-    await core.executeAsModal(async () => {
-      try {
-        const gl = doc.activeLayers[0];
-        const d = await batchPlay([{ _obj: "get", _target: [{ _ref: "layer", _id: gl.id }], _options: { dialogOptions: "dontDisplay" } }], {});
-        post("/spy/" + job.id, { t: new Date().toISOString(), name: "_ourLayer", layerName: gl.name, desc: d && d[0] }).catch(() => {});
-      } catch (e) { /* только для настройки */ }
-      const px = await imaging.getPixels({ documentID: doc.id, componentSize: 8, colorSpace: "RGB", colorProfile: SRGB, applyAlpha: true });
-      const id = px.imageData;
-      out = { data: await id.getData({ chunky: true }), w: id.width, h: id.height, c: id.components };
+    // 4) варианты: Фотошоп держит их внутри слоя генерации (смарт-объект generative.psb). Открываем его содержимое
+    //    и забираем каждый слой-вариант со своим местом в кадре; не вышло — сведённая картинка (тот вариант, что виден).
+    const outs = []; const R = job.rect || [0, 0, W, H];
+    const grab = async (docID, layerID) => {
+      const o = { documentID: docID, componentSize: 8, colorSpace: "RGB", colorProfile: SRGB };
+      if (layerID) o.layerID = layerID; else { o.applyAlpha = true; o.sourceBounds = { left: R[0], top: R[1], right: R[0] + R[2], bottom: R[1] + R[3] }; }
+      const px = await imaging.getPixels(o), id = px.imageData, sb = px.sourceBounds || { left: 0, top: 0 };
+      const data = await id.getData({ chunky: true }); const res = { data, w: id.width, h: id.height, c: id.components, x: sb.left || 0, y: sb.top || 0 };
       try { id.dispose(); } catch (e) { /* ignore */ }
+      return res;
+    };
+    await core.executeAsModal(async () => {
+      let d = null;
+      try {
+        const g = await batchPlay([{ _obj: "get", _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }], _options: { dialogOptions: "dontDisplay" } }], {});
+        d = g && g[0];
+      } catch (e) { d = null; }
+      const tf = d && d.smartObjectMore && d.smartObjectMore.transform;
+      if (d && d.smartObject && tf && tf.length === 8) {
+        const xs = [tf[0], tf[2], tf[4], tf[6]], ys = [tf[1], tf[3], tf[5], tf[7]];
+        const fx = Math.round(Math.min(...xs)), fy = Math.round(Math.min(...ys)), fw = Math.round(Math.max(...xs)) - fx, fh = Math.round(Math.max(...ys)) - fy;
+        let sd = null;
+        try {
+          await batchPlay([{ _obj: "placedLayerEditContents", _options: { dialogOptions: "dontDisplay" } }], {});
+          sd = app.activeDocument;
+          if (!sd || sd.id === doc.id) throw new Error("содержимое не открылось");
+          const flat = [], walk = ls => { for (const l of ls) { if (l.layers && l.layers.length) walk(l.layers); else flat.push(l); } };
+          walk(sd.layers);
+          post("/spy/" + job.id, { t: new Date().toISOString(), name: "_psbLayers", desc: { w: sd.width, h: sd.height, frame: [fx, fy, fw, fh], layers: flat.map(l => ({ id: l.id, name: l.name, kind: l.kind, visible: l.visible, b: l.bounds && [l.bounds.left, l.bounds.top, l.bounds.right, l.bounds.bottom] })) } }).catch(() => {});
+          const kx = fw / sd.width, ky = fh / sd.height;
+          for (const l of flat) {
+            if (outs.length >= 4) break;
+            try {
+              const v = await grab(sd.id, l.id);
+              if (!v.w || !v.h) continue;
+              outs.push(Object.assign(v, { x: Math.round(fx + v.x * kx), y: Math.round(fy + v.y * ky), tw: Math.round(v.w * kx), th: Math.round(v.h * ky), name: l.name }));
+            } catch (e) { log("вариант «" + l.name + "» не взяла: " + e.message); }
+          }
+        } catch (e) { log("варианты внутри слоя: " + e.message); }
+        finally { if (sd && sd.id !== doc.id) { try { await sd.closeWithoutSaving(); } catch (e) { /* ignore */ } } }
+      } else post("/spy/" + job.id, { t: new Date().toISOString(), name: "_ourLayer", desc: d }).catch(() => {});
+      if (outs.length < 2) { outs.length = 0; outs.push(await grab(doc.id, 0)); } // один слой внутри — значит, вариант один: берём, как видно
     }, { commandName: "Заливка для Проявки: результат" });
 
-    const body = out.data.buffer.slice(out.data.byteOffset, out.data.byteOffset + out.data.byteLength);
-    const r = await fetch(BASE + "/put/" + job.id + "?w=" + out.w + "&h=" + out.h + "&c=" + out.c, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body });
-    if (!r.ok) throw new Error("мост не принял картинку: " + r.status);
+    for (const o of outs) {
+      const body = o.data.buffer.slice(o.data.byteOffset, o.data.byteOffset + o.data.byteLength);
+      const q = "?w=" + o.w + "&h=" + o.h + "&c=" + o.c + "&x=" + o.x + "&y=" + o.y + (o.tw ? "&tw=" + o.tw + "&th=" + o.th : "");
+      const r = await fetch(BASE + "/put/" + job.id + q, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body });
+      if (!r.ok) throw new Error("мост не принял картинку: " + r.status + " " + (await r.text()).slice(0, 120));
+    }
+    used += ", вариантов " + outs.length;
     await post("/done/" + job.id, {});
     log("готово за " + Math.round((Date.now() - t0) / 1000) + " с (" + used + ")");
   } catch (e) {

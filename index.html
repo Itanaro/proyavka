@@ -4226,11 +4226,13 @@ async function psFill(g, P){
   const words=String(g.prompt||'').trim(); let id=null;
   g.busy='отправляю в Фотошоп…'; genBuild();
   if (!g.softMask && P.orig) g.softMask=genSoftMask(P, words);
-  const k=Math.min(1, 4096/Math.max(P.r.w,P.r.h)), w=Math.max(16,Math.round(P.r.w*k)), h=Math.max(16,Math.round(P.r.h*k));
-  const img=mk(w,h), ix=ctx2(img); ix.fillStyle='#fff'; ix.fillRect(0,0,w,h); ix.imageSmoothingQuality='high'; ix.drawImage(P.orig,0,0,w,h);
-  const m=mk(w,h), mx=ctx2(m); mx.imageSmoothingQuality='high'; mx.drawImage(P.selC,0,0,w,h); // the selection's own alpha — the bridge reads it as the mask
+  // 07.12: the whole frame goes, like Photoshop's own fill sees it (a crop gave a different picture); back comes only the piece P.r
+  const k=Math.min(1, 6144/Math.max(doc.w,doc.h)), w=Math.max(16,Math.round(doc.w*k)), h=Math.max(16,Math.round(doc.h*k));
+  const img=mk(w,h), ix=ctx2(img); ix.fillStyle='#fff'; ix.fillRect(0,0,w,h); ix.imageSmoothingQuality='high'; ix.drawImage(compositeRegion({x:0,y:0,w:doc.w,h:doc.h},w,h),0,0);
+  const m=mk(w,h), mx=ctx2(m); mx.imageSmoothingQuality='high'; mx.drawImage(g.selMask||sel.mask,0,0,w,h); // the selection's own alpha — the bridge reads it as the mask
+  const rect=[Math.floor(P.r.x*k), Math.floor(P.r.y*k), Math.max(1,Math.round(P.r.w*k)), Math.max(1,Math.round(P.r.h*k))];
   try{
-    const j=await (await sdFetch('/psfill/job',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({img:dataURL(img,'image/png'), mask:dataURL(m,'image/png'), prompt:words, who:IS_DESK?'ПК':'iPad'})},120000)).json();
+    const j=await (await sdFetch('/psfill/job',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({img:dataURL(img,'image/png'), mask:dataURL(m,'image/png'), prompt:words, rect, who:IS_DESK?'ПК':'iPad'})},120000)).json();
     id=j.id; let since=0, last='';
     const t0=Date.now();
     for (;;){
@@ -11257,7 +11259,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-07 · №187 Заливка через Фотошоп'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-07 · №188 Фотошоп: весь кадр и все варианты'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
