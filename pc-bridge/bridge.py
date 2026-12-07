@@ -696,6 +696,7 @@ class PSH(BaseHTTPRequestHandler):  # только для плагина в Фо
         n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else b''
         if path == '/psfill/alive':  # 07.12: для пульта — только смотрит, плагином не считается
             return self.reply(200, {'ps': _psf_alive(), 'ver': PSF['ver'], 'busy': bool(PSF['queue'])})
+        if not _psf_alive(): p('Заливка Фотошопа: плагин на связи (' + path.rsplit('/', 1)[-1] + ')')
         PSF['seen'] = time.time()
         if path == '/psfill/hello':
             PSF['ver'] = (q.get('v') or [''])[0]; return self.reply(200, {'ok': True, 'bridge': True})
