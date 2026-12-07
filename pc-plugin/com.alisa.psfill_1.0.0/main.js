@@ -5,7 +5,7 @@
 // иначе — набор по умолчанию.
 const { app, core, action, imaging } = require("photoshop");
 const { batchPlay } = action;
-const VER = "1.0.0";
+const VER = "1.0.1";
 const BASE = "http://127.0.0.1:7862/psfill";
 const SRGB = "sRGB IEC61966-2.1";
 
@@ -98,6 +98,17 @@ async function putRGB(docID, layerID, buf, W, H) {
   try { await imaging.putPixels({ documentID: docID, layerID, imageData: id, replace: true }); }
   finally { try { id.dispose(); } catch (e) { /* ignore */ } }
 }
+// новый обычный слой; id и тип — у самого Фотошопа (не из DOM-кэша)
+async function newPixelLayer(name) {
+  await batchPlay([{ _obj: "make", _target: [{ _ref: "layer" }], using: { _obj: "layer", name } }], {});
+  const g = await batchPlay([{ _obj: "get", _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }], _options: { dialogOptions: "dontDisplay" } }], {});
+  const d = g && g[0] || {};
+  if (d.layerKind !== undefined && d.layerKind !== 1) {
+    post("/spy/x", { t: new Date().toISOString(), name: "_badLayer", desc: { layerKind: d.layerKind, name: d.name, layerID: d.layerID, artboardEnabled: d.artboardEnabled } }).catch(() => {});
+    throw new Error("слой «" + name + "» вышел не обычным (тип " + d.layerKind + ")");
+  }
+  return d.layerID;
+}
 async function jobState(job, msg) {
   try { const r = await post("/state/" + job.id, { msg }); const j = await r.json(); return j.state; } catch (e) { return "work"; }
 }
@@ -116,20 +127,34 @@ async function runJob(job) {
     for (let i = 0, j = 0; i < mask.length; i++, j += 3) m3[j] = m3[j + 1] = m3[j + 2] = mask[i];
     try { prevID = app.activeDocument ? app.activeDocument.id : null; } catch (e) { prevID = null; }
 
-    // 1) документ с куском кадра и выделением
+    // 1) документ с куском кадра и выделением (1.0.1: без монтажных областей, id слоя — из самого Фотошопа)
+    let step = "";
     await core.executeAsModal(async () => {
-      doc = await app.documents.add({ width: W, height: H, resolution: 72, mode: "RGBColorMode", fill: "white", name: "Проявка — заливка", colorProfile: SRGB });
-      await batchPlay([{ _obj: "make", _target: [{ _ref: "layer" }], using: { _obj: "layer", name: "кадр" } }], {});
-      picID = doc.activeLayers[0].id;
-      await putRGB(doc.id, picID, rgb, W, H);
-      // выделение = яркость маски: временный слой с маской сверху, Ctrl+клик по RGB, слой удаляем
-      await batchPlay([{ _obj: "make", _target: [{ _ref: "layer" }], using: { _obj: "layer", name: "маска" } }], {});
-      const mID = doc.activeLayers[0].id;
-      await putRGB(doc.id, mID, m3, W, H);
-      await batchPlay([{ _obj: "set", _target: [{ _ref: "channel", _property: "selection" }], to: { _ref: "channel", _enum: "channel", _value: "RGB" } }], {});
-      await batchPlay([{ _obj: "delete", _target: [{ _ref: "layer", _id: mID }] }], {});
-      await batchPlay([{ _obj: "select", _target: [{ _ref: "layer", _id: picID }], makeVisible: false }], {});
-      layerCount = doc.layers.length;
+      try {
+        step = "новый документ";
+        let r = await batchPlay([{ _obj: "make", new: { _obj: "document", name: "Проявка — заливка", artboard: false, autoPromoteBackgroundLayer: false,
+          mode: { _class: "RGBColorMode" }, width: { _unit: "distanceUnit", _value: W }, height: { _unit: "distanceUnit", _value: H },
+          resolution: { _unit: "densityUnit", _value: 72 }, pixelScaleFactor: 1, fill: { _enum: "fill", _value: "white" }, depth: 8, profile: SRGB },
+          _options: { dialogOptions: "dontDisplay" } }], {});
+        if (errOf(r)) {
+          log("документ batchPlay: " + errOf(r) + " — пробую по-другому");
+          await app.documents.add({ width: W, height: H, resolution: 72, mode: "RGBColorMode", fill: "white", name: "Проявка — заливка" });
+        }
+        doc = app.activeDocument;
+        if (doc.width !== W || doc.height !== H) log("размер документа " + doc.width + "×" + doc.height + " вместо " + W + "×" + H);
+        picID = await newPixelLayer("кадр");
+        step = "картинка в слой";
+        await putRGB(doc.id, picID, rgb, W, H);
+        // выделение = яркость маски: временный слой с маской сверху, Ctrl+клик по RGB, слой удаляем
+        step = "слой маски";
+        const mID = await newPixelLayer("маска");
+        await putRGB(doc.id, mID, m3, W, H);
+        step = "выделение";
+        await batchPlay([{ _obj: "set", _target: [{ _ref: "channel", _property: "selection" }], to: { _ref: "channel", _enum: "channel", _value: "RGB" } }], {});
+        await batchPlay([{ _obj: "delete", _target: [{ _ref: "layer", _id: mID }] }], {});
+        await batchPlay([{ _obj: "select", _target: [{ _ref: "layer", _id: picID }], makeVisible: false }], {});
+        layerCount = doc.layers.length;
+      } catch (e) { throw new Error(step + ": " + (e && e.message || e)); }
     }, { commandName: "Заливка для Проявки: кадр" });
 
     if (await jobState(job, "Фотошоп: генеративная заливка…") === "cancel") throw new Error("cancel");
