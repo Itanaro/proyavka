@@ -5,7 +5,7 @@
 // иначе — набор по умолчанию.
 const { app, core, action, imaging } = require("photoshop");
 const { batchPlay } = action;
-const VER = "1.1.1";
+const VER = "1.2.0";
 const BASE = "http://127.0.0.1:7862/psfill";
 const SRGB = "sRGB IEC61966-2.1";
 
@@ -213,10 +213,27 @@ async function runJob(job) {
         const fx = Math.round(Math.min(...xs)), fy = Math.round(Math.min(...ys)), fw = Math.round(Math.max(...xs)) - fx, fh = Math.round(Math.max(...ys)) - fy;
         let sd = null;
         try {
+          // а) что внутри слоя генерации — по JSON документа (способ с форума разработчиков Adobe, авг. 2025)
+          try {
+            const jr = await batchPlay([{ _obj: "get", _target: [{ _property: "json" }, { _ref: "document", _id: doc.id }], layerID: d.layerID,
+              expandSmartObjects: true, layerInfo: true, _options: { dialogOptions: "silent" } }], {});
+            const js = jr && jr[0] && jr[0].json ? JSON.parse(jr[0].json) : null;
+            const L = js && js.layers && js.layers.find(l => l.id === d.layerID) || (js && js.layers && js.layers[0]);
+            post("/spy/" + job.id, { t: new Date().toISOString(), name: "_genJson", desc: L || { raw: short(jr, 3000) } }).catch(() => {});
+          } catch (e) { post("/spy/" + job.id, { t: new Date().toISOString(), name: "_genJson", desc: { error: String(e && e.message || e) } }).catch(() => {}); }
+          // б) открыть содержимое; ФШ 2027 на слое генерации это не даёт — тогда «Экспортировать содержимое» во временный файл и открыть его
           crumb(job, "открываю содержимое слоя");
           // silent: при отказе Фотошоп не показывает окно ошибки (оно вытаскивало его вперёд и стопорило задание)
-          const er = errOf(await batchPlay([{ _obj: "placedLayerEditContents", _options: { dialogOptions: "silent" } }], {}));
-          if (er) throw new Error("содержимое не открылось: " + er);
+          let er = errOf(await batchPlay([{ _obj: "placedLayerEditContents", _options: { dialogOptions: "silent" } }], {}));
+          if (er) {
+            crumb(job, "редактировать нельзя (" + er + "), экспортирую содержимое");
+            const lfs = require("uxp").storage.localFileSystem;
+            const tmp = await lfs.getTemporaryFolder(); const f = await tmp.createFile("psfill-generative.psb", { overwrite: true });
+            er = errOf(await batchPlay([{ _obj: "placedLayerExportContents", null: { _path: lfs.createSessionToken(f), _kind: "local" }, _options: { dialogOptions: "silent" } }], {}));
+            if (er) throw new Error("содержимое не экспортировалось: " + er);
+            crumb(job, "экспорт готов, открываю");
+            await app.open(f);
+          }
           crumb(job, "содержимое открыто");
           sd = app.activeDocument;
           if (!sd || sd.id === doc.id) throw new Error("содержимое не открылось");
