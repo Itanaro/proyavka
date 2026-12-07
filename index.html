@@ -1374,9 +1374,10 @@ function newLayer(name, fillWhite){
   if (fillWhite){ x.fillStyle='#fff'; x.fillRect(0,0,doc.w,doc.h); }
   return { id: uid++, name, canvas:c, ctx:x, visible:true, opacity:1, blend:'source-over', mask:null, parent:null, dirty:true };
 }
-function newMask(L, fromSel){
+function newMask(L, fromSel, hide){ // №192 hide: Alt+click «+ Маска» — black mask (with a selection — inverted, like Photoshop)
   const c = mk(doc.w, doc.h), x = ctx2(c);
-  if (fromSel && sel){ x.drawImage(sel.mask,0,0); }
+  if (hide){ if (sel){ x.fillStyle='#fff'; x.fillRect(0,0,doc.w,doc.h); x.globalCompositeOperation='destination-out'; x.drawImage(sel.mask,0,0); x.globalCompositeOperation='source-over'; } }
+  else if (fromSel && sel){ x.drawImage(sel.mask,0,0); }
   else { x.fillStyle='#fff'; x.fillRect(0,0,doc.w,doc.h); }
   return { canvas:c, ctx:x, enabled:true };
 }
@@ -6908,9 +6909,10 @@ function dupLayer(){
   if (s.mask){ L.mask=newMask(L); L.mask.ctx.clearRect(0,0,doc.w,doc.h); L.mask.ctx.drawImage(s.mask.canvas,0,0); L.mask.enabled=s.mask.enabled; }
   insertLayer(L, doc.active+1, 'Слой скопирован');
 }
-function toggleMask(){
+function toggleMask(hide){
   const L=AL();
-  if (!L.mask){ const m=newMask(L, !!sel); L.mask=m; doc.editMask=true; pushHist({undo(){L.mask=null;doc.editMask=false;},redo(){L.mask=m;}}); if(sel) deselect(); toast('Маска добавлена: чёрный скрывает, белый и ластик возвращают',3200); }
+  if (!L.mask){ const had=!!sel, m=newMask(L, had, !!hide); L.mask=m; doc.editMask=true; pushHist({undo(){L.mask=null;doc.editMask=false;},redo(){L.mask=m;}}); if(sel) deselect();
+    toast(hide ? (had ? 'Чёрная маска: выделенное скрыто, остальное видно' : 'Чёрная маска: слой скрыт, белая кисть проявляет') : 'Маска добавлена: чёрный скрывает, белый и ластик возвращают',3200); }
   layersChanged(); requestRender();
 }
 function invertMask(){
@@ -7185,7 +7187,14 @@ $('#lyAdd').onclick=()=>insertLayer(newLayer('Слой '+(doc.layers.filter(x=>!
 $('#lyGroup').onclick=makeGroup;
 $('#lyDup').onclick=dupLayer; $('#lyDel').onclick=deleteLayer; $('#lyMore').onclick=e=>{ if (!$('#lyCtx').hidden){ $('#lyCtx').hidden=true; return; } const r=e.currentTarget.getBoundingClientRect(); layerMore(r.left, r.bottom+4); };
 $('#lyMerge').onclick=mergeDown; 
-$('#lyMask').onclick=e=>{ if(!AL().mask){ toggleMask(); return; } if (!$('#lyCtx').hidden && $('#lyCtx .aih[data-mm]')){ $('#lyCtx').hidden=true; return; } openMaskMenu(0,0,e.currentTarget); };
+/* №192 Alt+click (PC) or a long press (iPad) on «+ Маска» — the mask comes black, like Photoshop */
+{ const b=$('#lyMask'); let t=0, fired=false; const stop=()=>{ clearTimeout(t); t=0; };
+  b.addEventListener('pointerdown',()=>{ fired=false; stop(); if (!doc || AL().mask) return; t=setTimeout(()=>{ t=0; if (!AL().mask){ fired=true; toggleMask(true); try{navigator.vibrate&&navigator.vibrate(15);}catch(e){} } },550); });
+  for (const ev of ['pointerup','pointerleave','pointercancel']) b.addEventListener(ev,stop);
+  b.addEventListener('contextmenu',e=>{ if (fired||t) e.preventDefault(); });
+  b._lpFired=()=>{ const f=fired; fired=false; return f; };
+  setTimeout(()=>{ b.title = IS_DESK ? 'Alt+клик — чёрная маска (скрыть всё / скрыть выделенное)' : 'Долгое нажатие — чёрная маска'; },0); }
+$('#lyMask').onclick=e=>{ if ($('#lyMask')._lpFired()) return; if(!AL().mask){ toggleMask(e.altKey); return; } if (!$('#lyCtx').hidden && $('#lyCtx .aih[data-mm]')){ $('#lyCtx').hidden=true; return; } openMaskMenu(0,0,e.currentTarget); };
 function openMaskMenu(x, y, anchor){ // №152: a compact menu at the mask (was a full-screen window); «Применить к слою» first
   const L=AL(); if (!L || !L.mask) return; const onMask=doc.editMask, g=isGroup(L), m=$('#lyCtx'); m.textContent='';
   const head=document.createElement('div'); head.className='aih'; head.dataset.mm='1'; head.textContent=(g?'Маска группы':'Маска')+' «'+L.name+'»'+(L.mask.enabled?'':' · выключена'); m.append(head);
@@ -11397,7 +11406,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-07 · №191 Софт-фокус'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-07 · №192 Чёрная маска'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
