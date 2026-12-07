@@ -127,6 +127,24 @@ const steps = [
       await page.evaluate(() => { undo(); undo(); });
   }},
 
+  { name: 'Без лишнего ✓: следующее действие применяет трансформ, марионетку и заливку (№189)', run: async page => {
+      const r = await page.evaluate(() => { const out = {};
+        const L = newLayer('Авто'); L.ctx.fillStyle = '#f00'; L.ctx.fillRect(200, 200, 40, 40); insertLayer(L, doc.active + 1);
+        const h0 = undoStack.length; beginTransform(); xf.cx += 30; setTool('lasso');
+        out.xf = !xf && S.tool === 'lasso' && undoStack.length === h0 + 1 && AL().ctx.getImageData(255, 215, 1, 1).data[3] > 0;
+        beginTransform(); xf.cx += 5; out.menu = !panelBusy() && !xf;
+        const n0 = doc.layers.length; const G = newLayer('Заливка'); insertLayer(G, doc.active + 1);
+        gen = { prompt: '', variants: [mk(4, 4)], idx: 0, layer: G, backend: 'cloud' }; document.getElementById('genbar').hidden = false;
+        out.gen = !panelBusy() && !gen && doc.layers.includes(G) && doc.layers.length === n0 + 1 && document.getElementById('genbar').hidden;
+        gen = { prompt: '', variants: [], idx: -1, layer: null, backend: 'cloud', busy: 'Генерирую…' };
+        out.busy = panelBusy() === true && !!gen; gen = null; document.getElementById('genbar').hidden = true;
+        undo(); undo(); undo(); undo(); return out; });
+      check(r.xf, 'другой инструмент не применил трансформ: ' + JSON.stringify(r));
+      check(r.menu, 'операция со слоями не применила трансформ: ' + JSON.stringify(r));
+      check(r.gen, 'заливка с вариантом не осталась слоем сама: ' + JSON.stringify(r));
+      check(r.busy, 'идущая генерация не должна обрываться: ' + JSON.stringify(r));
+  }},
+
   { name: 'Корректирующий слой и обтравка', run: async page => {
       await page.evaluate(() => { addAdj('curves'); });
       check(await page.evaluate(() => isAdj(AL())), 'кривые не добавились');

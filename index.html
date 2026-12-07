@@ -2424,7 +2424,7 @@ function selCut(){ // №151 Ctrl+X like Photoshop: the selected part goes to th
   toast('Вырезано · '+clip.c.width+'×'+clip.c.height+' · Ctrl+V — вставить на новый слой на то же место',1800); }
 function clipCopy(c){ const q=mk(c.width,c.height); ctx2(q).drawImage(c,0,0); return q; }
 function pasteClip(){ // new layer, in the place it was copied from
-  if (!doc || !clip) return; if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (!doc || !clip) return; if (!settle()) return;
   const L=newLayer(clip.name+' · копия'); L.ctx.drawImage(clip.c, clip.x, clip.y); L.parent=isGroup(AL())?AL():AL().parent; insertLayer(L, doc.active+1, 'Вставлено на новый слой'); }
 function selCopyToLayer(){
   if(!sel || !pixelOnly(false, true)) return; const src=AL();
@@ -2898,7 +2898,7 @@ function depHazeW(v,t,i){
 function depRadius(v,t,maxR){ const r=t.ref??depthMap.focusGuess; return maxR*smooth01(t.dof, t.dof+0.3, Math.abs(v-r)); }
 function depBg(v,t){ const r=t.ref??depthMap.focusGuess; return v < r-t.dof-0.04 ? 1 : 0; }
 async function depthOpen(){
-  if (!doc) return; if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (!doc) return; if (!settle()) return;
   try{ await depthCompute(); }
   catch(err){ if (err.message!=='cancel') console.error(err); busy(false);
     if (err.message==='cancel') toast('Загрузка модели отменена. Скачанные части сохранятся');
@@ -3455,8 +3455,9 @@ function filtBuild(){
 let mblur=null, mblurRaf=0; const MBLUR_MAX=250;
 const mblurPx = t => Math.round(t*t*MBLUR_MAX*10)/10, mblurT = px => Math.sqrt(clamp(px,0,MBLUR_MAX)/MBLUR_MAX);
 function maskBlurOpen(){
-  if (!doc) return; if (xf){ toast('Сначала примени или отмени трансформ'); return; }
-  if (mblur || edge || stroke || harm || filt || pup || crop || gen || (aip && !aiSettle())){ if (!mblur) toast('Сначала закрой открытую панель',2000); return; }
+  if (!doc) return; if (!settle()) return;
+  if (!mblur && !settle()) return; // №189
+  if (mblur || edge || stroke || harm || filt || pup || crop || gen || aip){ if (!mblur) toast('Сначала закрой открытую панель',2000); return; }
   if (dep) depthClose(); if (adjEdit) adjClose();
   const L=AL(); if (!L || !L.mask){ toast('У слоя нет маски'); return; }
   if (!L.mask.enabled){ toast('Маска выключена — включи её (Shift + клик по маске)',2400); return; }
@@ -3942,7 +3943,7 @@ function genNodeError(q){ try{ const e=q.error||{}, ne=Object.values(q.node_erro
   const t=(m ? (m.details||m.message) : (e.message||'')) || 'сервер отклонил задачу'; const J=JSON.stringify(q); if (/ArgosTranslate/.test(J) && /not found|does not exist|invalid prompt/i.test(J)) return 'на компьютере нет узла перевода — пиши по-английски или поставь AlekPet nodes'; return /not in|value_not_in_list/i.test(J) ? 'на компьютере нет нужной модели: '+t : t; }catch(_){ return 'сервер отклонил задачу'; } }
 
 function genOpen(backend){
-  if (!doc || !sel){ toast('Сначала выдели область'); return; } if (xf||filt||harm||dep||(typeof aip!=='undefined'&&aip)){ toast('Сначала закрой открытую панель'); return; }
+  if (!doc || !sel){ toast('Сначала выдели область'); return; } if (!settle()) return; if (!sel){ toast('Сначала выдели область'); return; } if (filt||harm||dep||mblur||edge){ toast('Сначала закрой открытую панель'); return; }
   gen={ prompt:'', str:1, variants:[], idx:-1, layer:null, backend: backend==='sd' ? 'sd' : 'cloud' };
   if (gen.backend==='sd') Object.assign(gen, { prompt:genCfg.sdPrompt, neg:genCfg.sdNeg, str:genCfg.sdDenoise, steps:genCfg.sdSteps, model:genCfg.sdModel });
   const gb=$('#genbar'); gb.classList.toggle('ctx', gen.backend!=='sd'); gb.classList.remove('at'); gb.style.left=gb.style.top='';
@@ -4275,7 +4276,7 @@ function genPick(i, quiet){
   const L=g.layer; if (L.name!==gname()){ L.name=gname(); layersChanged(); } L.ctx.clearRect(0,0,doc.w,doc.h); L.ctx.drawImage(c,P.r.x,P.r.y); L.dirty=true; thumbSoon(L); markDirty(); requestRender();
   if (!quiet) genBuild();
 }
-function genDone(){ const g=gen; gen=null; $('#genbar').hidden=true; updateSelBar(); if (g && g.layer){ layersChanged(); toast('Генерация легла слоем с маской — край можно докрасить',2200); } }
+function genDone(quiet){ const g=gen; gen=null; $('#genbar').hidden=true; updateSelBar(); if (g && g.layer){ layersChanged(); if (!quiet) toast('Генерация легла слоем с маской — край можно докрасить',2200); } }
 function genCancel(){ const g=gen; gen=null; $('#genbar').hidden=true; if (g){ g.cancelled=true; genAbort(g); }
   if (g && g.layer && doc.layers.includes(g.layer)){ // №159: painted meanwhile — the last step is hers, so only the fill layer goes (like aiCancel)
     if (undoStack[undoStack.length-1]===g.entry) undo();
@@ -4337,7 +4338,7 @@ function maskOf(src, r, W, H, grow){ // white where src has alpha, in model spac
 /* ---- the shared panel: words (optional), variants, cost ---- */
 let aip=null;
 function aiOpen(cfg){
-  if (!doc) return; if (aip && !aiSettle()) return; if (xf||filt||harm||dep||gen||(lift&&lift.open)){ toast('Сначала закрой открытую панель'); return; }
+  if (!doc) return; if (!settle()) return; if (filt||harm||dep||gen||(lift&&lift.open)){ toast('Сначала закрой открытую панель'); return; }
   aip=Object.assign({ words:'', variants:[], idx:-1, layer:null, busy:null, cost:0 }, cfg);
   aiBuild(); $('#aibar').hidden=false; aiDockPlace(); updateSelBar();
   if (cfg.auto && edReady()) aiGo();
@@ -4893,7 +4894,7 @@ async function sdQuick(o){ // №144: ×2 is the default F2 (hair, fine texture)
   if (!doc) return; if (sdq){ toast('SD ещё считает прошлое выделение',1500); return; }
   if (!sel){ toast(IS_DESK ? 'Сначала выдели участок — F2 прогонит его через SD, как в Фотошопе' : 'Сначала выдели участок — SD-ретушь прогонит его через Stable на компьютере',2600); return; }
   if (!sdBase()){ toast('Нужен адрес моста — открываю настройки',2200); genSettings('sd'); return; }
-  if (panelBusy && panelBusy()) return; if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (panelBusy && panelBusy()) return; if (!settle()) return;
   const D=doc, W0=doc.w, H0=doc.h, q=sdq={cancelled:false, abort:new AbortController()}; let polling=true;
   try{
     const P=sdPrep({x2:X2}), selMask=mk(D.w,D.h); ctx2(selMask).drawImage(sel.mask,0,0);
@@ -6241,7 +6242,7 @@ function rmbgOpen(){ if (!doc || panelBusy()) return; const L=AL(); if (!L || is
     hint:'Фон прячется маской слоя с мягким краем (волосы, ткань) — пиксели не трогаются, маску можно докрасить кистью. На компьютере — точная модель BiRefNet, без него — модель здесь.',
     run: async()=>{ const a=aip; await removeBackground(); setTimeout(()=>{ if (aip===a) aiDone(); },0); return {bitmaps:[]}; }, apply:()=>{} }); }
 async function removeBackground(){
-  if (!doc) return; if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (!doc) return; if (!settle()) return;
   const L=AL(); if (isGroup(L) || L.kind==='adj'){ toast('Выбери слой с картинкой',2000); return; }
   const b=aeMaskBounds(aeM(L.canvas,{x:0,y:0,w:doc.w,h:doc.h})); if (!b){ toast('Слой пустой'); return; }
   const src=mk(b.w,b.h); ctx2(src).drawImage(L.canvas, b.x,b.y,b.w,b.h, 0,0,b.w,b.h);
@@ -6314,7 +6315,7 @@ async function selectSubject(){
     if (subjectApply(a8,N,N)) toast('Объект выделен. Край можно поправить лассо в режиме «Добавить» или «Вычесть»',3200);
   }catch(err){ console.error(err); busy(false); toast('Выделение не получилось: '+(err.message||'ошибка'),4000); }
 }
-$('#bSubject').onclick=()=>{ if(xf){ toast('Сначала примени или отмени трансформ'); return; } selectSubject(); };
+$('#bSubject').onclick=()=>{ if (!settle()) return; selectSubject(); };
 
 /* ============ content-aware fill (PatchMatch in a worker, result on a new layer) ============ */
 let pmWorkerURL=null;
@@ -6366,7 +6367,7 @@ function contentBBox(c){
   return x1<0 ? null : {x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};
 }
 function beginTransform(opts={}){
-  if (xf) return; if (typeof pup!=='undefined' && pup){ toast('Сначала примени или отмени Марионетку'); return; } // №126: not both at once
+  if (xf) return; if (typeof pup!=='undefined' && pup){ pupApply(); if (pup) return; } // №126: not both at once; №189: Ctrl+T applies the puppet
   if (!opts.float && pickedMany()){ beginGroupTransform(opts, pickTops()); return; } // several picked layers / groups — one frame for all of them
   if (!opts.float && isGroup(AL())){ beginGroupTransform(opts); return; }
   const L=AL(); if(!shown(L)){ toast('Слой скрыт'); return; }
@@ -7087,8 +7088,8 @@ $('#lyClose').onclick=()=>showLayers(false);
 const tipOnce = k => { try{ if (localStorage.getItem('proyavka.tip.'+k)) return true; localStorage.setItem('proyavka.tip.'+k,'1'); }catch(e){} return false; }; // №112 a tool hint is shown once, not on every switch
 function setTool(t, internal){
   if (penHand && !internal){ penHand=false; try{ islandSync(); }catch(_){} } // №126: picking a tool cancels the one-time «Рука»
-  if (xf && t!=='transform' && !internal){ toast('Сначала примени или отмени трансформ'); return; }
-  if (pup && !internal && (t==='transform' || t==='liquify')){ toast('Сначала примени или отмени Марионетку'); return; } // №126
+  if (xf && t!=='transform' && !internal){ if (!settle(true)) return; } // №189: another tool applies the transform / puppet
+  else if (pup && !internal){ if (!settle(true)) return; }
   const prev=S.tool; if (prev==='depth' && t!=='depth' && dep) depthClose(); if (prev==='liquify' && t!=='liquify') liqLeave(); S.tool=t; if (t==='depth' && !dep) setTimeout(depthOpen,0); if (t!=='tap') tapSess=null; if (t==='picker' && prev!=='picker' && !internal) pickerBack=(prev==='brush'||prev==='eraser'||prev==='clone'||prev==='heal')?prev:'brush'; retouchCache=null; if (t!=='wand'){ wandCache=null; wandPrev=null; } else if (prev!=='wand' && !internal) toast('Тап — выделить по цвету. Тап и тянуть вбок — допуск на лету',3200);
   if (t!==prev && !internal){ if (t==='remove'){ if (!tipOnce('remove')) toast('Закрась то, что убрать, и отпусти — нейросеть дорисует фон. Пока считает, мазок слегка мерцает. Первый раз скачает модель ~28 МБ',4200); }
     else if (t==='liquify'){ if (!tipOnce('liquify')) toast('Пластика: веди карандашом — картинка тянется за ним. Режимы сверху, размер и сила — слева',3600); }
@@ -7349,8 +7350,7 @@ $('#bAI').onclick=e=>{ e.stopPropagation(); closePops('aimenu'); const m=$('#aim
   m.querySelector('#aiFitL').textContent = doc && AL() ? AL().name : 'активный слой'; m.querySelector('#aiProv').textContent=PROV_NAME[genCfg.provider]||'';
   m.querySelector('.aih').textContent = sel ? 'С выделением' : 'С выделением — сначала выдели';
   const r=$('#bAI').getBoundingClientRect(); m.style.left=Math.round(r.left)+'px'; m.hidden=false; };
-document.querySelectorAll('#aimenu [data-a]').forEach(b=>b.onclick=()=>{ closePops(); const a=b.dataset.a; if (!doc) return; if (a!=='set' && aip && !aiSettle()) return;
-  if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+document.querySelectorAll('#aimenu [data-a]').forEach(b=>b.onclick=()=>{ closePops(); const a=b.dataset.a; if (!doc) return; if (a!=='set' && !settle()) return; // №189: whatever is open is applied
   ({gen:()=>genOpen(), sd:()=>genOpen('sd'), sdq:()=>sdQuick(), sdq2:()=>sdQuick({x1:true}), sketch:sketchRender, lift:objLift, ai:()=>inpaintFromSel(), fit:fitIntoScene, expand:expandDialog, detail:()=>cropOpen({detail:true}), critic:artDirector, aiedit:()=>{ if ($('#aiedit').hidden) aeOpen(); else aeClose(); }, rmbg:rmbgOpen, pose:poseRefOpen, set:genSettings})[a](); });
 document.addEventListener('pointerdown',e=>{ if(!e.target.closest('.pop,#swatch,#bMenu,#bAI,#bImg,#bFilt,#bView,.tgm,.pickHere,#lyMore,#lyMask,#lyBlendBtn')) closePops(); },true);
 document.addEventListener('pointerdown',e=>{ const a=document.activeElement; if (a && a.matches && a.matches('input,textarea') && !e.target.closest('input,textarea,select,label,.dlg') && (e.target.closest('#stage canvas,.ly,#layers') || e.target.tagName==='CANVAS')) a.blur(); },true);
@@ -7952,6 +7952,7 @@ let pup=null;
 const PUP_DENS={less:24, normal:38, more:56}, PUP_MODES={rigid:'Жёстко', normal:'Обычно', distort:'Искажение'};
 function pupOpen(){
   if (!doc) return; if (xf) xfApply(); // №126 (P, flyout, Островок too): a placed picture is kept and the puppet opens on it
+  if (!pup && !settle()) return; // №189
   if (filt||harm||dep||gen||(lift&&lift.open)||aip||edge||crop){ toast('Сначала закрой открытую панель'); return; }
   const L=AL(); if (!pixelOnly(false, !!L.smart)) return; if (doc.editMask){ toast('Марионетка работает с пикселями слоя — выбери миниатюру слоя, не маски',2600); return; }
   const selMask = sel ? (()=>{ const c=mk(doc.w,doc.h); ctx2(c).drawImage(sel.mask,0,0); return c; })() : null;
@@ -8216,9 +8217,7 @@ function tabsAdopt(){ // called from layersChanged: whatever document is current
   tabsRender(); tabsPersist(); setTimeout(tabsPark, 0);
 }
 function panelBusy(why){ // a panel with its own preview is open: it would break if the canvas changed under it
-  if (aip && !aiSettle()) return true;
-  if (stroke || (typeof liqStroke!=='undefined' && liqStroke)) return true;
-  if (xf){ toast('Сначала примени или отмени трансформ'); return true; }
+  if (!settle()) return true; // №189
   if (edge||harm||filt||mblur||gen||aip||(lift&&lift.open)||pup||crop||(typeof dep!=='undefined'&&dep)){ toast('Сначала закрой открытую панель'+(why?' — '+why:''),2400); return true; }
   if (typeof adjEdit!=='undefined' && adjEdit) adjClose();
   return false;
@@ -8233,10 +8232,25 @@ function aiSettle(quiet){
   if (a.variants.length){ const n=a.vl ? [...a.vl.values()].filter(L=>doc && doc.layers.includes(L)).length : 1; aiDone(); if (!quiet) toast(a.title+': '+(n>1?'варианты остались слоями':'вариант остался слоем'),1800); }
   else aiCancel();
   return true; }
+/* №189: the next action applies what is open — like Photoshop, no «✓» click first.
+   Transform, Puppet, the fill bar with variants, the object move panel, a plain crop and the AI window are applied by
+   whatever comes next (another tool, a menu, a layer operation, another AI tool, a document switch, a hotkey). Ctrl+Z undoes
+   it like any step. What still holds: a running generation (Остановить) and the dialog-like panels with their own preview
+   (filters, mask blur, harmonization, edge, depth) — in Photoshop those are modal windows too. soft: a tool switch —
+   only what a tool switch would break (transform, puppet). */
+function settle(soft){
+  if (stroke || (typeof liqStroke!=='undefined' && liqStroke)) return false;
+  if (xf){ xfApply(); if (xf) return false; }
+  if (typeof pup!=='undefined' && pup){ pupApply(); if (pup) return false; }
+  if (soft) return true;
+  if (aip && !aiSettle()) return false;
+  if (gen){ if (gen.busy){ toast('Генеративная заливка: ещё генерирую — подожди или нажми «Остановить»',2400); return false; }
+    if (gen.variants.length && gen.layer && doc && doc.layers.includes(gen.layer)) genDone(true); else genCancel(); }
+  if (typeof lift!=='undefined' && lift && lift.open && !lift.busy) objDone();
+  if (typeof crop!=='undefined' && crop && !crop.detail){ const c=crop; if (doc && c.x<=0.5 && c.y<=0.5 && Math.abs(c.w-doc.w)<1 && Math.abs(c.h-doc.h)<1) cropClose(); else cropApply(); }
+  return true; }
 function tabBusy(){
-  if (aip && !aiSettle()) return true;
-  if (stroke || (typeof liqStroke!=='undefined' && liqStroke)) return true;
-  if (xf){ toast('Сначала примени или отмени трансформ'); return true; }
+  if (!settle()) return true; // №189
   if (edge||harm||filt||mblur||gen||aip||(lift&&lift.open)||pup||crop){ toast('Сначала закрой открытую панель — потом переключай документ',2400); return true; }
   return false;
 }
@@ -8360,7 +8374,7 @@ async function dropFiles(e){
   const out=[]; for (let k=0;k<hp.length;k++){ try{ const h=await hp[k]; if (h && h.kind==='file'){ const f=await h.getFile(); f._h=h; out.push(f); continue; } }catch(_){} if (plain[k]) out.push(plain[k]); }
   return out.length ? out : plain; }
 async function openFilesAsDocs(files){
-  if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (!settle()) return;
   let n=0;
   for (const f of files){
     if (f._h){ const t=await tabWithFile(f._h); if (t){ busy(false); if (t!==TABS.cur) await tabSwitch(t); toast(f.name+' уже открыт — переключила на него',2200); continue; } }
@@ -8503,7 +8517,7 @@ function psdMask(cm, owner){
 $('#fPlace').addEventListener('change', e=>{ const f=e.target.files[0]; e.target.value=''; if(f) placeFile(f); });
 async function placeFile(f){
   if (!doc) return;
-  if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (!settle()) return;
   try{
     const im=await loadImage(f); const c=mk(im.naturalWidth,im.naturalHeight); ctx2(c).drawImage(im,0,0);
     const L=newLayer(f.name.replace(/\.[^.]+$/,'')); const idx=doc.active+1, prevA=doc.active; L.parent=AL().parent;
@@ -8632,7 +8646,7 @@ async function saveFileDesk(name, data, again){ // straight into a folder on dis
 /* PC: Ctrl+Shift+S — «Сохранить как»: the system dialog with PSD / PNG / JPEG in its type list; the chosen type decides the format.
    Ctrl+S — writes the same file again in its format (the first time — the same dialog). */
 async function saveAsDesk(again){
-  if (!doc) return; if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (!doc) return; if (!settle()) return;
   if (again && doc.pc && !doc.fileHandle) return catsSave(); // №132
   let h = again && doc.fileHandle ? doc.fileHandle : null, toPsd=false;
   // like Photoshop: Ctrl+S on a PNG / JPEG that now has layers does not flatten it silently — it asks where to save the PSD
@@ -8937,7 +8951,7 @@ const catsThumbOk=()=> (BR.cats|0)>=2 && !!sdBase();
 const catsThumbUrl=(rel,mt,w)=> sdBase()+'/files/thumb?p='+encodeURIComponent(rel)+'&w='+(w||112)+'&m='+(mt||0);
 
 async function catsDialog(mode){
-  if (mode==='save' && !doc){ toast('Сначала открой кат'); return; } if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (mode==='save' && !doc){ toast('Сначала открой кат'); return; } if (!settle()) return;
   let cur=catsLs(CATS_DIR); if (mode==='save') cur = doc.pc ? doc.pc.path.split('/').slice(0,-1).join('/') : catsLs(CATS_SAVE_DIR);
   let items=[];
   const d=dialog('<h3><span class="cdot"></span>'+(mode==='save'?'Сохранить '+CATS_IN:CATS_NAME)+'</h3><p class="cst"></p><div class="ctp"></div><div class="ctl"></div>'+(mode==='save'?'<label class="ctn">Имя файла<input type="text" spellcheck="false" autocomplete="off"></label>':''),
@@ -9046,7 +9060,7 @@ async function catsBlob(path){ // the document as the file at path: PSD, or a fl
   if (/\.ps[db]$/i.test(path)) return new Blob([psdBuffer()]);
   const jpg=/\.jpe?g$/i.test(path); return await blobSrgb(await toBlob(flatten(1, jpg), jpg?'image/jpeg':'image/png', 0.95)); }
 async function catsSave(){
-  if (!doc || !doc.pc) return; if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (!doc || !doc.pc) return; if (!settle()) return;
   let path=doc.pc.path, base=doc.pc.mtime||0;
   if (!/\.ps[db]$/i.test(path) && docLayered()){ path=path.replace(/\.[^./]+$/,'')+'.psd'; base=-1; } // like Photoshop: layers do not go into a PNG — PSD next to it
   return catsWrite(doc, path, base); }
@@ -9057,7 +9071,7 @@ function pcMarkSet(el, pc){ if (!el) return; const on=!!(pc&&pc.path), key=on?pc
   if (el._pc===key && el.innerHTML) return; el._pc=key; el.className='tpc'+(on?' on':''); el.innerHTML=PC_ICO;
   el.title= on ? 'В облачной папке: '+pc.path.replace(/\//g,' › ')+' — открывается и с айпада, и с ПК' : 'Только на этом устройстве. Чтобы открыть с другого — «Файл → Сохранить '+CATS_IN+'» ('+(IS_DESK?'Ctrl+Alt+S':'без окна')+')'; }
 async function catsQuick(){
-  if (!doc){ toast('Сначала открой кат'); return; } if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (!doc){ toast('Сначала открой кат'); return; } if (!settle()) return;
   if (doc.pc) return catsSave();
   let dir=catsLs(CATS_SAVE_DIR);
   const stem=String(doc.fileName||safeName()).replace(/\.[^.]+$/,'').replace(/[\\/:*?"<>|]+/g,'_').trim()||'Без названия';
@@ -9202,7 +9216,7 @@ document.addEventListener('visibilitychange', ()=>{ if (document.hidden) pcAutoT
 document.querySelectorAll('#menu [data-m]').forEach(b=>b.onclick=()=>{ closePops(); const m=b.dataset.m;
   if (m==='noop') return;
   if (acctNeedsLogin() && !['help','store','penpick','finger','look','hovercross'].includes(m)){ toast('Сначала войди'); return; }
-  if (xf && m!=='help' && m!=='store' && m!=='look'){ toast('Сначала примени или отмени трансформ'); return; }
+  if (m!=='help' && m!=='store' && m!=='look' && !settle()) return; // №189
   if (m==='close'){ tabClose(); return; }
   if(m==='backup') exportBackup(); else if(m==='restore') $('#fBackup').click(); else if(m==='lib') openLibrary(); else if(m==='new') newDocDialog(); else if(m==='open') openDialog(); else if(m==='place') $('#fPlace').click(); else if(m==='save') saveAsDesk(true); else if(m==='saveas') saveAsDesk(false); else if(m==='crop') cropOpen(); else if(m==='isize') imageSizeDialog(); else if(m==='csize') canvasSizeDialog();
   else if(m==='look') appearanceDialog();
@@ -10828,8 +10842,9 @@ document.addEventListener('keydown', e=>{
   const k=e.key.toLowerCase(), mod=e.metaKey||e.ctrlKey, C=e.code||'';
   const L = C.startsWith('Key') ? C.slice(3).toLowerCase() : C.startsWith('Digit') ? C.slice(5) : C.startsWith('Numpad') && /\d$/.test(C) ? C.slice(-1) : k;
   if (crop){ if (k==='enter'){ e.preventDefault(); cropApply(); return; } if (k==='escape'){ e.preventDefault(); cropClose(); return; } if (!mod && L!=='h' && L!=='z' && L!=='r') return; }
+  if (pup && !mod && /^[a-oq-z]$/.test(L) && L!=='h' && !e.repeat){ pupApply(); } // №189: a tool key applies the puppet and takes the tool
   if (pup){ e.preventDefault(); if (k==='enter') pupApply(); else if (k==='escape') pupClose(); else if ((k==='delete'||k==='backspace') && pup.selPin>=0) pupDelPin(pup.selPin); else if (mod && L==='z') toast('В марионетке: убери булавку или нажми «Сбросить»',1600); return; }
-  const st=()=>stage.getBoundingClientRect(), need=()=>{ if (!doc) return false; if (xf){ toast('Сначала примени или отмени трансформ'); return false; } return true; };
+  const st=()=>stage.getBoundingClientRect(), need=()=>{ if (!doc) return false; return settle(); };
   if (mod){
     const go=f=>{ e.preventDefault(); f(); };
     if (L==='0') return go(()=>{ if (e.altKey){ const r=st(); zoomAt(r.width/2,r.height/2,1/view.s); } else fitView(); });
@@ -11216,7 +11231,7 @@ $('#fBackup').addEventListener('change', async e=>{ const f=e.target.files[0]; e
   }catch(err){ console.error(err); busy(false); toast('Не получилось: '+(err.message||'ошибка'),4000); }
 });
 async function openLibrary(){
-  if (xf){ toast('Сначала примени или отмени трансформ'); return; }
+  if (!settle()) return;
   busy(true,'Сохраняю…'); await flushSave(); busy(false);
   const lib=libMine(await libGet()).sort((a,b)=>b.t-a.t), urls=[];
   let usage=''; try{ const e=await navigator.storage.estimate(); usage=' · занято '+Math.round(e.usage/1048576)+' МБ'; }catch(_){}
@@ -11259,7 +11274,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-07 · №188 Фотошоп: весь кадр и все варианты'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-07 · №189 Без лишнего «✓»'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
