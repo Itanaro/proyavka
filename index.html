@@ -599,6 +599,37 @@ body:not(.showhints) #stage .fbar .gh:not(.keep){display:none}
 .fbar.ctx .cnt{font-size:12.5px;color:var(--muted);padding:0 2px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .fbar.ctx .busy{font-size:12.5px;color:var(--muted);padding:0 10px;white-space:nowrap;animation:pvPulse 1.2s ease-in-out infinite}
 @keyframes pvPulse{50%{opacity:.45}}
+/* №189 the fill card */
+#genbar.ctx.gcard{flex-direction:column!important;align-items:stretch!important;width:min(440px,calc(100% - 20px))!important;padding:12px!important;gap:10px!important;max-height:none!important;overflow:visible!important;border-radius:18px}
+#genbar.gcard .gch{display:flex;align-items:center;gap:8px}
+#genbar.gcard .gct{font-weight:600;font-size:13px;white-space:nowrap;margin-right:auto}
+#genbar.gcard .gseg{display:inline-flex;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px}
+#genbar.gcard .gseg button{height:26px;padding:0 10px;border-radius:8px;font-size:12px;color:var(--muted)}
+#genbar.gcard .gseg button.on{background:var(--soft-2,var(--soft));color:var(--fg);font-weight:600;box-shadow:inset 0 0 0 1px var(--line-soft,var(--line))}
+#genbar.gcard .gseg button:disabled{opacity:.45}
+#genbar.gcard .gmore{width:30px!important;height:30px!important}
+#genbar.gcard .gcp{display:flex;gap:6px;align-items:center}
+#genbar.gcard .gcp input{flex:1;min-width:0;width:auto;margin:0}
+#genbar.gcard .gcp button{flex:none}
+#genbar.gcard .gtiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-height:calc((min(440px,100vw) - 48px)/2 + 12px);overflow-y:auto;padding:3px;margin:-3px}
+#genbar.gcard .gtile{position:relative;aspect-ratio:1;height:auto!important;padding:0!important;border-radius:12px;overflow:hidden;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line-soft,var(--line))}
+#genbar.gcard .gtile canvas{display:block;width:100%;height:100%;object-fit:cover}
+#genbar.gcard .gtile.on{outline:2px solid var(--accent);outline-offset:2px}
+#genbar.gcard .gtile .gn{position:absolute;left:6px;bottom:4px;font-size:11px;font-weight:700;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.9)}
+#genbar.gcard .gtile .gm{position:absolute;left:0;right:0;top:0;padding:3px 5px;font-size:10px;line-height:1.2;color:#fff;background:linear-gradient(rgba(0,0,0,.6),transparent);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#genbar.gcard .gtile.add{display:grid;place-items:center;font-size:12px;color:var(--muted);background:transparent;box-shadow:none;border:1px dashed var(--line)}
+#genbar.gcard .gtile.wait{background:linear-gradient(100deg,var(--soft) 30%,color-mix(in srgb,var(--accent) 22%,var(--soft)) 50%,var(--soft) 70%);background-size:250% 100%;animation:gWait 1.4s linear infinite}
+@keyframes gWait{from{background-position:100% 0}to{background-position:-150% 0}}
+#genbar.gcard .gcf{display:flex;gap:6px;align-items:center}
+#genbar.gcard .gst{flex:1;min-width:0;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#genbar.gcard .gst.busy{animation:pvPulse 1.2s ease-in-out infinite}
+#genbar.ctx:not(.gcard) input#genPrompt{width:clamp(110px,20vw,260px)}
+#genbar.ctx .geng{font-size:12px!important;font-weight:600;color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:999px!important;height:28px!important;padding:0 11px!important;margin:0 2px}
+#genbar.ctx .geng:disabled{opacity:.5}
+#genbar.ctx .gmini{width:30px!important;height:30px!important;padding:0!important;border-radius:8px!important;overflow:hidden;flex:none;opacity:.7;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line-soft,var(--line))}
+#genbar.ctx .gmini canvas{display:block;width:100%;height:100%;object-fit:cover}
+#genbar.ctx .gmini.on{opacity:1;outline:2px solid var(--accent);outline-offset:1px}
+#genbar.ctx span.gmini.wait{display:block;background:linear-gradient(100deg,var(--soft) 30%,color-mix(in srgb,var(--accent) 22%,var(--soft)) 50%,var(--soft) 70%);background-size:250% 100%;animation:gWait 1.4s linear infinite;margin:0 1px}
 
 #gsOr input,#gsFal input,#gsComfy input{flex:1;min-width:0;height:36px;border-radius:12px;border:1px solid var(--line);background:var(--field);padding:0 12px;color:var(--fg);font:inherit}
 
@@ -3946,7 +3977,7 @@ function genOpen(backend){
   if (!doc || !sel){ toast('Сначала выдели область'); return; } if (!settle()) return; if (!sel){ toast('Сначала выдели область'); return; } if (filt||harm||dep||mblur||edge){ toast('Сначала закрой открытую панель'); return; }
   gen={ prompt:'', str:1, variants:[], idx:-1, layer:null, backend: backend==='sd' ? 'sd' : 'cloud' };
   if (gen.backend==='sd') Object.assign(gen, { prompt:genCfg.sdPrompt, neg:genCfg.sdNeg, str:genCfg.sdDenoise, steps:genCfg.sdSteps, model:genCfg.sdModel });
-  const gb=$('#genbar'); gb.classList.toggle('ctx', gen.backend!=='sd'); gb.classList.remove('at'); gb.style.left=gb.style.top='';
+  const gb=$('#genbar'); gb.classList.toggle('ctx', gen.backend!=='sd'); gb.classList.remove('at','gcard'); gb.style.left=gb.style.top='';
   if (gen.backend!=='sd'){ gen.box=selBBox(); gen.editing=true; }
   genBuild(); gb.hidden=false; updateSelBar(); placeCtxBars();
   if (gen.backend!=='sd' && IS_DESK) setTimeout(()=>{ const i=$('#genPrompt'); if (i) i.focus(); }, 30);
@@ -3976,37 +4007,95 @@ function genBuild(){
     if (g.variants.length){ const ok=document.createElement('button'); ok.className='pri'; ok.textContent='✓ Оставить слой'; ok.onclick=genDone; foot.append(ok); } }
   box.append(foot);
 }
-/* №133 the fill bar itself: prompt → (working) → variants ‹ 1/2 › ↻ ✎ ✓ ✕ — one row under the selection */
+/* №189 the fill card under the selection (was one row №133): engine switch Фотошоп / Облако, the prompt always in view,
+   variants as tiles (click — on the canvas), placeholders while it works, «✓ Оставить слой». ← → flip variants on the PC. */
+function genThumb(g, i){ const c=g.variants[i]; if (!c) return null; g.th=g.th||[]; if (g.th[i] && g.th[i].src===c) return g.th[i];
+  const s=Math.min(1, 240/Math.max(c.width,c.height)), t=mk(Math.max(1,Math.round(c.width*s)), Math.max(1,Math.round(c.height*s))), x=ctx2(t); x.imageSmoothingQuality='high'; x.drawImage(c,0,0,t.width,t.height); t.src=c; g.th[i]=t; return t; }
+/* №189 two looks of one bar (her choice 07.12 — «смесь»): a row under the selection (default) and the card with big tiles;
+   ⤢ / ⤡ switches, the choice is remembered */
+const genCardOn=()=>lsGet('proyavka.genCard')==='1';
+function genCardToggle(){ lsSet('proyavka.genCard', genCardOn()?'0':'1'); genBuild(); }
+function genEngineBtn(g, cls){ const ps=!!genCfg.fillPS, b=document.createElement('button'); b.id='genPS'; b.className=cls||'';
+  b.textContent= ps ? 'Фотошоп' : 'Облако'; b.title=(ps ? 'Сейчас: родная генеративная заливка Фотошопа на ПК (3 варианта, кредиты Adobe)' : 'Сейчас: облачные модели')+' · нажми — переключить на '+(ps?'облако':'Фотошоп');
+  b.disabled=!!g.busy; b.onclick=()=>{ if (g.busy) return; psFillToggle(); genBuild(); }; return b; }
+function genMain(g, n, ps, words, lastW){ const go=()=>{ if (g.busy) return; g.editing=false; genGo(); }, b=document.createElement('button'); b.id='genGoBtn';
+  const again=n && words===lastW; b.textContent= again ? (ps?'↻ Ещё 3':'↻ Ещё') : '✦ Создать'; b.className= again ? 'alt' : 'pri';
+  b.title= again ? 'Ещё варианты с тем же промптом' : 'Пусто — убрать выделенное; слова — вписать новое'; b.onclick=go; return b; }
+function genInput(g, n, lastW, main){ const ps=!!genCfg.fillPS, inp=document.createElement('input'); inp.type='text'; inp.id='genPrompt'; inp.autocomplete='off'; inp.spellcheck=false; inp.value=g.prompt;
+  inp.placeholder='Пусто — убрать, или что вписать';
+  inp.oninput=()=>{ g.prompt=inp.value; if (main && !g.busy && n){ const again=inp.value.trim()===lastW; main.textContent= again ? (ps?'↻ Ещё 3':'↻ Ещё') : '✦ Создать'; main.className= again ? 'alt' : 'pri'; } };
+  inp.onkeydown=e=>{ e.stopPropagation(); if (e.key==='Enter'){ e.preventDefault(); inp.blur(); if (!g.busy){ g.editing=false; genGo(); } } else if (e.key==='Escape'){ e.preventDefault(); inp.blur(); if (!n && !g.busy) genCancel(); } };
+  return inp; }
 function genBuildCtx(){
-  const g=gen, box=$('#genbar'); box.textContent='';
-  const B=(t,fn,cls,title)=>{ const b=document.createElement('button'); b.textContent=t; if (cls) b.className=cls; if (title) b.title=title; b.onclick=fn; box.append(b); return b; };
-  const T=(t,cls)=>{ const s=document.createElement('span'); s.className=cls; s.textContent=t; box.append(s); return s; };
-  const sep=()=>T('','fsep'), n=g.variants.length;
-  const go=()=>{ g.editing=false; genGo(); };
-  if (!genReady()){ T('нужен ключ '+(PROV_NAME[genCfg.provider]||'OpenRouter'),'cnt'); B('⚙ Настройки',genSettings); B('✕',genCancel,'ib','Отмена'); }
-  else if (g.busy){ T(g.busy,'busy'); B('Остановить',()=>{ g.cancelled=true; genAbort(g); }); }
-  else if (n && !g.editing){
-    B('‹',()=>genPick((g.idx-1+n)%n),'ib','Предыдущий вариант'); const vm=g.vModel&&g.vModel[g.idx], vc=g.vCost&&g.vCost[g.idx];
-    T((g.idx+1)+' / '+n+(vm ? ' · '+cmpName(vm)+(vc ? ' · $'+vc.toFixed(3) : '') : ''),'cnt'); B('›',()=>genPick((g.idx+1)%n),'ib','Следующий вариант'); sep();
-    B('↻ Ещё',go,'','Ещё один вариант с тем же промптом'); B('✎',()=>{ g.editing=true; genBuild(); const i=$('#genPrompt'); if (i){ i.focus(); i.select(); } },'ib','Изменить промпт'); sep();
-    B('✓',genDone,'ib pri','Оставить слой'); B('✕',genCancel,'ib','Отмена'); B('⋯',e=>genMore(e.currentTarget),'ib','Модели и настройки');
-  } else {
-    B('←',()=>{ if (n){ g.editing=false; genBuild(); } else genCancel(); },'ib', n ? 'К вариантам' : 'Назад');
-    const inp=document.createElement('input'); inp.type='text'; inp.id='genPrompt'; inp.autocomplete='off'; inp.spellcheck=false; inp.value=g.prompt;
-    inp.placeholder='Пусто — убрать, или что вписать';
-    inp.oninput=()=>{ g.prompt=inp.value; };
-    inp.onkeydown=e=>{ e.stopPropagation(); if (e.key==='Enter'){ e.preventDefault(); inp.blur(); go(); } else if (e.key==='Escape'){ e.preventDefault(); inp.blur(); if (n){ g.editing=false; genBuild(); } else genCancel(); } };
-    box.append(inp); B('✦ Создать',go,'pri', 'Пусто — убрать выделенное; слова — вписать новое'); B('⋯',e=>genMore(e.currentTarget),'ib','Модели и настройки');
-  }
+  const g=gen, box=$('#genbar'); box.textContent=''; box.classList.toggle('gcard', genCardOn());
+  if (!genCardOn()) return genBuildRow();
+  const el=(tag,cls,txt)=>{ const e=document.createElement(tag); if (cls) e.className=cls; if (txt!=null) e.textContent=txt; return e; };
+  const btn=(t,fn,cls,title)=>{ const b=el('button',cls,t); if (title) b.title=title; b.onclick=fn; return b; };
+  const n=g.variants.length, ps=!!genCfg.fillPS, words=String(g.prompt||'').trim();
+  const lastW = n ? String((g.vWords&&g.vWords[n-1]!=null) ? g.vWords[n-1] : '').trim() : null;
+  const go=()=>{ if (g.busy) return; g.editing=false; genGo(); };
+  const hd=el('div','gch'); hd.append(el('span','gct','✦ Генеративная заливка'));
+  const seg=el('div','gseg'); const sb=(t,on,title)=>{ const b=btn(t,()=>{ if (on || g.busy) return; psFillToggle(); genBuild(); },on?'on':'',title); b.disabled=!!g.busy && !on; seg.append(b); };
+  sb('Фотошоп', ps, 'Родная генеративная заливка Фотошопа на ПК, 3 варианта, кредиты Adobe. Фотошоп должен быть включён в пульте');
+  sb('Облако', !ps, edProv()==='or' ? 'OpenRouter · вписать: '+cmpName(genCfg.orFillModel)+' · убрать: '+cmpName(genCfg.orEraseModel) : 'Облачные модели (⚙)');
+  seg.firstChild.id='genPS';
+  hd.append(seg, btn('⋯',e=>genMore(e.currentTarget),'ib gmore','Модели и настройки'), btn('⤡',genCardToggle,'ib gmore','Свернуть в строку')); box.append(hd);
+  const pr=el('div','gcp'), main = g.busy ? btn('Остановить',()=>{ g.cancelled=true; genAbort(g); },'','Остановить генерацию') : genMain(g, n, ps, words, lastW);
+  pr.append(genInput(g, n, lastW, g.busy?null:main), main); box.append(pr);
+  // tiles: variants, placeholders while working, «＋ ещё»
+  const pend = g.busy ? Math.max(0, (g.expect||1) - (n-(g.from||0))) : 0;
+  if (n || pend){ const tl=el('div','gtiles');
+    g.variants.forEach((c,i)=>{ const b=el('button','gtile'+(i===g.idx?' on':'')); b.append(genThumb(g,i)); b.append(el('span','gn',String(i+1)));
+      const vm=g.vModel&&g.vModel[i], vc=g.vCost&&g.vCost[i]; if (vm && vm!=='Фотошоп') b.append(el('span','gm',cmpName(vm)+(vc?' · $'+vc.toFixed(3):'')));
+      b.title='Вариант '+(i+1)+((g.vWords&&g.vWords[i]) ? ' · '+g.vWords[i] : ''); b.onclick=()=>genPick(i); tl.append(b); });
+    for (let k=0;k<pend;k++) tl.append(el('div','gtile wait'));
+    if (!g.busy) tl.append(btn(ps?'＋ ещё 3':'＋ ещё',go,'gtile add', words===lastW ? 'Ещё варианты с тем же промптом' : 'Создать с новым промптом'));
+    box.append(tl); requestAnimationFrame(()=>{ const on=tl.querySelector('.gtile.on'); if (on && on.scrollIntoView && tl.scrollHeight>tl.clientHeight) on.scrollIntoView({block:'nearest'}); }); }
+  // foot: status, Отмена, ✓
+  const ft=el('div','gcf'), st=el('span','gst'+(g.busy?' busy':''));
+  if (g.busy) st.textContent=g.busy;
+  else if (!ps && !genReady()){ st.textContent='нужен ключ '+(PROV_NAME[genCfg.provider]||'OpenRouter'); ft.append(st, btn('⚙ Настройки',genSettings)); }
+  else if (n){ const vm=g.vModel&&g.vModel[g.idx]; st.textContent='Вариант '+(g.idx+1)+' из '+n+(IS_DESK && n>1?' · ← → листать':''); st.title=vm==='Фотошоп'?'Сделано Фотошопом':vm?cmpName(vm):''; }
+  else st.textContent= ps ? 'Фотошоп на ПК · пусто — убрать, слова — вписать' : 'Пусто — убрать и дорисовать фон, слова — вписать новое';
+  if (!st.parentNode) ft.append(st);
+  ft.append(btn('Отмена',genCancel,'','Убрать заливку'));
+  if (n && !g.busy) ft.append(btn('✓ Оставить слой',genDone,'pri','Оставить выбранный вариант слоем с маской'));
+  box.append(ft);
   placeCtxBars();
 }
+function genBuildRow(){
+  const g=gen, box=$('#genbar');
+  const B=(t,fn,cls,title)=>{ const b=document.createElement('button'); b.textContent=t; if (cls) b.className=cls; if (title) b.title=title; b.onclick=fn; box.append(b); return b; };
+  const T=(t,cls)=>{ const s=document.createElement('span'); s.className=cls; s.textContent=t; box.append(s); return s; };
+  const sep=()=>T('','fsep'), n=g.variants.length, ps=!!genCfg.fillPS, words=String(g.prompt||'').trim();
+  const lastW = n ? String((g.vWords&&g.vWords[n-1]!=null) ? g.vWords[n-1] : '').trim() : null;
+  B('⤢',genCardToggle,'ib','Раскрыть: крупные варианты плиткой');
+  if (!ps && !genReady()){ box.append(genEngineBtn(g,'geng')); T('нужен ключ '+(PROV_NAME[genCfg.provider]||'OpenRouter'),'cnt'); B('⚙ Настройки',genSettings); B('✕',genCancel,'ib','Отмена'); placeCtxBars(); return; }
+  box.append(genEngineBtn(g,'geng'));
+  const main = g.busy ? null : genMain(g, n, ps, words, lastW);
+  box.append(genInput(g, n, lastW, main));
+  const minis=(k0)=>{ const pend = g.busy ? Math.max(0, (g.expect||1) - (n-(g.from||0))) : 0; if (n+pend>4 || (g.vModel||[]).some(m=>m && m!=='Фотошоп') || innerWidth<900 && n+pend>3) return; // compare: the model name goes by the counter instead
+    g.variants.forEach((c,i)=>{ const b=document.createElement('button'); b.className='gmini'+(i===g.idx?' on':''); b.append(genThumb(g,i)); b.title='Вариант '+(i+1); b.onclick=()=>genPick(i); box.append(b); });
+    for (let k=0;k<pend;k++){ const d=document.createElement('span'); d.className='gmini wait'; box.append(d); } };
+  if (g.busy){ sep(); minis(); T(g.busy,'busy'); B('Остановить',()=>{ g.cancelled=true; genAbort(g); }); placeCtxBars(); return; }
+  if (n){ sep(); B('‹',()=>genPick((g.idx-1+n)%n),'ib','Предыдущий вариант'); minis();
+    const vm=g.vModel&&g.vModel[g.idx], vc=g.vCost&&g.vCost[g.idx];
+    T((g.idx+1)+' / '+n+(vm && vm!=='Фотошоп' ? ' · '+cmpName(vm)+(vc ? ' · $'+vc.toFixed(3) : '') : ''),'cnt'); B('›',()=>genPick((g.idx+1)%n),'ib','Следующий вариант'); sep();
+    box.append(main); B('✓',genDone,'ib pri','Оставить слой'); B('✕',genCancel,'ib','Отмена'); }
+  else { box.append(main); B('✕',genCancel,'ib','Отмена'); }
+  B('⋯',e=>genMore(e.currentTarget),'ib','Модели и настройки');
+  placeCtxBars();
+}
+/* ← → flip the variants (PC), Enter keeps the layer — only while the prompt field is not in focus */
+addEventListener('keydown', e=>{ const g=typeof gen!=='undefined' ? gen : null; if (!g || g.backend==='sd' || $('#genbar').hidden) return;
+  const a=document.activeElement; if (a && (a.tagName==='INPUT' || a.tagName==='TEXTAREA' || a.isContentEditable)) return;
+  const n=g.variants.length; if (!n) return;
+  if ((e.key==='ArrowLeft' || e.key==='ArrowRight') && !e.ctrlKey && !e.metaKey && !e.altKey){ e.preventDefault(); e.stopImmediatePropagation(); genPick((g.idx+(e.key==='ArrowRight'?1:-1)+n)%n); }
+}, true);
 function genMore(btn){
   const m=$('#lyCtx'); m.textContent=''; const nm=id=>String(id||'').split('/').pop();
   const H=t=>{ const d=document.createElement('div'); d.className='aih'; d.textContent=t; m.append(d); };
   const or=edProv()==='or' && !genCfg.fillPS;
-  { const t=document.createElement('button'), on=!!genCfg.fillPS; t.id='genPS'; // №187
-    t.innerHTML='<span>'+(on?'✓ ':'')+'Через Фотошоп на ПК</span><small>'+(on?'родная генеративная заливка, кредиты Adobe':'Фотошоп должен быть открыт')+'</small>';
-    t.onclick=()=>{ m.hidden=true; psFillToggle(); }; m.append(t); }
   if (genCfg.fillPS) H('Фотошоп на ПК · модель как в последней ручной заливке'); else
   H(or ? 'Вписать: '+nm(genCfg.orFillModel)+' · Убрать: '+nm(genCfg.orEraseModel) : PROV_NAME[genCfg.provider]+' · '+nm(genCfg.provider==='google'?genCfg.ggModel:genCfg.falModel));
   if (gen && gen.cost) H('Потрачено на эту заливку: $'+gen.cost.toFixed(3));
@@ -4168,6 +4257,7 @@ async function genGo(){
   if (!genReady()){ genSettings(); return; }
   if (!g.prep && !sel){ toast('Выделение пропало — выдели заново'); return; }
   g.cancelled=false;
+  g.from=g.variants.length; g.expect = genCfg.fillPS ? 3 : genCloud() ? (cmpOn() ? cmpModels(String(g.prompt||'').trim()).length : 1) : 3; // №189 placeholders on the card
   try{
     if (!g.prep){ g.prep=genPrep(); g.selMask=mk(doc.w,doc.h); ctx2(g.selMask).drawImage(sel.mask,0,0); }
     const P=g.prep;
@@ -11274,7 +11364,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-07 · №189 Без лишнего «✓»'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-07 · №190 Заливка: строка и карточка с вариантами'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

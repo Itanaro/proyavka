@@ -452,6 +452,28 @@ const steps = [
       await page.evaluate(() => { genCfg.fillPS = false; genCfg.sdUrl = ''; genSave(); genCancel(); deselect(); });
   }},
 
+  { name: 'Генеративная заливка: строка ⇄ карточка с плитками, промпт всегда виден, ← → листают (№189)', run: async page => {
+      await page.request.post(STUB + '/_reset');
+      await page.evaluate(() => { lsSet('proyavka.genCard', '0'); doc.active = 0; layersChanged(); setTool('rect'); });
+      await penDrag(page, [[420, 520], [760, 860]]);
+      await page.evaluate(() => document.querySelector('#selbar [data-sel=gen]').click());
+      await page.evaluate(() => { gen.prompt = 'чашка'; genGo(); });
+      await until(page, () => gen && !gen.busy && gen.variants.length === 1, null, 20000, 'первый вариант');
+      await page.evaluate(() => genGo());
+      await until(page, () => gen && !gen.busy && gen.variants.length === 2, null, 20000, 'второй вариант');
+      check(await page.evaluate(() => { const b = document.getElementById('genbar'); return !b.classList.contains('gcard') && document.getElementById('genPrompt').value === 'чашка' && b.querySelectorAll('.gmini').length === 2 && /Ещё/.test(document.getElementById('genGoBtn').textContent) && !!document.getElementById('genPS'); }), 'в строке нет промпта, мини-вариантов, «Ещё» или переключателя Фотошоп/Облако');
+      await page.evaluate(() => genCardToggle());
+      check(await page.evaluate(() => { const b = document.getElementById('genbar'); const r = b.getBoundingClientRect(); return b.classList.contains('gcard') && b.querySelectorAll('.gtile:not(.add)').length === 2 && !!b.querySelector('.gtile.add') && document.getElementById('genPrompt').value === 'чашка' && r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; }), 'карточка не открылась, плиток не 2 или вылезает за экран');
+      await page.evaluate(() => document.querySelectorAll('#genbar .gtile')[0].click());
+      check(await page.evaluate(() => gen.idx === 0 && document.querySelectorAll('#genbar .gtile')[0].classList.contains('on')), 'клик по плитке не выбрал вариант');
+      await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+      await page.keyboard.press('ArrowRight');
+      check(await page.evaluate(() => gen.idx === 1), '→ не перелистнул вариант');
+      check(await page.evaluate(() => { const i = document.getElementById('genPrompt'); i.value = 'другое'; i.dispatchEvent(new Event('input')); return /Создать/.test(document.getElementById('genGoBtn').textContent); }), 'с новым промптом кнопка не стала «Создать»');
+      await page.evaluate(() => { genCardToggle(); genCancel(); deselect(); lsSet('proyavka.genCard', '0'); });
+      check(await page.evaluate(() => !gen && document.getElementById('genbar').hidden), 'заливка не закрылась');
+  }},
+
   { name: 'ИИ на заглушке: Арт-директор → заметки', run: async page => {
       await page.evaluate(() => artDirector());
       await page.evaluate(() => critRun());
