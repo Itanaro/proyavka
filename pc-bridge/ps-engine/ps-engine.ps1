@@ -1,0 +1,99 @@
+﻿# «Фотошоп для заливки»: запускает Фотошоп на втором рабочем столе Windows, чтобы он работал для Проявки и не мешал глазам.
+# Если установлен Photoshop (Beta) — берётся он (отдельно от рабочего Фотошопа); иначе обычный. -Stop — закрыть его.
+param([switch]$Stop)
+$ErrorActionPreference = 'Stop'
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$log = Join-Path $here 'ps-engine.log'
+function L($m) { Add-Content -Path $log -Value ((Get-Date -Format 'dd.MM HH:mm:ss') + '  ' + $m) -Encoding UTF8 }
+function Say($m, $err) {
+  Add-Type -AssemblyName System.Windows.Forms
+  [void][System.Windows.Forms.MessageBox]::Show($m, 'Фотошоп для заливки', 'OK', $(if ($err) { 'Error' } else { 'Information' }))
+}
+try {
+  Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Collections.Generic;
+public static class PsW {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  public static List<IntPtr> Of(int pid) { var r = new List<IntPtr>();
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == (uint)pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) r.Add(h); return true; }, IntPtr.Zero);
+    return r; }
+}
+"@
+
+  # где Фотошоп: сначала Beta, потом обычный (самый новый)
+  $cands = @()
+  foreach ($root in @($env:ProgramFiles, 'C:\Program Files', 'D:\Program Files', 'D:\Adobe', 'C:\Adobe')) {
+    if ($root -and (Test-Path $root)) {
+      $cands += Get-ChildItem -Path $root -Directory -Filter 'Adobe Photoshop*' -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'Photoshop.exe' } | Where-Object { Test-Path $_ }
+      $ad = Join-Path $root 'Adobe'
+      if (Test-Path $ad) { $cands += Get-ChildItem -Path $ad -Directory -Filter 'Adobe Photoshop*' -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'Photoshop.exe' } | Where-Object { Test-Path $_ } }
+    }
+  }
+  try { $ap = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Photoshop.exe' -ErrorAction Stop).'(default)'; if ($ap -and (Test-Path $ap)) { $cands += $ap } } catch {}
+  $cands = $cands | Select-Object -Unique
+  $beta = $cands | Where-Object { $_ -match 'Beta' } | Select-Object -First 1
+  $exe = if ($beta) { $beta } else { $cands | Where-Object { $_ -notmatch 'Beta' } | Sort-Object -Descending | Select-Object -First 1 }
+  if (-not $exe) { L 'не нашла Photoshop.exe'; Say 'Не нашла Фотошоп на компьютере. Напиши Claude, где он установлен.' $true; exit 1 }
+  L ('Фотошоп: ' + $exe)
+
+  # ярлык на рабочем столе (один раз)
+  try {
+    $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Фотошоп для заливки.lnk'
+    $bat = Join-Path (Split-Path -Parent (Split-Path -Parent $here)) 'Фотошоп для заливки.bat'
+    if (-not (Test-Path $lnk) -and (Test-Path $bat)) {
+      $sh = New-Object -ComObject WScript.Shell; $s = $sh.CreateShortcut($lnk)
+      $s.TargetPath = $bat; $s.WorkingDirectory = Split-Path -Parent $bat; $s.IconLocation = $exe + ',0'; $s.WindowStyle = 7
+      $s.Description = 'Фотошоп для заливки из Проявки — на втором рабочем столе'; $s.Save(); L 'ярлык на рабочем столе готов'
+    }
+  } catch { L ('ярлык: ' + $_.Exception.Message) }
+
+  $running = Get-Process -Name Photoshop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1
+  if ($Stop) {
+    if ($running) { [void]$running.CloseMainWindow(); L 'попросила Фотошоп закрыться' } else { L 'закрывать нечего' }
+    exit 0
+  }
+
+  # модуль для рабочих столов Windows (один раз ставится сам, для этого пользователя)
+  if (-not (Get-Module -ListAvailable -Name VirtualDesktop)) {
+    L 'ставлю модуль VirtualDesktop…'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    if (-not (Get-PackageProvider -ListAvailable -Name NuGet -ErrorAction SilentlyContinue)) { Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope CurrentUser -Force | Out-Null }
+    Install-Module -Name VirtualDesktop -Scope CurrentUser -Force -AllowClobber
+  }
+  Import-Module VirtualDesktop
+  if ((Get-DesktopCount) -lt 2) { [void](New-Desktop); L 'сделала второй рабочий стол' }
+  $mine = Get-CurrentDesktop
+  $d2 = Get-Desktop -Index 1
+  if ((Get-DesktopIndex -Desktop $mine) -eq 1) { $d2 = Get-Desktop -Index 0 } # если ты сама сидишь на втором — Фотошоп на первый
+
+  if (-not $running) {
+    L 'запускаю Фотошоп'
+    $running = Start-Process -FilePath $exe -PassThru -WindowStyle Minimized
+  }
+  # 3 минуты: каждое новое окно Фотошопа (заставка, главное) — на второй стол; твой стол остаётся твоим
+  $t0 = Get-Date; $moved = @{}
+  while (((Get-Date) - $t0).TotalSeconds -lt 180) {
+    $p = Get-Process -Id $running.Id -ErrorAction SilentlyContinue
+    if (-not $p) { L 'Фотошоп закрылся'; break }
+    foreach ($h in [PsW]::Of($running.Id)) {
+      try {
+        if (-not $moved.ContainsKey([string]$h)) { Move-Window -Desktop $d2 -Hwnd $h | Out-Null; $moved[[string]$h] = 1 }
+        if ([PsW]::IsIconic($h)) { [void][PsW]::ShowWindow($h, 4) }  # развернуть там без фокуса: свёрнутый работает медленнее
+      } catch {}
+    }
+    try { if ((Get-DesktopIndex -Desktop (Get-CurrentDesktop)) -ne (Get-DesktopIndex -Desktop $mine)) { Switch-Desktop -Desktop $mine } } catch {}
+    if ($moved.Count -ge 1 -and ((Get-Date) - $t0).TotalSeconds -gt 40 -and $p.MainWindowTitle) { break }
+    Start-Sleep -Milliseconds 700
+  }
+  L ('готово: окон перенесено ' + $moved.Count)
+} catch {
+  L ('ошибка: ' + $_.Exception.Message)
+  Say ('Не вышло: ' + $_.Exception.Message + "`n`nПодробности — ps-engine.log рядом с мостом.") $true
+  exit 1
+}
