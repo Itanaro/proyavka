@@ -5,7 +5,7 @@
 // иначе — набор по умолчанию.
 const { app, core, action, imaging } = require("photoshop");
 const { batchPlay } = action;
-const VER = "1.2.0";
+const VER = "1.2.1";
 const BASE = "http://127.0.0.1:7862/psfill";
 const SRGB = "sRGB IEC61966-2.1";
 
@@ -230,7 +230,22 @@ async function runJob(job) {
             const lfs = require("uxp").storage.localFileSystem;
             const tmp = await lfs.getTemporaryFolder(); const f = await tmp.createFile("psfill-generative.psb", { overwrite: true });
             er = errOf(await batchPlay([{ _obj: "placedLayerExportContents", null: { _path: lfs.createSessionToken(f), _kind: "local" }, _options: { dialogOptions: "silent" } }], {}));
-            if (er) throw new Error("содержимое не экспортировалось: " + er);
+            if (er) {
+              // в) «Смарт-объекты → Преобразовать в слои»: содержимое ложится группой прямо в наш временный документ
+              crumb(job, "экспорт нельзя (" + er + "), преобразую в слои");
+              const before = new Set(); const all = ls => { for (const l of ls) { before.add(l.id); if (l.layers) all(l.layers); } }; all(doc.layers);
+              const er2 = errOf(await batchPlay([{ _obj: "placedLayerConvertToLayers", _options: { dialogOptions: "silent" } }], {}));
+              if (er2) throw new Error("и в слои не преобразовался: " + er2);
+              const fresh = []; const walk2 = ls => { for (const l of ls) { if (l.layers && l.layers.length) walk2(l.layers); else if (!before.has(l.id)) fresh.push(l); } }; walk2(doc.layers);
+              post("/spy/" + job.id, { t: new Date().toISOString(), name: "_convLayers", desc: fresh.map(l => ({ id: l.id, name: l.name, kind: l.kind, visible: l.visible, b: l.bounds && [l.bounds.left, l.bounds.top, l.bounds.right, l.bounds.bottom] })) }).catch(() => {});
+              crumb(job, "преобразован, слоёв " + fresh.length);
+              for (const l of fresh) {
+                if (outs.length >= 4) break;
+                try { const v = await grab(doc.id, l.id); if (v.w && v.h) outs.push(Object.assign(v, { name: l.name })); }
+                catch (e) { log("вариант «" + l.name + "» не взяла: " + e.message); }
+              }
+              throw "converted"; // варианты уже в doc-координатах; дальше — общий хвост (меньше двух — сведённое)
+            }
             crumb(job, "экспорт готов, открываю");
             await app.open(f);
           }
@@ -249,7 +264,7 @@ async function runJob(job) {
               outs.push(Object.assign(v, { x: Math.round(fx + v.x * kx), y: Math.round(fy + v.y * ky), tw: Math.round(v.w * kx), th: Math.round(v.h * ky), name: l.name }));
             } catch (e) { log("вариант «" + l.name + "» не взяла: " + e.message); }
           }
-        } catch (e) { log("варианты внутри слоя: " + e.message); }
+        } catch (e) { if (e !== "converted") { log("варианты внутри слоя: " + (e && e.message || e)); crumb(job, "варианты не достались: " + (e && e.message || e)); } }
         finally { if (sd && sd.id !== doc.id) { try { await sd.closeWithoutSaving(); } catch (e) { /* ignore */ } } }
       } else post("/spy/" + job.id, { t: new Date().toISOString(), name: "_ourLayer", desc: d }).catch(() => {});
       if (outs.length < 2) { outs.length = 0; outs.push(await grab(doc.id, 0)); } // один слой внутри — значит, вариант один: берём, как видно
