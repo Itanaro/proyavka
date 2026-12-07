@@ -5,7 +5,7 @@
 // иначе — набор по умолчанию.
 const { app, core, action, imaging } = require("photoshop");
 const { batchPlay } = action;
-const VER = "1.1.0";
+const VER = "1.1.1";
 const BASE = "http://127.0.0.1:7862/psfill";
 const SRGB = "sRGB IEC61966-2.1";
 
@@ -88,7 +88,7 @@ function fillDesc(base, prompt, docID, layerID) {
   d.prompt = prompt; d.documentID = docID; d.layerID = layerID;
   d._target = [{ _ref: "document", _enum: "ordinal", _value: "targetEnum" }];
   delete d._isCommand;
-  d._options = { dialogOptions: "dontDisplay" };
+  d._options = { dialogOptions: "silent" };
   return d;
 }
 const errOf = r => (r && r[0] && r[0]._obj === "error") ? (r[0].message || ("код " + r[0].result)) : "";
@@ -101,7 +101,7 @@ async function putRGB(docID, layerID, buf, W, H) {
 // новый обычный слой; id и тип — у самого Фотошопа (не из DOM-кэша)
 async function newPixelLayer(name) {
   await batchPlay([{ _obj: "make", _target: [{ _ref: "layer" }], using: { _obj: "layer", name } }], {});
-  const g = await batchPlay([{ _obj: "get", _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }], _options: { dialogOptions: "dontDisplay" } }], {});
+  const g = await batchPlay([{ _obj: "get", _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }], _options: { dialogOptions: "silent" } }], {});
   const d = g && g[0] || {};
   if (d.layerKind !== undefined && d.layerKind !== 1) {
     post("/spy/x", { t: new Date().toISOString(), name: "_badLayer", desc: { layerKind: d.layerKind, name: d.name, layerID: d.layerID, artboardEnabled: d.artboardEnabled } }).catch(() => {});
@@ -203,9 +203,10 @@ async function runJob(job) {
     await core.executeAsModal(async () => {
       let d = null;
       try {
-        const g = await batchPlay([{ _obj: "get", _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }], _options: { dialogOptions: "dontDisplay" } }], {});
+        const g = await batchPlay([{ _obj: "get", _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }], _options: { dialogOptions: "silent" } }], {});
         d = g && g[0];
       } catch (e) { d = null; }
+      post("/spy/" + job.id, { t: new Date().toISOString(), name: "_genLayer", desc: d }).catch(() => {}); // ищем, где Фотошоп держит варианты
       const tf = d && d.smartObjectMore && d.smartObjectMore.transform;
       if (d && d.smartObject && tf && tf.length === 8) {
         const xs = [tf[0], tf[2], tf[4], tf[6]], ys = [tf[1], tf[3], tf[5], tf[7]];
@@ -213,7 +214,9 @@ async function runJob(job) {
         let sd = null;
         try {
           crumb(job, "открываю содержимое слоя");
-          await batchPlay([{ _obj: "placedLayerEditContents", _options: { dialogOptions: "dontDisplay" } }], {});
+          // silent: при отказе Фотошоп не показывает окно ошибки (оно вытаскивало его вперёд и стопорило задание)
+          const er = errOf(await batchPlay([{ _obj: "placedLayerEditContents", _options: { dialogOptions: "silent" } }], {}));
+          if (er) throw new Error("содержимое не открылось: " + er);
           crumb(job, "содержимое открыто");
           sd = app.activeDocument;
           if (!sd || sd.id === doc.id) throw new Error("содержимое не открылось");
