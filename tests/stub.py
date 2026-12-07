@@ -7,7 +7,7 @@
   POST /api/v1/images            — картинка: первая присланная (input_references[0]), слегка подкрашенная,
                                    в пропорции aspect_ratio; в подсказке «REFCOPY» — отдаёт второй реф
                                    (так тест изображает модель, которая вернула кадр рефа)
-  POST /api/v1/chat/completions  — арт-директор: JSON с двумя замечаниями
+  POST /api/v1/chat/completions  — арт-директор: JSON с двумя замечаниями; «Правка словами» — рецепт слоёв
   GET  /api/v1/models            — пара моделей с картинками на выходе
   GET  /api/v1/key               — ключ «or-good» годится, остальные — 401
   /k/test/…                      — мост ПК: ping, промпт плагина SD (/proyavka/sdpreset), Automatic1111 img2img и progress (№112)
@@ -166,7 +166,20 @@ class H(BaseHTTPRequestHandler):
                                    'prompt': (body.get('prompt') or '')[:200]})
             return self._send(200, answer_image(body))
         if p == '/api/v1/chat/completions':
-            with LOCK: LOG.append({'kind': 'chat', 'model': body.get('model')})
+            c = (body.get('messages') or [{}])[0].get('content') or []
+            txt = ' '.join(x.get('text', '') for x in c if isinstance(x, dict))
+            with LOCK: LOG.append({'kind': 'chat', 'model': body.get('model'), 'images': sum(1 for x in c if isinstance(x, dict) and x.get('type') == 'image_url'),
+                                   'words': 'Сейчас в кадре уже стоит твоя группа' in txt})
+            if 'рецепт из обычных редактируемых слоёв' in txt:   # «Правка словами» (№196)
+                rec = {'name': 'Вечер у окна', 'summary': 'Заглушка: вечерний тон, тёплый свет слева, мягкая виньетка.',
+                       'layers': [{'type': 'curves', 'name': 'Вечер — тон', 'rgb': [[0, 8], [128, 112], [255, 240]]},
+                                  {'type': 'balance', 'name': 'Тепло в светах', 'highlights': [18, 0, -22], 'shadows': [-8, 0, 10]},
+                                  {'type': 'light', 'name': 'Свет из окна', 'color': '#ffb070', 'blend': 'soft light', 'opacity': 70,
+                                   'mask': {'shape': 'radial', 'x': 0.15, 'y': 0.35, 'rx': 0.5, 'ry': 0.6, 'soft': 0.8}},
+                                  {'type': 'shade', 'name': 'Виньетка', 'color': '#1a1c2c', 'blend': 'multiply', 'opacity': 45, 'mask': {'shape': 'vignette'}},
+                                  {'type': 'glow', 'name': 'Свечение', 'radius': 0.02, 'threshold': 0.5, 'blend': 'screen', 'opacity': 25},
+                                  {'type': 'нечто', 'name': 'непонятный слой'}]}
+                return self._send(200, {'choices': [{'message': {'content': json.dumps(rec, ensure_ascii=False)}}], 'usage': {'cost': 0.001}})
             notes = {'summary': 'Заглушка: свет слева, композиция держится.',
                      'notes': [{'x': 0.3, 'y': 0.3, 'r': 0.08, 'kind': 'свет', 'title': 'Тень не туда', 'text': 'проверка'},
                                {'x': 0.7, 'y': 0.6, 'r': 0.06, 'kind': 'стык', 'title': 'Шов', 'text': 'проверка'}]}

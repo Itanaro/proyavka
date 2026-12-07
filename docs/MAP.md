@@ -89,6 +89,7 @@ python3 tools/map.py градиент     # русское название са
 - `OpenRouter: shared request + four tools` — **`orRequest`** (общий запрос на картинку), общее
   ИИ-окно `aiOpen/aiGo/aiPick/aiDone/aiCancel`; 1 Вписать в сцену, 2 Отрисовать, 3 Расширить кадр
   (`canvasExpand`, `expandAlign`), 4 Арт-директор (`critRun`) и заметки на полях (`notes*`).
+- №196 «Правка словами» (`wed*`, перед корректирующими слоями): панель `#wedbar` (`wedOpen/wedBuild/wedClose`), запрос `wedGo` + `wedPrompt`, рецепт → слои `wedApply` / `wedLayer` / `wedAdj` / `wedMask` / `wedGlow`, группа как есть → рецепт `wedRead`; группа помечена `G._wedG`, просьбы — `G._wedSteps`.
 - `SD Inpaint` — Automatic1111 через мост (`sdBase`, `bridgePick` — дом / Tailscale), ⚙ генерации
   (`genSettings`). №187 генеративная заливка через Фотошоп на ПК — `psFill` / `psFillToggle` (`genCfg.fillPS`), мост `/psfill/…` (блок `PSF`, плагину — http 127.0.0.1:7862), плагин — `pc-plugin/com.alisa.psfill_1.0.0`.
   F2 «SD-ретушь» без панели — `sdQuick` (по умолчанию ×2 — `sdPrep({x2})`, кусок вдвое крупнее; Shift+F2 1:1 — `sdQuick({x1})`), промпт из плагина ФШ — `sdPreset` (мост `/proyavka/sdpreset`).

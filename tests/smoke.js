@@ -489,6 +489,33 @@ const steps = [
       await page.evaluate(() => { crit = null; const b = document.getElementById('critbar'); if (b) b.hidden = true; requestRender(); });
   }},
 
+  { name: 'ИИ на заглушке: Правка словами → группа слоёв, поправка, отмена', run: async page => {
+      const n0 = await page.evaluate(() => { fetch(orBaseUrl() + '/_reset', { method: 'POST' }).catch(() => {}); deselect(); return doc.layers.length; });
+      await page.evaluate(() => wedOpen());
+      check(await page.evaluate(() => { const b = document.getElementById('wedbar'), r = b.getBoundingClientRect(); return !b.hidden && !!document.getElementById('wedText') && b.querySelectorAll('.wchips button').length > 3 && r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; }), 'панель не открылась, нет поля / подсказок или вылезает за экран');
+      await page.evaluate(() => { const t = document.getElementById('wedText'); t.value = 'вечер, тёплый свет из окна слева'; wedGo(); });
+      await until(page, () => wed && !wed.busy && wedAlive(), null, 20000, 'группа от правки словами');
+      const a = await page.evaluate(n0 => { const G = wed.G, k = doc.layers.filter(x => x.parent === G);
+        return { n: doc.layers.length - n0, top: doc.layers[doc.layers.length - 1] === G, pass: G.blend === 'pass', name: G.name, kinds: k.map(x => isAdj(x) ? adjType(x) : x.blend),
+          maskL: !!k[2].mask, op: Math.round(k[2].opacity * 100), glow: k[4].canvas.width === doc.w, summary: !!wed.summary, active: AL() === G }; }, n0);
+      check(a.n === 6 && a.top && a.pass && a.active, 'группа не сверху / не сквозная / слоёв не 5: ' + JSON.stringify(a));
+      check(a.name === '✦ Вечер у окна' && a.summary, 'имя группы или пояснение не те: ' + a.name);
+      check(a.kinds.join() === 'curves,balance,soft-light,multiply,screen' && a.maskL && a.op === 70 && a.glow, 'слои собраны не так: ' + JSON.stringify(a));
+      // she edits by hand, then asks for a correction — the model must get the current state and two pictures
+      await page.evaluate(() => { const k = doc.layers.filter(x => x.parent === wed.G); k[3].visible = false; k[2].opacity = 0.4; const t = document.getElementById('wedText'); t.value = 'теплее'; wedGo(); });
+      await until(page, () => wed && !wed.busy, null, 20000, 'поправка');
+      const b = await page.evaluate(async n0 => { const log = await (await fetch(orBaseUrl() + '/_log')).json(), c = log.filter(x => x.kind === 'chat');
+        return { n: doc.layers.length - n0, last: c[c.length - 1], steps: wed.steps.length, kids: doc.layers.filter(x => x.parent === wed.G).length }; }, n0);
+      check(b.n === 6 && b.kids === 5 && b.steps === 2, 'поправка не переделала ту же группу: ' + JSON.stringify(b));
+      check(b.last && b.last.words && b.last.images === 2, 'в поправке модель не получила прошлую группу и две картинки: ' + JSON.stringify(b.last));
+      await page.evaluate(() => undo());
+      check(await page.evaluate(n => doc.layers.length - n === 6 && wed.steps.length === 1 && doc.layers.filter(x => x.parent === wed.G)[3].visible === false, n0), 'отмена поправки не вернула прошлую сборку');
+      await page.evaluate(() => undo());
+      check(await page.evaluate(n => doc.layers.length === n && !wedAlive(), n0), 'отмена не убрала группу');
+      await page.evaluate(() => { wedClose(); wed = null; });
+      check(await page.evaluate(() => document.getElementById('wedbar').hidden), 'панель не закрылась');
+  }},
+
   { name: 'Рефы: клик по пустому окну открывает выбор файлов', run: async page => {
       await page.evaluate(() => { while (refsOf().length) refDel(0); refToggle(true); });
       await page.waitForSelector('#refwin .rempty');

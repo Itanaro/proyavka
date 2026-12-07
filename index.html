@@ -175,15 +175,15 @@ body.tooling #tabs .tab,body.tooling #tabs .tplus,body.tooling #zoomBadge{pointe
 .fbar button{height:36px;padding:0 12px;border-radius:8px;white-space:nowrap;font-size:13px}
 .fbar button:active{background:var(--panel-2)}
 .fbar .pri{background:var(--accent);color:var(--accent-ink);font-weight:600}
-#edgebar,#harmbar,#adjbar,#depthbar,#filtbar,#mblurbar,#genbar,#objbar,#aibar,#critbar,#pupbar,#cropbar{flex-direction:column;align-items:stretch;flex-wrap:nowrap;width:min(460px,calc(100% - 24px));padding:12px 14px;gap:10px}
-#edgebar .eh,#harmbar .eh,#adjbar .eh,#depthbar .eh,#filtbar .eh,#genbar .eh,#objbar .eh,#aibar .eh,#critbar .eh,#pupbar .eh,#cropbar .eh{font-weight:600;font-size:14px}
-#edgebar .eh span,#harmbar .eh span,#adjbar .eh span,#depthbar .eh span,#filtbar .eh span,#genbar .eh span,#objbar .eh span,#aibar .eh span,#critbar .eh span,#pupbar .eh span,#cropbar .eh span{font-weight:400;color:var(--muted);font-size:12px;margin-left:6px}
-#edgebar .er,#harmbar .er,#adjbar .er,#depthbar .er,#filtbar .er,#genbar .er,#objbar .er,#aibar .er,#critbar .er,#pupbar .er,#cropbar .er{display:grid;grid-template-columns:132px 1fr 52px;align-items:center;gap:10px;font-size:13px}
-#edgebar .er label,#harmbar .er label,#adjbar .er label,#depthbar .er label,#filtbar .er label,#genbar .er label,#objbar .er label,#aibar .er label,#critbar .er label,#pupbar .er label,#cropbar .er label{color:var(--muted)}
-#edgebar .er .v,#harmbar .er .v,#adjbar .er .v,#depthbar .er .v,#filtbar .er .v,#genbar .er .v,#objbar .er .v,#aibar .er .v,#critbar .er .v,#pupbar .er .v{font-family:var(--mono);font-size:12px;text-align:right}
-#edgebar .er .hs,#harmbar .er .hs,#adjbar .er .hs,#depthbar .er .hs,#filtbar .er .hs,#genbar .er .hs,#objbar .er .hs,#aibar .er .hs,#critbar .er .hs,#pupbar .er .hs{height:32px;width:auto}
+#edgebar,#harmbar,#adjbar,#depthbar,#filtbar,#mblurbar,#genbar,#objbar,#aibar,#critbar,#wedbar,#pupbar,#cropbar{flex-direction:column;align-items:stretch;flex-wrap:nowrap;width:min(460px,calc(100% - 24px));padding:12px 14px;gap:10px}
+#edgebar .eh,#harmbar .eh,#adjbar .eh,#depthbar .eh,#filtbar .eh,#genbar .eh,#objbar .eh,#aibar .eh,#critbar .eh,#wedbar .eh,#pupbar .eh,#cropbar .eh{font-weight:600;font-size:14px}
+#edgebar .eh span,#harmbar .eh span,#adjbar .eh span,#depthbar .eh span,#filtbar .eh span,#genbar .eh span,#objbar .eh span,#aibar .eh span,#critbar .eh span,#wedbar .eh span,#pupbar .eh span,#cropbar .eh span{font-weight:400;color:var(--muted);font-size:12px;margin-left:6px}
+#edgebar .er,#harmbar .er,#adjbar .er,#depthbar .er,#filtbar .er,#genbar .er,#objbar .er,#aibar .er,#critbar .er,#wedbar .er,#pupbar .er,#cropbar .er{display:grid;grid-template-columns:132px 1fr 52px;align-items:center;gap:10px;font-size:13px}
+#edgebar .er label,#harmbar .er label,#adjbar .er label,#depthbar .er label,#filtbar .er label,#genbar .er label,#objbar .er label,#aibar .er label,#critbar .er label,#wedbar .er label,#pupbar .er label,#cropbar .er label{color:var(--muted)}
+#edgebar .er .v,#harmbar .er .v,#adjbar .er .v,#depthbar .er .v,#filtbar .er .v,#genbar .er .v,#objbar .er .v,#aibar .er .v,#critbar .er .v,#wedbar .er .v,#pupbar .er .v{font-family:var(--mono);font-size:12px;text-align:right}
+#edgebar .er .hs,#harmbar .er .hs,#adjbar .er .hs,#depthbar .er .hs,#filtbar .er .hs,#genbar .er .hs,#objbar .er .hs,#aibar .er .hs,#critbar .er .hs,#wedbar .er .hs,#pupbar .er .hs{height:32px;width:auto}
 #edShift::after{content:"";position:absolute;left:50%;top:9px;width:2px;height:12px;margin-left:-1px;background:var(--muted);border-radius:1px}
-#edgebar .eb,#harmbar .eb,#adjbar .eb,#depthbar .eb,#filtbar .eb,#genbar .eb,#objbar .eb,#aibar .eb,#critbar .eb,#pupbar .eb,#cropbar .eb{display:flex;gap:6px;margin-top:2px}
+#edgebar .eb,#harmbar .eb,#adjbar .eb,#depthbar .eb,#filtbar .eb,#genbar .eb,#objbar .eb,#aibar .eb,#critbar .eb,#wedbar .eb,#pupbar .eb,#cropbar .eb{display:flex;gap:6px;margin-top:2px}
 
 /* layers */
 #layers{position:absolute;top:8px;right:8px;bottom:8px;width:290px;max-width:calc(100% - 16px);background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;box-shadow:0 10px 36px rgba(0,0,0,.5);z-index:5}
@@ -491,7 +491,7 @@ html,body,#app{background:radial-gradient(120% 90% at 50% 40%,#1a1b1f 0%,#121316
 #status span{background:var(--glass-bg);border:1px solid var(--glass-edge);border-radius:10px;padding:4px 9px}
 .fbar{left:calc(50% + 36px);bottom:28px;border-radius:22px;padding:7px}
 #stage.lyopen .fbar{left:calc((100% - 316px + 72px)/2);max-width:calc(100% - 316px - 72px - 32px)}
-#edgebar,#harmbar,#adjbar,#depthbar,#filtbar,#mblurbar,#genbar,#objbar,#aibar,#critbar,#pupbar,#cropbar{padding:14px 16px;gap:11px}
+#edgebar,#harmbar,#adjbar,#depthbar,#filtbar,#mblurbar,#genbar,#objbar,#aibar,#critbar,#wedbar,#pupbar,#cropbar{padding:14px 16px;gap:11px}
 #toast{top:84px;border-radius:16px;padding:10px 18px}
 #menu{top:72px;left:10px;border-radius:20px;padding:8px}
 #picker{top:72px;right:10px;border-radius:22px}
@@ -578,7 +578,7 @@ html,body,#app{background:radial-gradient(120% 90% at 50% 40%,#1a1b1f 0%,#121316
 #aibar .dtpl select{flex:1;min-width:0;height:32px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--fg);padding:0 8px}
 body:not(.showhints) #stage .fbar .gh:not(.keep){display:none}
 #stage .fbar .eh .qh{float:right;width:24px;height:24px;border-radius:50%;padding:0;margin-left:8px;font-size:12px;font-weight:600;background:var(--soft);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line-soft)} #stage .fbar .eh .qh.on{color:var(--fg);background:var(--soft-3)}
-#genbar .gh,#objbar .gh,#aibar .gh,#critbar .gh,#pupbar .gh,#cropbar .gh{font-size:11.5px;color:var(--muted);margin-top:-4px;line-height:1.35}
+#genbar .gh,#objbar .gh,#aibar .gh,#critbar .gh,#wedbar .gh,#pupbar .gh,#cropbar .gh{font-size:11.5px;color:var(--muted);margin-top:-4px;line-height:1.35}
 #genbar .gvars,#objbar .gvars,#aibar .gvars{display:flex;gap:8px;flex-wrap:wrap}
 #genbar .gvar,#objbar .gvar,#aibar .gvar{padding:3px;border-radius:12px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line-soft);height:auto}
 #genbar .gvar canvas,#objbar .gvar canvas,#aibar .gvar canvas{display:block;border-radius:9px;max-height:96px}
@@ -633,7 +633,7 @@ body:not(.showhints) #stage .fbar .gh:not(.keep){display:none}
 
 #gsOr input,#gsFal input,#gsComfy input{flex:1;min-width:0;height:36px;border-radius:12px;border:1px solid var(--line);background:var(--field);padding:0 12px;color:var(--fg);font:inherit}
 
-#critbar,#pupbar{max-height:min(62vh,560px)}
+#critbar,#wedbar,#pupbar{max-height:min(62vh,560px)}
 #cropbar{width:min(580px,calc(100% - 24px))}
 #cropbar .er{grid-template-columns:auto 1fr}
 #cropbar .seg button{flex:none;padding:0 10px}
@@ -709,13 +709,13 @@ body.home #menu [data-m=place],body.home #menu [data-m=save],body.home #menu [da
 #notesDot svg{width:20px;height:20px} #notesDot i{position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#ffb35c;color:#1b1208;font:600 10.5px/17px system-ui,sans-serif;font-style:normal;text-align:center}
 #notesDot i.ok{background:#7fcf8f} #notesDot.drag{cursor:grabbing;-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(32,34,40,.97)}
 @keyframes ndot{from{transform:scale(.5);opacity:0}to{transform:none;opacity:1}}
-#critbar .crl,#pupbar .crl{display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:0;margin:0 -4px;padding:0 4px}
-#critbar .crn,#pupbar .crn{display:flex;gap:10px;align-items:flex-start;text-align:left;height:auto;padding:8px 10px;border-radius:12px;background:var(--soft);white-space:normal;line-height:1.35}
-#critbar .crn.on,#pupbar .crn.on{box-shadow:inset 0 0 0 2px #eab066}
-#critbar .crn b,#pupbar .crn b{flex:none;width:22px;height:22px;border-radius:11px;background:#ffb35c;color:#1b1208;font-size:12px;display:grid;place-items:center}
-#critbar .crn span,#pupbar .crn span{display:flex;flex-direction:column;gap:2px}
-#critbar .crn i,#pupbar .crn i{font-style:normal;font-weight:600;font-size:13px}
-#critbar .crn em,#pupbar .crn em{font-style:normal;color:var(--muted);font-size:12.5px}
+#critbar .crl,#wedbar .crl,#pupbar .crl{display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:0;margin:0 -4px;padding:0 4px}
+#critbar .crn,#wedbar .crn,#pupbar .crn{display:flex;gap:10px;align-items:flex-start;text-align:left;height:auto;padding:8px 10px;border-radius:12px;background:var(--soft);white-space:normal;line-height:1.35}
+#critbar .crn.on,#wedbar .crn.on,#pupbar .crn.on{box-shadow:inset 0 0 0 2px #eab066}
+#critbar .crn b,#wedbar .crn b,#pupbar .crn b{flex:none;width:22px;height:22px;border-radius:11px;background:#ffb35c;color:#1b1208;font-size:12px;display:grid;place-items:center}
+#critbar .crn span,#wedbar .crn span,#pupbar .crn span{display:flex;flex-direction:column;gap:2px}
+#critbar .crn i,#wedbar .crn i,#pupbar .crn i{font-style:normal;font-weight:600;font-size:13px}
+#critbar .crn em,#wedbar .crn em,#pupbar .crn em{font-style:normal;color:var(--muted);font-size:12.5px}
 
 #lyCtx{min-width:220px;display:flex;flex-direction:column;border-radius:14px;padding:6px;position:fixed;z-index:60;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain} /* №126: the island's tile menu is taller than a small screen */
 #lyCtx button{text-align:left;height:34px;padding:0 12px;border-radius:9px;display:flex;justify-content:space-between;align-items:center;gap:16px;white-space:nowrap}
@@ -759,6 +759,11 @@ body.desk .dlgcp .cpf button i{opacity:0} body.desk .dlgcp .cpf button:hover i{o
 
 /* the app name and logo are not shown in the top bar: the space goes to the tools (the icon stays on the home screen) */
 #top .brand{display:none!important}
+#wedbar textarea#wedText{width:100%;box-sizing:border-box;resize:vertical;min-height:52px;max-height:160px;font:inherit;font-size:14px;line-height:1.4;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--fg);outline:none}
+#wedbar textarea#wedText:focus{border-color:var(--accent)}
+#wedbar .wchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:-2px}
+#wedbar .wchips button{height:26px;padding:0 10px;border-radius:13px;font-size:12px;background:var(--soft);color:var(--fg)}
+#wedbar{max-height:min(70vh,620px)}
 </style>
 <style id="themes">
 /* ---- №88: interface themes (series palettes «Ночь», «Облачко», «Луч»; «Графит» = the old look).
@@ -829,8 +834,8 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
 .vs{background:var(--soft)} .vs .fill{background:linear-gradient(0deg,color-mix(in srgb,var(--fg) 30%,transparent),color-mix(in srgb,var(--fg) 14%,transparent))}
 .rsep{background:var(--line)}
 #genbar .gvar.on,#objbar .gvar.on,#aibar .gvar.on{box-shadow:inset 0 0 0 2px var(--accent),0 4px 14px -6px color-mix(in srgb,var(--accent) 70%,transparent)}
-#critbar .crn.on,#pupbar .crn.on,#notesCard .ni.on{box-shadow:inset 0 0 0 2px var(--accent)}
-#critbar .crn b,#pupbar .crn b,#notesCard .ni > b,#notesDot i{background:var(--badge);color:var(--badge-ink)}
+#critbar .crn.on,#wedbar .crn.on,#pupbar .crn.on,#notesCard .ni.on{box-shadow:inset 0 0 0 2px var(--accent)}
+#critbar .crn b,#wedbar .crn b,#pupbar .crn b,#notesCard .ni > b,#notesDot i{background:var(--badge);color:var(--badge-ink)}
 #notesCard .ni .nk.on,#notesCard .ni.done > b,#notesDot i.ok{background:var(--ok);color:var(--badge-ink)}
 #notesCard.drag,#notesDot.drag{background:var(--drag-bg);box-shadow:0 22px 50px rgba(0,0,0,.45),0 0 0 1.5px var(--accent)}
 #notesGhost{border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
@@ -1062,6 +1067,7 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
     <div class="fbar" id="objbar" hidden></div>
     <div class="fbar" id="aibar" hidden></div>
     <div class="fbar" id="critbar" hidden></div>
+    <div class="fbar" id="wedbar" hidden></div>
     <div class="fbar" id="pupbar" hidden></div>
     <div class="fbar" id="cropbar" hidden></div>
     <div class="fbar" id="harmbar" hidden>
@@ -1125,6 +1131,7 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
     <button data-a="expand">✦ Расширить кадр</button>
     <button data-a="detail">✦ Доводка <small>кусок крупно, по рефу</small></button>
     <button data-a="critic">✦ Арт-директор <small>разбор кадра</small></button>
+    <button data-a="words">✦ Правка словами <small class="padonly">свет и цвет слоями</small><small class="deskonly">F4</small></button>
     <button data-a="aiedit">✦ AI Edit <small>плагин из Фотошопа</small></button>
     <button data-a="rmbg">✦ Удалить фон <small>мягкий край, маской</small></button>
     <button data-a="pose">✦ Реф с позы <small>болванка на белом</small></button>
@@ -5168,6 +5175,200 @@ function filtMenu(){
      [IS_DESK ? 'Резкость · экшен (F3)' : 'Резкость · экшен', ()=>sharpAction(), false, 'как экшен «Резкость» в Фотошопе: копия слоя, Цветовой контраст 1 px, Перекрытие, своя группа'],
      ['Отмена', null]], {list:true});
 }
+/* ============ №196 «Правка словами»: she writes what the frame should become («вечер, тёплый свет из окна слева»),
+   a looking model (the art director's Flash / Argon, OpenRouter or Google) answers with a RECIPE — numbers for ordinary
+   editable layers: curves, levels, colour balance, hue / saturation, selective colour, gradient map, light / shade
+   colour fills with gradient masks (oval, linear, vignette) and a soft glow (a blurred copy of the frame, soft focus).
+   Proyavka builds them into one pass-through group «✦ …» on top of the stack; every layer stays editable by hand.
+   The panel stays open: «теплее», «окно правее» rebuild the same group — the model sees what it built and what she
+   changed by hand since (opacity, hidden layers, adjustment values, blend). One undo per build. ============ */
+let wed=null; // {busy, steps:[{text}], G, summary, cost, secs, mode, t0}
+const WED_CHIPS=['вечер','тёплый свет из окна','утро, мягкий свет','пасмурно, холоднее','ночь, луна','драматичнее','теплее','мягче'];
+const WED_ADJ={curves:'curves', levels:'levels', balance:'balance', hue:'hue', selc:'selc', gmap:'gmap'};
+const wedAlive=()=> !!(wed && wed.G && doc && doc.layers.includes(wed.G));
+function wedOpen(){
+  if (!doc) return; if (crit){ crit=null; $('#critbar').hidden=true; }
+  if (!wed) wed={steps:[], G:null};
+  if (!wedAlive()){ const G=isGroup(AL()) && AL()._wedG ? AL() : null; wed.G=G; wed.steps = G ? (G._wedSteps||[]).slice() : []; } // she picked an older «✦» group — continue it
+  wedBuild(); $('#wedbar').hidden=false; dockPlace($('#wedbar'));
+  if (IS_DESK) setTimeout(()=>{ const t=$('#wedText'); if (t) t.focus(); }, 30);
+}
+function wedClose(){ if (wed && wed.busy){ wed.cancelled=true; try{ wed.abort&&wed.abort.abort(); }catch(e){} } if (wed){ wed.busy=false; } $('#wedbar').hidden=true; }
+function wedBuild(){ const w=wed, box=$('#wedbar'); if (!w) return; const keep=$('#wedText') ? $('#wedText').value : (w.text||''); box.textContent='';
+  const alive=wedAlive(), mk_=(t,fn,cls)=>{ const b=document.createElement('button'); b.textContent=t; b.onclick=fn; if(cls) b.className=cls; return b; };
+  const head=document.createElement('div'); head.className='eh'; head.innerHTML='✦ Правка словами <span></span>';
+  head.lastChild.textContent = w.busy ? (w.mode==='deep' ? 'Argon смотрит кадр — до пары минут…' : 'смотрю кадр и собираю слои…') : alive ? 'группа «'+w.G.name.replace(/^✦\s*/,'')+'»' : 'свет и цвет обычными слоями';
+  box.append(head);
+  const ta=document.createElement('textarea'); ta.id='wedText'; ta.rows=2; ta.spellcheck=false; ta.value=keep; ta.disabled=!!w.busy;
+  ta.placeholder = alive ? 'что поправить: «теплее», «окно правее», «тени мягче»…' : 'каким сделать кадр: «вечер, тёплый свет из окна слева»';
+  ta.addEventListener('keydown',e=>{ e.stopPropagation(); if (e.key==='Enter' && !e.shiftKey){ e.preventDefault(); wedGo(); } else if (e.key==='Escape'){ e.preventDefault(); ta.blur(); wedClose(); } });
+  ta.addEventListener('input',()=>{ w.text=ta.value; });
+  box.append(ta);
+  const chips=document.createElement('div'); chips.className='wchips';
+  for (const c of WED_CHIPS){ const b=mk_(c,()=>{ const t=$('#wedText'); t.value = t.value.trim() ? t.value.replace(/[\s,]*$/,'')+', '+c : c; w.text=t.value; t.focus(); }); b.disabled=!!w.busy; chips.append(b); }
+  box.append(chips);
+  { const r=document.createElement('div'); r.className='er'; r.innerHTML='<label>Модель</label><div class="seg"><button data-m="fast">Быстро · Flash</button><button data-m="deep">Тоньше · Argon</button></div>';
+    r.querySelectorAll('button').forEach(b=>{ b.classList.toggle('on', (b.dataset.m==='deep')===!!genCfg.wedDeep); b.disabled=!!w.busy;
+      b.onclick=()=>{ genCfg.wedDeep = b.dataset.m==='deep'; genSave(); wedBuild(); }; });
+    box.append(r); }
+  if (w.summary && !w.busy && alive){ const s=document.createElement('div'); s.className='gh keep'; s.style.fontSize='13px'; s.style.color='var(--fg)'; s.textContent=w.summary+(w.secs?' · '+w.secs+' с':'')+(w.cost?' · $'+w.cost.toFixed(3):''); box.append(s); }
+  if (!w.busy){ const g=document.createElement('div'); g.className='gh';
+    g.textContent = alive ? 'Слои группы правятся как обычно (клик по значку коррекции, маска кистью, непрозрачность). Новые слова переделают эту же группу с учётом твоих правок.'
+      : 'Модель смотрит на кадр и собирает рецепт: кривые, цветовой баланс, свет и тени заливками с масками, свечение. Картинку она не рисует.'+(sel?' Есть выделение — группа будет только в нём.':'');
+    box.append(g); }
+  const foot=document.createElement('div'); foot.className='eb'; const sp=document.createElement('span'); sp.style.flex='1';
+  if (w.busy){ foot.append(sp, mk_('Остановить',()=>{ w.cancelled=true; try{ w.abort&&w.abort.abort(); }catch(e){} w.busy=false; wedBuild(); })); box.append(foot); return; }
+  if (alive) foot.append(mk_('Новая группа',()=>{ w.G=null; w.steps=[]; w.summary=''; w.cost=0; w.secs=0; const t=$('#wedText'); if (t) t.value=''; w.text=''; wedBuild(); }));
+  foot.append(sp, mk_('Закрыть',wedClose), mk_(alive?'✦ Переделать':'✦ Собрать', wedGo, 'pri'));
+  box.append(foot);
+}
+/* ---- what goes to the model ---- */
+function wedPrompt(text, prev, two){
+  return 'Ты — колорист и художник по свету кат-сцен визуальных новелл. Художница пишет словами, каким должен стать кадр. '+
+  'Ты НЕ рисуешь картинку: ты собираешь рецепт из обычных редактируемых слоёв, как сделал бы опытный ретушёр в Фотошопе. '+
+  'Слои лягут поверх всего кадра одной сквозной группой, снизу вверх в порядке массива, и художница потом доправит их руками.\n\n'+
+  'Её слова: «'+text+'»\n\n'+
+  'Типы слоёв (все поля, кроме type, необязательны):\n'+
+  '- curves (Кривые): rgb, red, green, blue — точки [[вход,выход],…] 0–255, с концами [0,…] и [255,…].\n'+
+  '- levels (Уровни): rgb {black, white, gamma, outBlack, outWhite}.\n'+
+  '- balance (Цветовой баланс): shadows, midtones, highlights — [голубой↔красный, пурпурный↔зелёный, жёлтый↔синий], каждое −100…100.\n'+
+  '- hue (Цветовой тон / Насыщенность): hue −180…180, saturation −100…100, lightness −100…100.\n'+
+  '- selc (Выборочная коррекция): reds, yellows, greens, cyans, blues, magentas, whites, neutrals, blacks — [c,m,y,k], −100…100.\n'+
+  '- gmap (Карта градиента): stops [["#rrggbb",0…1],…] от теней к светам; обычно blend "soft light" и opacity 15–40.\n'+
+  '- light: заливка цветом color "#rrggbb" — свет от источника (окно, лампа, закат, луна, небо); blend "soft light", "screen", "linear dodge", "color dodge" или "overlay"; почти всегда с маской там, откуда и куда падает свет.\n'+
+  '- shade: тёмная заливка color — сумерки, тени, затемнение углов; blend "multiply" или "soft light"; с маской.\n'+
+  '- glow: свечение, как софт-фокус — размытая копия кадра; radius 0.005…0.06 (доля длинной стороны кадра), threshold 0…0.9 (0 — мягчает весь кадр, 0.6 — светятся только света); blend "screen" или "soft light"; opacity 10–40.\n\n'+
+  'У каждого слоя: name — по-русски, коротко и по делу («Вечер — тон», «Тёплый свет из окна», «Виньетка»); opacity 1–100; '+
+  'blend — режим Фотошопа по-английски (normal, multiply, screen, overlay, soft light, hard light, color dodge, linear dodge, color, luminosity); mask — где действует слой:\n'+
+  '- нет поля — весь кадр;\n'+
+  '- {"shape":"radial","x":0…1,"y":0…1,"rx":…,"ry":…,"soft":0…1} — овал: центр и радиусы в долях ширины и высоты кадра, внутри полная сила, к краю мягко в ноль;\n'+
+  '- {"shape":"linear","x1":…,"y1":…,"x2":…,"y2":…} — от точки 1 (полная сила) к точке 2 (ноль); можно выходить за край (−0.3, 1.3);\n'+
+  '- {"shape":"vignette","rx":…,"ry":…,"soft":0…1} — края и углы, середина чистая;\n'+
+  '- "invert": true в маске — наоборот.\n'+
+  'x идёт слева направо, y сверху вниз. Посмотри на кадр: где окно, лампа, небо, лица — туда и ставь маски, свет должен падать правдоподобно.\n\n'+
+  'Как работать:\n'+
+  '- 3–7 слоёв, у каждого своя задача, без дублей. Лучше мягче, чем пережать: дотянуть она сможет сама.\n'+
+  '- Тон и контраст — кривые; температура — цветовой баланс или карта градиента; локальный свет и тени — light / shade с масками; сочность — hue.\n'+
+  '- Кожа и лица остаются живыми: не уводи кожу в серость, зелень и грязь.\n'+
+  '- Кривые обычно в пределах ±40 от диагонали.\n'+
+  (prev ? '\nСейчас в кадре уже стоит твоя группа. Вот она в том виде, как она есть СЕЙЧАС, с ручными правками художницы (непрозрачность, выключенные слои — "hidden": true, значения коррекций):\n'+
+    JSON.stringify(prev.layers)+'\nПрошлые просьбы по порядку: '+prev.steps.map(s=>'«'+s+'»').join(', ')+'.\n'+
+    'Новые слова — поправка к этой группе. Верни ПОЛНЫЙ новый рецепт: всё, о чём она не просила, оставь как есть (вместе с её ручными правками), поменяй только то, о чём просит.\n'+
+    (two ? 'Первая картинка — кадр без группы, вторая — как он выглядит сейчас с группой.\n' : '') : '')+
+  '\nОтвет — только JSON: {"name":"2–4 слова для имени группы","summary":"одна-две фразы по-русски: что сделано","layers":[…снизу вверх…]}';
+}
+/* ---- recipe ↔ layers ---- */
+const wedNum=(v,a,b,d)=>{ v=+v; return isFinite(v) ? clamp(v,a,b) : d; };
+const wedHex=(h,d)=>{ h=String(h||'').trim(); if (/^#?[0-9a-f]{6}$/i.test(h)) return (h[0]==='#'?h:'#'+h).toLowerCase(); if (/^#?[0-9a-f]{3}$/i.test(h)){ h=h.replace('#',''); return '#'+h.split('').map(c=>c+c).join('').toLowerCase(); } return d; };
+function wedBlend(b, d){ if (!b) return d; const s=String(b).toLowerCase().trim().replace(/[-_]+/g,' ');
+  const al={'normal':'source-over','add':'lighter','linear dodge (add)':'lighter','softlight':'soft-light','soft':'soft-light'};
+  if (al[s]) return al[s]; const f=BLENDS.find(x=>x[2]===s || x[0]===s.replace(/ /g,'-') || x[1].toLowerCase()===s); return f ? f[0] : d; }
+function wedPts(a){ if (!Array.isArray(a)) return null; const m=new Map();
+  for (const p of a){ const i=Array.isArray(p)?p[0]:p&&(p.input??p.x), o=Array.isArray(p)?p[1]:p&&(p.output??p.y); if (!isFinite(+i)||!isFinite(+o)) continue; m.set(Math.round(clamp(+i,0,255)), Math.round(clamp(+o,0,255))); }
+  const r=[...m].sort((p,q)=>p[0]-q[0]).map(([input,output])=>({input,output})); return r.length>=2 ? r.slice(0,14) : null; }
+const wedTrip=(v)=>{ const a=Array.isArray(v) ? v : v&&typeof v==='object' ? [v.cyanRed??v.r, v.magentaGreen??v.g, v.yellowBlue??v.b] : [0,0,0];
+  return {cyanRed:wedNum(a[0],-100,100,0), magentaGreen:wedNum(a[1],-100,100,0), yellowBlue:wedNum(a[2],-100,100,0)}; };
+function wedAdj(t, it){ const a=adjDefaults(t);
+  if (t==='curves'){ for (const k of ['rgb','red','green','blue']){ const p=wedPts(it[k]); if (p) a[k]=p; } }
+  else if (t==='levels'){ const v=it.rgb||it; a.rgb={shadowInput:wedNum(v.black??v.shadowInput,0,253,0), highlightInput:wedNum(v.white??v.highlightInput,2,255,255), shadowOutput:wedNum(v.outBlack??v.shadowOutput,0,255,0), highlightOutput:wedNum(v.outWhite??v.highlightOutput,0,255,255), midtoneInput:wedNum(v.gamma??v.midtoneInput,0.1,9.99,1)};
+    if (a.rgb.highlightInput<=a.rgb.shadowInput) a.rgb.highlightInput=Math.min(255,a.rgb.shadowInput+2); }
+  else if (t==='balance'){ for (const k of ['shadows','midtones','highlights']) if (it[k]) a[k]=wedTrip(it[k]); a.preserveLuminosity = it.preserve!==false; }
+  else if (t==='hue'){ const m=it.master||it; a.master={hue:wedNum(m.hue,-180,180,0), saturation:wedNum(m.saturation,-100,100,0), lightness:wedNum(m.lightness,-100,100,0)}; }
+  else if (t==='selc'){ for (const k of SELC_KEYS){ const v=it[k]; if (!v) continue; const q=Array.isArray(v)?v:[v.c,v.m,v.y,v.k]; a[k]={c:wedNum(q[0],-100,100,0), m:wedNum(q[1],-100,100,0), y:wedNum(q[2],-100,100,0), k:wedNum(q[3],-100,100,0)}; } a.mode = it.mode==='absolute' ? 'absolute' : 'relative'; }
+  else if (t==='gmap'){ const st=(Array.isArray(it.stops)?it.stops:[]).map(s=>{ const c=wedHex(Array.isArray(s)?s[0]:s&&s.color, null), p=Array.isArray(s)?s[1]:s&&(s.pos??s.location); return c ? {location:wedNum(p,0,1,0), midpoint:0.5, color:hexCol(c)} : null; }).filter(Boolean).sort((p,q)=>p.location-q.location);
+    if (st.length>=2) a.colorStops=st.slice(0,8); else a.colorStops=[{location:0,midpoint:0.5,color:hexCol('#1c2233')},{location:1,midpoint:0.5,color:hexCol('#ffe2b8')}]; }
+  return a; }
+function wedAdjOut(L){ const a=L.adj, t=adjType(L), P=p=>p.map(q=>[Math.round(q.input),Math.round(q.output)]), T=v=>[Math.round(v.cyanRed),Math.round(v.magentaGreen),Math.round(v.yellowBlue)];
+  if (t==='curves') return {rgb:P(a.rgb), red:P(a.red), green:P(a.green), blue:P(a.blue)};
+  if (t==='levels') return {rgb:{black:a.rgb.shadowInput, white:a.rgb.highlightInput, gamma:+(+a.rgb.midtoneInput).toFixed(2), outBlack:a.rgb.shadowOutput, outWhite:a.rgb.highlightOutput}};
+  if (t==='balance') return {shadows:T(a.shadows), midtones:T(a.midtones), highlights:T(a.highlights)};
+  if (t==='hue') return {hue:Math.round(a.master.hue), saturation:Math.round(a.master.saturation), lightness:Math.round(a.master.lightness)};
+  if (t==='selc'){ const o={}; for (const k of SELC_KEYS){ const v=a[k]; if (v.c||v.m||v.y||v.k) o[k]=[v.c,v.m,v.y,v.k].map(Math.round); } return o; }
+  if (t==='gmap') return {stops:a.colorStops.map(s=>[colHex(s.color), +(+s.location).toFixed(3)])};
+  return {}; }
+function wedSmooth(g, inv){ for (let i=0;i<=12;i++){ const t=i/12, s=t*t*(3-2*t), v=Math.round(255*(inv ? s : 1-s)); g.addColorStop(t,'rgb('+v+','+v+','+v+')'); } return g; }
+function wedMask(m){ // → a layer mask drawn from the recipe's shape, or null for «everywhere»
+  if (!m || typeof m!=='object' || !m.shape || m.shape==='full') return null;
+  const W=doc.w, H=doc.h, c=mk(W,H), x=ctx2(c), inv=!!m.invert, sh=String(m.shape);
+  if (sh==='linear'){ const g=x.createLinearGradient(wedNum(m.x1,-2,3,0)*W, wedNum(m.y1,-2,3,0.5)*H, wedNum(m.x2,-2,3,1)*W, wedNum(m.y2,-2,3,0.5)*H);
+    x.fillStyle=wedSmooth(g, inv); x.fillRect(0,0,W,H); }
+  else if (sh==='radial' || sh==='vignette'){ const vg=sh==='vignette', cx=wedNum(m.x,-1,2,0.5)*W, cy=wedNum(m.y,-1,2,0.5)*H,
+      rx=Math.max(4, wedNum(m.rx,0.02,3,vg?0.62:0.35)*W), ry=Math.max(4, m.ry!=null ? wedNum(m.ry,0.02,3,0.35)*H : vg ? wedNum(m.rx,0.02,3,0.62)*H : rx), soft=wedNum(m.soft,0.05,1,vg?0.85:0.7);
+    x.fillStyle = (vg!==inv) ? '#fff' : '#000'; x.fillRect(0,0,W,H);
+    x.save(); x.translate(cx,cy); x.scale(1, ry/rx); const g=x.createRadialGradient(0,0,rx*(1-soft),0,0,rx); x.fillStyle=wedSmooth(g, vg!==inv);
+    x.beginPath(); x.arc(0,0,rx,0,Math.PI*2); x.fill(); x.restore(); }
+  else return null;
+  return {canvas:c, ctx:x, enabled:true}; }
+function wedGlow(base, it){ // the frame (small) → highlights → gaussian blur → full-size layer; colours kept
+  const W=base.width, H=base.height, d=ctx2(base,{willReadFrequently:true}).getImageData(0,0,W,H), p=d.data, N=W*H, th=wedNum(it.threshold,0,0.95,0.55);
+  const ch=[new Float32Array(N),new Float32Array(N),new Float32Array(N)];
+  for (let i=0;i<N;i++){ const j=i*4, l=(0.299*p[j]+0.587*p[j+1]+0.114*p[j+2])/255; let f=1;
+    if (th>0){ const u=clamp((l-th)/Math.max(0.05,1-th),0,1); f=u*u*(3-2*u); }
+    ch[0][i]=p[j]*f; ch[1][i]=p[j+1]*f; ch[2][i]=p[j+2]*f; }
+  const sig=Math.max(0.6, wedNum(it.radius,0.003,0.12,0.02)*Math.max(W,H)), bl=ch.map(f=>gauss(f,W,H,sig));
+  for (let i=0;i<N;i++){ const j=i*4; p[j]=clamp(bl[0][i],0,255); p[j+1]=clamp(bl[1][i],0,255); p[j+2]=clamp(bl[2][i],0,255); p[j+3]=255; }
+  const s=mk(W,H); ctx2(s).putImageData(d,0,0); return s; }
+function wedLayer(it, base){
+  if (!it || typeof it!=='object') return null; const t=String(it.type||'').toLowerCase().trim(), nm=String(it.name||'').trim().slice(0,60); let L;
+  if (WED_ADJ[t]){ const k=WED_ADJ[t]; L=newAdj(k, nm||ADJ_NAMES[k]); L.adj=wedAdj(k, it); L.blend=wedBlend(it.blend, k==='gmap'?'soft-light':'source-over'); }
+  else if (t==='light' || t==='shade' || t==='fill'){ const dk=t==='shade'; L=newLayer(nm||(dk?'Тень':'Свет'));
+    L.ctx.fillStyle=wedHex(it.color, dk?'#1d2236':'#ffb46a'); L.ctx.fillRect(0,0,doc.w,doc.h); L.blend=wedBlend(it.blend, dk?'multiply':'soft-light'); }
+  else if (t==='glow'){ if (!base) return null; L=newLayer(nm||'Свечение'); L.ctx.imageSmoothingQuality='high'; L.ctx.drawImage(wedGlow(base, it),0,0,doc.w,doc.h); L.blend=wedBlend(it.blend,'screen'); }
+  else return null;
+  const op=+it.opacity; L.opacity = isFinite(op) ? clamp(op>1 ? op/100 : op, 0.01, 1) : (t==='gmap'?0.3:t==='glow'?0.25:1);
+  const m=wedMask(it.mask); if (m) L.mask=m; if (it.hidden===true) L.visible=false;
+  L._wed=JSON.parse(JSON.stringify(Object.assign({}, it, {type:t}))); L.saved=false; L.dirty=true;
+  return L; }
+function wedRead(G){ // the group as it is NOW (her hand edits included) → recipe layers
+  return doc.layers.filter(x=>x.parent===G).map(L=>{ const r=Object.assign({}, L._wed||{type:isAdj(L)?adjType(L):'light'});
+    if (isAdj(L)) Object.assign(r, wedAdjOut(L)); r.name=L.name; r.opacity=Math.round(L.opacity*100); r.blend=blendToPsd(L.blend);
+    if (!L.visible) r.hidden=true; else delete r.hidden; if (!L.mask) delete r.mask; else if (!r.mask) r.mask='нарисована руками';
+    return r; }); }
+/* ---- one press: picture + words → recipe → group ---- */
+async function wedGo(){
+  const w=wed; if (!doc || !w || w.busy) return; const ta=$('#wedText'), text=(ta?ta.value:w.text||'').trim();
+  if (!text){ toast('Напиши словами, каким сделать кадр',2200); if (ta) ta.focus(); return; }
+  if (!orNeed()) return;
+  const alive=wedAlive(), G=alive?w.G:null, mode=genCfg.wedDeep?'deep':'fast', CM=CRIT_MODELS[mode];
+  const prev = G ? {layers:wedRead(G), steps:w.steps.map(s=>s.text)} : null;
+  const k=Math.min(1,(mode==='deep'?1568:1024)/Math.max(doc.w,doc.h)), W=Math.max(8,Math.round(doc.w*k)), H=Math.max(8,Math.round(doc.h*k));
+  const full={x:0,y:0,w:doc.w,h:doc.h}, before=regionImage(full,W,H,G?[G]:[]), after = G && edProv()!=='google' ? regionImage(full,W,H) : null;
+  Object.assign(w,{busy:true, cancelled:false, mode, t0:Date.now(), text}); wedBuild();
+  const ask=wedPrompt(text, prev, !!after), u1=before.toDataURL('image/jpeg',0.88);
+  const content=[{type:'text', text:ask},{type:'image_url', image_url:{url:u1}}]; if (after) content.push({type:'image_url', image_url:{url:after.toDataURL('image/jpeg',0.88)}});
+  const body={model: mode==='deep' ? CM.or : (genCfg.orVision||CM.or), messages:[{role:'user', content}], response_format:{type:'json_object'}, temperature:0.4};
+  let j=null, cost=0; netSess=w;
+  try{ let txt='';
+    const ms = mode==='deep' ? 360000 : 120000;
+    if (edProv()==='google') txt=await ggVision(ask, u1, {json:true, model:CM.gg, ms, temperature:0.4});
+    else { const r=await (await netFetch(orBaseUrl()+'/api/v1/chat/completions',{method:'POST', headers:{'Authorization':'Bearer '+genCfg.orKey.trim(),'Content-Type':'application/json'}, body:JSON.stringify(body)},ms)).json();
+      txt=(r.choices&&r.choices[0]&&r.choices[0].message&&r.choices[0].message.content)||''; cost=(r.usage&&r.usage.cost)||0; }
+    const m=String(txt).match(/\{[\s\S]*\}/); if (!m) throw new Error('модель ответила не по форме');
+    j=JSON.parse(m[0]); if (!Array.isArray(j.layers) || !j.layers.length) throw new Error('модель не прислала ни одного слоя');
+  }catch(e){ netSess=null; if (wed!==w || w.cancelled) return; w.busy=false; wedBuild(); if (e.message!=='cancel'){ console.error(e); toast('Правка словами: '+e.message,4500); } return; }
+  netSess=null; if (wed!==w || w.cancelled || !doc) return;
+  if (G && !doc.layers.includes(G)){ w.busy=false; w.G=null; wedBuild(); toast('Группу удалили, пока модель думала — нажми ещё раз',3000); return; }
+  try{ wedApply(j, text, G); }catch(e){ console.error(e); toast('Правка словами: не собрала слои — '+e.message,4500); }
+  w.busy=false; w.cost=cost; w.secs=Math.round((Date.now()-w.t0)/1000); w.summary=String(j.summary||'').slice(0,400);
+  const t2=$('#wedText'); if (t2){ t2.value=''; } w.text=''; wedBuild(); dockPlace($('#wedbar'));
+}
+function wedApply(j, text, G){
+  const items=j.layers.slice(0,10), needGlow=items.some(it=>it && String(it.type).toLowerCase()==='glow');
+  let base=null; if (needGlow){ const k=Math.min(1,900/Math.max(doc.w,doc.h)); base=regionImage({x:0,y:0,w:doc.w,h:doc.h}, Math.max(8,Math.round(doc.w*k)), Math.max(8,Math.round(doc.h*k)), G?[G]:[]); }
+  const kids=items.map(it=>wedLayer(it, base)).filter(Boolean); if (!kids.length) throw new Error('ни одного понятного слоя');
+  const nm='✦ '+(String(j.name||'').trim().slice(0,40) || text.slice(0,40));
+  const fresh=!G; if (fresh){ G=newGroup(nm); G.blend='pass'; G._wedG=true; if (sel) G.mask=newMask(G,true); }
+  const nameB=G.name, stepsB=(G._wedSteps||[]).slice(), b=structSnap();
+  if (!fresh){ for (const x of doc.layers.filter(x=>isDesc(x,G))) doc.layers.splice(doc.layers.indexOf(x),1); }
+  else doc.layers.push(G);
+  const gi=doc.layers.indexOf(G); kids.forEach(L=>L.parent=G); doc.layers.splice(gi,0,...kids);
+  G.name=nm; G.collapsed=false; const steps=stepsB.concat([text]).slice(-8); G._wedSteps=steps; doc.active=doc.layers.indexOf(G); doc.editMask=false;
+  const a=structSnap();
+  pushHist({undo(){ structLoad(b); G.name=nameB; G._wedSteps=stepsB; if (wed && wed.G===G){ wed.steps=stepsB.map(t=>({text:t})); if (fresh) wed.G=null; } layersChanged(); requestRender(); },
+            redo(){ structLoad(a); G.name=nm; G._wedSteps=steps; if (wed){ wed.G=G; wed.steps=steps.map(t=>({text:t})); } layersChanged(); requestRender(); }, bytes: kids.filter(L=>!isAdj(L)).length*doc.w*doc.h*4});
+  wed.G=G; wed.steps=steps.map(t=>({text:t}));
+  layersChanged(); requestRender(); markDirty();
+}
 /* ============ adjustment layers: curves, levels, hue/saturation, colour balance ============
    A layer of kind 'adj' has no pixels (a 1×1 stub canvas). When the tree is composited it takes what lies
    under it, passes it through a 64³ colour LUT (WebGL2; CPU fallback) and mixes the result back through
@@ -7533,7 +7734,7 @@ $('#bAI').onclick=e=>{ e.stopPropagation(); closePops('aimenu'); const m=$('#aim
   m.querySelector('.aih').textContent = sel ? 'С выделением' : 'С выделением — сначала выдели';
   const r=$('#bAI').getBoundingClientRect(); m.style.left=Math.round(r.left)+'px'; m.hidden=false; };
 document.querySelectorAll('#aimenu [data-a]').forEach(b=>b.onclick=()=>{ closePops(); const a=b.dataset.a; if (!doc) return; if (a!=='set' && !settle()) return; // №189: whatever is open is applied
-  ({gen:()=>genOpen(), sd:()=>genOpen('sd'), sdq:()=>sdQuick(), sdq2:()=>sdQuick({x1:true}), sketch:sketchRender, lift:objLift, ai:()=>inpaintFromSel(), fit:fitIntoScene, expand:expandDialog, detail:()=>cropOpen({detail:true}), critic:artDirector, aiedit:()=>{ if ($('#aiedit').hidden) aeOpen(); else aeClose(); }, rmbg:rmbgOpen, pose:poseRefOpen, set:genSettings})[a](); });
+  ({gen:()=>genOpen(), sd:()=>genOpen('sd'), sdq:()=>sdQuick(), sdq2:()=>sdQuick({x1:true}), sketch:sketchRender, lift:objLift, ai:()=>inpaintFromSel(), fit:fitIntoScene, expand:expandDialog, detail:()=>cropOpen({detail:true}), critic:artDirector, words:wedOpen, aiedit:()=>{ if ($('#aiedit').hidden) aeOpen(); else aeClose(); }, rmbg:rmbgOpen, pose:poseRefOpen, set:genSettings})[a](); });
 document.addEventListener('pointerdown',e=>{ if(!e.target.closest('.pop,#swatch,#bMenu,#bAI,#bImg,#bFilt,#bView,.tgm,.pickHere,#lyMore,#lyMask,#lyBlendBtn')) closePops(); },true);
 document.addEventListener('pointerdown',e=>{ const a=document.activeElement; if (a && a.matches && a.matches('input,textarea') && !e.target.closest('input,textarea,select,label,.dlg') && (e.target.closest('#stage canvas,.ly,#layers') || e.target.tagName==='CANVAS')) a.blur(); },true);
 document.addEventListener('keydown',e=>{ if (e.key==='Escape' && !$('#lyCtx').hidden) $('#lyCtx').hidden=true; });
@@ -8444,7 +8645,7 @@ async function tabSwitch(t){
     if (!ok){ toast('Документ «'+(t.name||'')+'» не открылся — он удалён?',3000); TABS.list.splice(TABS.list.indexOf(t),1); tabsRender(); tabsPersist(); }
     return; }
   tabsLeave();
-  if (dep) depthClose(); if (adjEdit) adjClose(); if (crit){ crit=null; $('#critbar').hidden=true; }
+  if (dep) depthClose(); if (adjEdit) adjClose(); if (crit){ crit=null; $('#critbar').hidden=true; } if (wed){ wedClose(); wed=null; }
   if (typeof liq!=='undefined' && liq && typeof liqLeave==='function') liqLeave();
   const st=t.st||{}; doc=t.doc;
   sel=st.sel||null; undoStack=st.undo||[]; redoStack=st.redo||[]; histBytes=st.hb||0; if (st.view) view=Object.assign({},st.view);
@@ -8516,7 +8717,7 @@ function dockBesideAe(b, x, y, w, st){
   if (ay+ah+gap+200 <= st.height) return {x, y:ay+ah+gap, w};
   return {x, y, w}; }
 function redockAll(){ for (const b of document.querySelectorAll('#stage .fbar.dock')) if (!b.hidden) dockPlace(b); }
-function aiDockPlace(){ dockPlace($('#aibar')); dockPlace($('#critbar')); if (typeof crop!=='undefined' && crop && crop.detail) dockPlace($('#cropbar')); }
+function aiDockPlace(){ dockPlace($('#aibar')); dockPlace($('#critbar')); dockPlace($('#wedbar')); if (typeof crop!=='undefined' && crop && crop.detail) dockPlace($('#cropbar')); }
 function undock(b){ if (!b) return; b.classList.remove('dock'); for (const k of ['left','top','bottom','right','transform','width','maxWidth','maxHeight']) b.style[k]=''; }
 for (const id of ['#aibar','#critbar','#cropbar']) (function(){ const b=$(id); if (!b) return; let d=null;
   b.addEventListener('pointerdown', e=>{ const h=e.target.closest('.eh'); if (!b.classList.contains('dock') || !h || e.target.closest('button,input,select,textarea')) return; const r=b.getBoundingClientRect(), st=$('#stage').getBoundingClientRect();
@@ -8618,6 +8819,7 @@ function showHelpPad(){
    <dt>Маска</dt><dd>Кисть скрывает, ластик возвращает. Выбор между слоем и маской — тап по миниатюре. Кнопка маски внизу панели слоёв (или «⋯»): «Размытие маски…» — растушевать край, радиус в пикселях, видно сразу (с выделением — только в нём); «Применить к слою» — скрытое стирается со слоя, маска исчезает.</dd>
    <dt>Слои</dt><dd>Двойной тап по имени — переименовать. «⋯» под списком — выше / ниже, слить видимые, размытие, очистить.</dd>
    <dt>Полоса ИИ</dt><dd>Капсула слева от слоёв: Вписать в сцену, Расширить кадр, Доводка, Арт-директор, AI Edit, Удалить фон, Реф с позы. Окна ИИ тянутся за заголовок, двойной тап — на место, «?» — подсказки.</dd>
+   <dt>✦ Правка словами</dt><dd>«ИИ → Правка словами»: пишешь, каким сделать кадр («вечер, тёплый свет из окна»), — сверху появляется группа «✦ …» из обычных слоёв (кривые, баланс, свет и тени с масками, свечение). Всё правится руками; новые слова («теплее») переделывают ту же группу.</dd>
    <dt>✦ Доводка</dt><dd>Рамка родных для модели пропорций → «Дальше» → кусок в полном разрешении модели ложится слоем на место. Промпт, рефы, шаблоны, модель, разрешение; каждый вариант — своим слоем.</dd>
    <dt>✦ Реф с позы</dt><dd>Скетчевые болванки персонажа на белом с той же позой и ракурсом (Banana 2.1, 1K). Масштаб не меняется; с выделением — только выделенное.</dd>
    <dt>Безопасная зона</dt><dd>Кнопка «▯ 900» у счётчиков: слой-разметка 900 из 1500 рабочей ширины ката по центру; тап — спрятать / показать.</dd>
@@ -8628,7 +8830,7 @@ function showHelpPad(){
   <p class="kbd">С клавиатурой: B кисть · E ластик · L лассо · M прямоугольник · V трансформ · I пипетка · [ ] размер · ⌘Z / ⇧⌘Z · ⌘C / ⌘V · ⌘D снять выделение · ⇧⌘I инвертировать выделение · ⌘I инвертировать маску · ⌘T трансформ · ⌘R линейки · стрелки — сдвиг выделения · Enter применить · Esc отмена</p>`,
   [['Понятно', ()=>{ try{localStorage.setItem('kadr.help','1');}catch(e){} }, true]]);
 }
-const HELP_PC_TOOLS=[["Файл и экран «Начало»", "Открытый файл запоминается: Ctrl+S пишет прямо в него. PNG или JPG, в котором появились слои, Ctrl+S не сплющивает — предложит сохранить PSD рядом, и дальше рабочим будет PSD. Имя во вкладке и вверху — с расширением. Закрыл последний документ — экран «Начало»: недавние файлы этого компьютера, новый, открыть, все документы."], ["Оформление", "«Файл → Оформление»: темы интерфейса Ночь, Облачко, Луч, Графит (прежняя, нейтральная). Фон вокруг холста от темы не зависит: там же или правым кликом мимо картинки — по умолчанию, чёрный, серые или свой цвет."], ["Безопасная зона и линейки", "Кнопка «▯ 900» у счётчиков вверху слева (и «Просмотр → Безопасная зона»): слой-разметка сверху — 900 px из 1500 рабочей ширины ката по центру (на 3000 px — 1800). Та же кнопка прячет и показывает; удалила слой — нарисует заново. Линейки в px — полосы вдоль верхней и левой панели, Ctrl+R."], ["Меню «Изображение»", "Сверху рядом с «ИИ»: кадрирование, размер изображения и холста, расширение кадра, Доводка, трансформ, марионетка, пластика, удаление фона, копия видимого, слить видимые, смарт-объект. Безопасная зона, линейки, Навигатор и второй экран — в меню «Просмотр» справа от «Фильтр». Внизу меню — размер, ppi и размер отпечатка. Клик по размеру в строке состояния (слева сверху) тоже открывает «Размер изображения». Кнопка кадрирования есть и на панели инструментов — под группой трансформа."],["Кадрирование (C)", "Рамка с затемнением снаружи и сеткой третей. Тяни углы и стороны, внутри — двигать, снаружи — новая рамка, Shift держит пропорции. Пропорции: свободно, оригинал, 1:1, 4:5, 3:2, 16:9, 9:16, «Повернуть рамку». Рамка может выйти за картинку — холст вырастет (новое поле прозрачное). Enter — кадрировать, Esc — отмена; одна отмена Ctrl+Z."],["Размер изображения (Ctrl+Alt+I)", "Как в фотошопе: ширина/высота в пикселях или процентах, разрешение ppi и размер отпечатка в см. «Сохранение деталей · ИИ» увеличивает через Real-ESRGAN в Automatic1111 на компьютере — новые детали вместо мыла; без компьютера — Lanczos (резкий, без ступенек). Для уменьшения — «Бикубическая, чётче». Маски и прозрачность масштабируются отдельно и чисто. Без «Менять пиксели» меняется только ppi."],["Размер холста (Ctrl+Alt+C)", "Картинка не масштабируется: холст растёт или обрезается вокруг привязки (сетка 3×3). «Относительно» — сколько добавить. Новое поле — прозрачное или залито цветом на нижнем слое; маски в новом поле открыты."],["Инструменты слева", "Похожие собраны в группы: рисование, выделение, умное выделение и глубина, ретушь, тон, трансформ и деформация (трансформ, марионетка, пластика). Клик по группе берёт последний инструмент из неё, повторный клик или удержание открывает список."], ["Удаление · нейросеть (Shift+J)", "Закрась лишний объект или мусор и отпусти — нейросеть дорисует фон (на ПК — на видеокарте, через мост). Для выделения — «✦ Убрать» на нижней панели."], ["Точечная восстанавливающая кисть (J)", "Без источника: мажь по пятну, пылинке, прыщику — заполнится текстурой вокруг. Быстро и без нейросети."], ["Осветление (O), затемнение, губка, размытие, резкость, палец", "Группа «Тон и резкость». Работают кистью, мазки накапливаются — прошёл ещё раз, эффект сильнее. Осветление и затемнение: диапазон Тени / Средние / Света, «Экспозиция», «Сохранять цвет» (без пересвета и грязи). «＋ Серый слой» — неразрушающий вариант: слой 50% серого в «Мягком свете»; на нём осветление рисует светлым, затемнение — тёмным, картинка не трогается, а слабить можно прозрачностью слоя. Губка: «Приглушить» / «Насытить» — насыщенность под кистью; «Беречь яркие» не даёт пересытить и так яркие цвета. Палец размазывает, «Сила» — как далеко тянется краска. «Все слои» — берёт видимую картинку со всех слоёв и кладёт результат на текущий слой: удобно на пустом слое сверху."], ["Глубина", "Группа «Умное выделение и глубина». Нейросеть на ПК через мост (или в браузере) строит карту глубины (первый раз скачает модель ~27 МБ). «Выделение» — клик по объекту выделяет всё на его глубине, «Ближе» / «Дальше» расширяют диапазон. «Дымка» — новый слой цвета кисти с маской по глубине: чем дальше, тем гуще. «Размытие» — клик по тому, что должно остаться резким; дальнее и ближнее размоется, результат ложится новым слоем сверху. «Карта» — показать саму карту глубины."], ["Размытие / резкость слоя", "«Фильтр» в верхней панели (справа от «Изображение»; и «⋯» в слоях): размытие объектива (блики раскрываются в боке, форма диафрагмы — круг или лепестки, зерно, чтобы размытое не выглядело пластиком), размытие по Гауссу или контурная резкость (сила, радиус, порог) на весь активный слой. «Софт-фокус» — мягкое свечение поверх резкой картинки, как диффузионный фильтр на объективе: мягкость, радиус, сияние светлых мест, плюс температура, оттенок, насыщенность и очень мягкая виньетка — затемнение краёв кадра к углам, чтобы увести взгляд в центр (кнопка «Только цвет» оставляет цветокоррекцию и виньетку); настройки запоминаются. «Резкость · экшен» (на ПК — F3) — как экшен «Резкость» в Фотошопе: копия слоя с Цветовым контрастом 1 px в «Перекрытии», в своей группе «Резкость» на 70 % (контраст чуть сильнее экшена; до 100 % — запас); сила — непрозрачностью группы, где не надо — маской. Если есть выделение — только на выделенное, с мягким краем. Пока двигаешь ползунки — видно сразу; «Применить» — одна отмена."], ["Копирайт", "«Фильтр → Копирайт: текст или PNG…» — один раз: подпись буквами (ник в Телеграме, шрифт, цвет) или свой PNG, место в кадре, размер и непрозрачность (по умолчанию 50 %). Дальше «Фильтр → Копирайт на арт» — одним кликом слой «Копирайт» поверх всего; ещё раз — прежний заменится, не задвоится. Подвинуть — как обычный слой (V)."], ["Корректирующие слои", "Панель слоёв → «+ Корректирующий слой»: кривые, уровни, цветовой тон / насыщенность, цветовой баланс. Меняют всё, что под ними, не трогая пиксели; настройки можно поменять в любой момент — клик по значку слоя. Кисть и ластик на таком слое рисуют его маску. «Только на слой ниже» — эффект только на слой прямо под ним (как обтравочная маска). Внутри группы с обычным наложением действует только на группу. «Слить вниз» впечатывает коррекцию в слой. В PSD уходят настоящими корректирующими слоями. Кривые: клик по линии — новая точка, тянуть — двигать, утащить за край — удалить."], ["Гармонизация", "Панель слоёв → «Гармонизация — цвет под фон». Подгоняет свет и цвет вставленного фрагмента под то, что под ним, как гармонизация в фотошопе. Без выделения берётся весь слой, с выделением — только выделенное (подойдёт и для склеенной картинки). «Ориентир»: «Вокруг» — смотрит на полосу фона вокруг фрагмента, «Весь фон» — на всю картинку под слоем. «Свет» и «Цвет» — что именно подгонять, «Насыщенность» — добавить или убрать сочности после подгонки."], ["Заплатка (Shift+J)", "Обведи дефект (или выдели любым инструментом), потом потяни выделение на чистое место и отпусти — дефект заменится текстурой оттуда, а цвет и свет подстроятся под окружение."], ["Штамп (S) и восстанавливающая кисть (Shift+J)", "Источник — кружок на холсте: перетащи его на чистое место (рядом появится лупа) или Alt + клик, потом рисуй. Штамп копирует как есть, восстанавливающая кисть ещё и подгоняет цвет и свет под место. «Выровнять» — источник едет вместе с кистью между мазками."], ["Снять выделение", "Ctrl+D, кнопка ✕ вверху или клик мимо картинки в инструментах выделения."], ["Край выделения", "Кнопка «Край…» на панели выделения: сгладить, растушевать, сузить или расширить. Красным подсвечено то, что не попадёт в выделение. Enter — применить, Esc — отмена."], ["Волшебная палочка (W)", "Клик выделяет похожий цвет. Не отпуская, тяни вбок — вправо допуск больше, влево меньше, подсветка показывает результат. «Все слои» берёт цвет со всего коллажа, «Слой» — с выбранного слоя или группы."], ["Картинка слоем", "Перетащи файл в окно или вставь из буфера (Ctrl+V) — ляжет смарт-объектом."], ["Смарт-объекты", "Слой помнит оригинал: Ctrl+T всегда считается от него — уменьшай и увеличивай без мыла. Правый клик по слою (или «⋯», «Изображение»): «Преобразовать в смарт-объект» (несколько слоёв или группа сведутся в один), «Заменить содержимое…» — новая картинка или PSD в ту же рамку, «Растрировать». Рисовать по смарт-объекту нельзя, маска — можно; фильтр или другая правка пикселей растрирует его (Ctrl+Z вернёт). Значок-файлик в миниатюре. В PSD — настоящий смарт-объект; смарт-объекты из Фотошопа со встроенной картинкой открываются смарт-объектами (со смарт-фильтрами, деформацией или перспективой — пикселями)."], ["Марионеточная деформация (P)", "Группа «Трансформ и деформация» слева, Трансформ → «Марионетка» или клавиша P. На слой (или выделенную часть) ложится сетка; клик ставит булавку, тяни — изображение гнётся, остальное держат другие булавки. Alt+клик по булавке или Delete — убрать. «Жёстко / Обычно / Искажение» — насколько части тянутся; «Вперёд / Назад» — что сверху при наложении. Enter — применить, Esc — отмена."], ["Маска", "Кисть скрывает, ластик возвращает. Выбор между слоем и маской — клик по миниатюре. Правый клик по маске (как в Фотошопе): «Размытие маски…» — растушевать край, радиус в пикселях ползунком или числом, видно сразу, с выделением — только в нём, Enter — применить; «Применить к слою» — скрытое стирается со слоя; «Удалить маску». Размытие по Гауссу при выбранной маске размывает маску."], ["Вырезать (Ctrl+X)", "Как в Фотошопе: выделенное уходит в буфер и стирается со слоя; Ctrl+V — вставить на новый слой на то же место. Ctrl+Shift+J — сразу вырезать на новый слой."], ["✦ Доводка", "«ИИ → Доводка» или кнопка на полосе ИИ. Рамка родных для модели пропорций → Enter → кусок перерисовывается в полном разрешении модели и ложится слоем точно на место. Промпт, рефы @img2… («+ Файл», «+ Слой», Ctrl+V), шаблоны, недавние промпты, модель (Banana / Seedream), разрешение. Каждый вариант — своим слоем."], ["✦ Реф с позы", "«ИИ → Реф с позы» или кнопка с человечком на полосе ИИ. Из кадра (или выделения) — скетчевые болванки на чистом белом, поза и ракурс те же. Nano Banana 2.1, 1K; масштаб не меняется — кадр вписывается белыми полями. «Уточнить» — «только героиня», «стул оставить». Каждый вариант — своим слоем."], ["✦ Арт-директор и заметки", "Разбор кадра: быстрый (Flash) или глубокий (Argon). «📌 На поля» — карточка с замечаниями рядом с картинкой и номера на кадре. Карточку можно тащить и закрепить (📌), пункты отмечать ✓ и прятать сделанные; «—» сворачивает в кружок."], ["✦ SD-ретушь (F2)", "Как F2 в Фотошопе: выдели участок и нажми F2 — он уйдёт в Automatic1111 на компьютере с настройками ретуши кожи из плагина SD Inpaint (0,05, 60 шагов, CFG 7, Euler a) и с его промптом и негативом — поменяла промпт в плагине, поменялся и здесь. Модель — та, что сейчас стоит в Automatic1111. Результат — слой «SD …» с маской выделения; пока считается, можно работать дальше, внизу плашка с шагами и ✕. Окно с выбором модели и силой — «ИИ → SD Inpaint»."], ["Полоса ИИ", "Капсула слева от панели слоёв: Вписать в сцену, Расширить кадр, Доводка, Арт-директор, AI Edit, Удалить фон, Реф с позы. Те же пункты — в меню «ИИ»."]];
+const HELP_PC_TOOLS=[["Файл и экран «Начало»", "Открытый файл запоминается: Ctrl+S пишет прямо в него. PNG или JPG, в котором появились слои, Ctrl+S не сплющивает — предложит сохранить PSD рядом, и дальше рабочим будет PSD. Имя во вкладке и вверху — с расширением. Закрыл последний документ — экран «Начало»: недавние файлы этого компьютера, новый, открыть, все документы."], ["Оформление", "«Файл → Оформление»: темы интерфейса Ночь, Облачко, Луч, Графит (прежняя, нейтральная). Фон вокруг холста от темы не зависит: там же или правым кликом мимо картинки — по умолчанию, чёрный, серые или свой цвет."], ["Безопасная зона и линейки", "Кнопка «▯ 900» у счётчиков вверху слева (и «Просмотр → Безопасная зона»): слой-разметка сверху — 900 px из 1500 рабочей ширины ката по центру (на 3000 px — 1800). Та же кнопка прячет и показывает; удалила слой — нарисует заново. Линейки в px — полосы вдоль верхней и левой панели, Ctrl+R."], ["Меню «Изображение»", "Сверху рядом с «ИИ»: кадрирование, размер изображения и холста, расширение кадра, Доводка, трансформ, марионетка, пластика, удаление фона, копия видимого, слить видимые, смарт-объект. Безопасная зона, линейки, Навигатор и второй экран — в меню «Просмотр» справа от «Фильтр». Внизу меню — размер, ppi и размер отпечатка. Клик по размеру в строке состояния (слева сверху) тоже открывает «Размер изображения». Кнопка кадрирования есть и на панели инструментов — под группой трансформа."],["Кадрирование (C)", "Рамка с затемнением снаружи и сеткой третей. Тяни углы и стороны, внутри — двигать, снаружи — новая рамка, Shift держит пропорции. Пропорции: свободно, оригинал, 1:1, 4:5, 3:2, 16:9, 9:16, «Повернуть рамку». Рамка может выйти за картинку — холст вырастет (новое поле прозрачное). Enter — кадрировать, Esc — отмена; одна отмена Ctrl+Z."],["Размер изображения (Ctrl+Alt+I)", "Как в фотошопе: ширина/высота в пикселях или процентах, разрешение ppi и размер отпечатка в см. «Сохранение деталей · ИИ» увеличивает через Real-ESRGAN в Automatic1111 на компьютере — новые детали вместо мыла; без компьютера — Lanczos (резкий, без ступенек). Для уменьшения — «Бикубическая, чётче». Маски и прозрачность масштабируются отдельно и чисто. Без «Менять пиксели» меняется только ppi."],["Размер холста (Ctrl+Alt+C)", "Картинка не масштабируется: холст растёт или обрезается вокруг привязки (сетка 3×3). «Относительно» — сколько добавить. Новое поле — прозрачное или залито цветом на нижнем слое; маски в новом поле открыты."],["Инструменты слева", "Похожие собраны в группы: рисование, выделение, умное выделение и глубина, ретушь, тон, трансформ и деформация (трансформ, марионетка, пластика). Клик по группе берёт последний инструмент из неё, повторный клик или удержание открывает список."], ["Удаление · нейросеть (Shift+J)", "Закрась лишний объект или мусор и отпусти — нейросеть дорисует фон (на ПК — на видеокарте, через мост). Для выделения — «✦ Убрать» на нижней панели."], ["Точечная восстанавливающая кисть (J)", "Без источника: мажь по пятну, пылинке, прыщику — заполнится текстурой вокруг. Быстро и без нейросети."], ["Осветление (O), затемнение, губка, размытие, резкость, палец", "Группа «Тон и резкость». Работают кистью, мазки накапливаются — прошёл ещё раз, эффект сильнее. Осветление и затемнение: диапазон Тени / Средние / Света, «Экспозиция», «Сохранять цвет» (без пересвета и грязи). «＋ Серый слой» — неразрушающий вариант: слой 50% серого в «Мягком свете»; на нём осветление рисует светлым, затемнение — тёмным, картинка не трогается, а слабить можно прозрачностью слоя. Губка: «Приглушить» / «Насытить» — насыщенность под кистью; «Беречь яркие» не даёт пересытить и так яркие цвета. Палец размазывает, «Сила» — как далеко тянется краска. «Все слои» — берёт видимую картинку со всех слоёв и кладёт результат на текущий слой: удобно на пустом слое сверху."], ["Глубина", "Группа «Умное выделение и глубина». Нейросеть на ПК через мост (или в браузере) строит карту глубины (первый раз скачает модель ~27 МБ). «Выделение» — клик по объекту выделяет всё на его глубине, «Ближе» / «Дальше» расширяют диапазон. «Дымка» — новый слой цвета кисти с маской по глубине: чем дальше, тем гуще. «Размытие» — клик по тому, что должно остаться резким; дальнее и ближнее размоется, результат ложится новым слоем сверху. «Карта» — показать саму карту глубины."], ["Размытие / резкость слоя", "«Фильтр» в верхней панели (справа от «Изображение»; и «⋯» в слоях): размытие объектива (блики раскрываются в боке, форма диафрагмы — круг или лепестки, зерно, чтобы размытое не выглядело пластиком), размытие по Гауссу или контурная резкость (сила, радиус, порог) на весь активный слой. «Софт-фокус» — мягкое свечение поверх резкой картинки, как диффузионный фильтр на объективе: мягкость, радиус, сияние светлых мест, плюс температура, оттенок, насыщенность и очень мягкая виньетка — затемнение краёв кадра к углам, чтобы увести взгляд в центр (кнопка «Только цвет» оставляет цветокоррекцию и виньетку); настройки запоминаются. «Резкость · экшен» (на ПК — F3) — как экшен «Резкость» в Фотошопе: копия слоя с Цветовым контрастом 1 px в «Перекрытии», в своей группе «Резкость» на 70 % (контраст чуть сильнее экшена; до 100 % — запас); сила — непрозрачностью группы, где не надо — маской. Если есть выделение — только на выделенное, с мягким краем. Пока двигаешь ползунки — видно сразу; «Применить» — одна отмена."], ["Копирайт", "«Фильтр → Копирайт: текст или PNG…» — один раз: подпись буквами (ник в Телеграме, шрифт, цвет) или свой PNG, место в кадре, размер и непрозрачность (по умолчанию 50 %). Дальше «Фильтр → Копирайт на арт» — одним кликом слой «Копирайт» поверх всего; ещё раз — прежний заменится, не задвоится. Подвинуть — как обычный слой (V)."], ["Корректирующие слои", "Панель слоёв → «+ Корректирующий слой»: кривые, уровни, цветовой тон / насыщенность, цветовой баланс. Меняют всё, что под ними, не трогая пиксели; настройки можно поменять в любой момент — клик по значку слоя. Кисть и ластик на таком слое рисуют его маску. «Только на слой ниже» — эффект только на слой прямо под ним (как обтравочная маска). Внутри группы с обычным наложением действует только на группу. «Слить вниз» впечатывает коррекцию в слой. В PSD уходят настоящими корректирующими слоями. Кривые: клик по линии — новая точка, тянуть — двигать, утащить за край — удалить."], ["Гармонизация", "Панель слоёв → «Гармонизация — цвет под фон». Подгоняет свет и цвет вставленного фрагмента под то, что под ним, как гармонизация в фотошопе. Без выделения берётся весь слой, с выделением — только выделенное (подойдёт и для склеенной картинки). «Ориентир»: «Вокруг» — смотрит на полосу фона вокруг фрагмента, «Весь фон» — на всю картинку под слоем. «Свет» и «Цвет» — что именно подгонять, «Насыщенность» — добавить или убрать сочности после подгонки."], ["Заплатка (Shift+J)", "Обведи дефект (или выдели любым инструментом), потом потяни выделение на чистое место и отпусти — дефект заменится текстурой оттуда, а цвет и свет подстроятся под окружение."], ["Штамп (S) и восстанавливающая кисть (Shift+J)", "Источник — кружок на холсте: перетащи его на чистое место (рядом появится лупа) или Alt + клик, потом рисуй. Штамп копирует как есть, восстанавливающая кисть ещё и подгоняет цвет и свет под место. «Выровнять» — источник едет вместе с кистью между мазками."], ["Снять выделение", "Ctrl+D, кнопка ✕ вверху или клик мимо картинки в инструментах выделения."], ["Край выделения", "Кнопка «Край…» на панели выделения: сгладить, растушевать, сузить или расширить. Красным подсвечено то, что не попадёт в выделение. Enter — применить, Esc — отмена."], ["Волшебная палочка (W)", "Клик выделяет похожий цвет. Не отпуская, тяни вбок — вправо допуск больше, влево меньше, подсветка показывает результат. «Все слои» берёт цвет со всего коллажа, «Слой» — с выбранного слоя или группы."], ["Картинка слоем", "Перетащи файл в окно или вставь из буфера (Ctrl+V) — ляжет смарт-объектом."], ["Смарт-объекты", "Слой помнит оригинал: Ctrl+T всегда считается от него — уменьшай и увеличивай без мыла. Правый клик по слою (или «⋯», «Изображение»): «Преобразовать в смарт-объект» (несколько слоёв или группа сведутся в один), «Заменить содержимое…» — новая картинка или PSD в ту же рамку, «Растрировать». Рисовать по смарт-объекту нельзя, маска — можно; фильтр или другая правка пикселей растрирует его (Ctrl+Z вернёт). Значок-файлик в миниатюре. В PSD — настоящий смарт-объект; смарт-объекты из Фотошопа со встроенной картинкой открываются смарт-объектами (со смарт-фильтрами, деформацией или перспективой — пикселями)."], ["Марионеточная деформация (P)", "Группа «Трансформ и деформация» слева, Трансформ → «Марионетка» или клавиша P. На слой (или выделенную часть) ложится сетка; клик ставит булавку, тяни — изображение гнётся, остальное держат другие булавки. Alt+клик по булавке или Delete — убрать. «Жёстко / Обычно / Искажение» — насколько части тянутся; «Вперёд / Назад» — что сверху при наложении. Enter — применить, Esc — отмена."], ["Маска", "Кисть скрывает, ластик возвращает. Выбор между слоем и маской — клик по миниатюре. Правый клик по маске (как в Фотошопе): «Размытие маски…» — растушевать край, радиус в пикселях ползунком или числом, видно сразу, с выделением — только в нём, Enter — применить; «Применить к слою» — скрытое стирается со слоя; «Удалить маску». Размытие по Гауссу при выбранной маске размывает маску."], ["Вырезать (Ctrl+X)", "Как в Фотошопе: выделенное уходит в буфер и стирается со слоя; Ctrl+V — вставить на новый слой на то же место. Ctrl+Shift+J — сразу вырезать на новый слой."], ["✦ Доводка", "«ИИ → Доводка» или кнопка на полосе ИИ. Рамка родных для модели пропорций → Enter → кусок перерисовывается в полном разрешении модели и ложится слоем точно на место. Промпт, рефы @img2… («+ Файл», «+ Слой», Ctrl+V), шаблоны, недавние промпты, модель (Banana / Seedream), разрешение. Каждый вариант — своим слоем."], ["✦ Реф с позы", "«ИИ → Реф с позы» или кнопка с человечком на полосе ИИ. Из кадра (или выделения) — скетчевые болванки на чистом белом, поза и ракурс те же. Nano Banana 2.1, 1K; масштаб не меняется — кадр вписывается белыми полями. «Уточнить» — «только героиня», «стул оставить». Каждый вариант — своим слоем."], ["✦ Правка словами (F4)", "«ИИ → Правка словами» или F4. Пишешь, каким сделать кадр («вечер, тёплый свет из окна слева»), — модель (Flash или Argon, твой ключ OpenRouter) смотрит на кадр и собирает сверху группу «✦ …» из обычных слоёв: кривые, цветовой баланс, цветовой тон, выборочная коррекция, карта градиента, свет и тени заливками с градиентными масками, свечение (размытая копия, как софт-фокус). Картинку модель не рисует — всё правится руками. Поле остаётся открытым: «теплее», «окно правее» переделывают ту же группу с учётом твоих правок (непрозрачность, выключенные слои, значения коррекций). С выделением — группа только в нём. Одна отмена на сборку; «Новая группа» — начать с чистого."], ["✦ Арт-директор и заметки", "Разбор кадра: быстрый (Flash) или глубокий (Argon). «📌 На поля» — карточка с замечаниями рядом с картинкой и номера на кадре. Карточку можно тащить и закрепить (📌), пункты отмечать ✓ и прятать сделанные; «—» сворачивает в кружок."], ["✦ SD-ретушь (F2)", "Как F2 в Фотошопе: выдели участок и нажми F2 — он уйдёт в Automatic1111 на компьютере с настройками ретуши кожи из плагина SD Inpaint (0,05, 60 шагов, CFG 7, Euler a) и с его промптом и негативом — поменяла промпт в плагине, поменялся и здесь. Модель — та, что сейчас стоит в Automatic1111. Результат — слой «SD …» с маской выделения; пока считается, можно работать дальше, внизу плашка с шагами и ✕. Окно с выбором модели и силой — «ИИ → SD Inpaint»."], ["Полоса ИИ", "Капсула слева от панели слоёв: Вписать в сцену, Расширить кадр, Доводка, Арт-директор, AI Edit, Удалить фон, Реф с позы. Те же пункты — в меню «ИИ»."]];
 /* the PC version: mouse, keyboard and pen tablet; laid out wide for a landscape monitor (the iPad sheet is a tall column) */
 function showHelpDesk(){
   const K=k=>k.split('+').map(x=>'<kbd>'+x+'</kbd>').join('<i>+</i>');
@@ -11072,7 +11274,8 @@ document.addEventListener('keydown', e=>{
   if (L==='p'){ pupOpen(); return; }
   if (C==='F2' && e.shiftKey){ e.preventDefault(); sdQuick({x1:true}); return; } // №144: the old 1:1 crop (F2 is ×2 now)
   if (C==='F2' && !e.shiftKey){ e.preventDefault(); sdQuick(); return; } // №112: like F2 → SD Inpaint in Photoshop
-  if (C==='F3' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey){ e.preventDefault(); sharpAction(); return; } // №145: экшен «Резкость» на F3 (как назначенная клавиша экшена в Фотошопе)
+  if (C==='F3' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey){ e.preventDefault(); sharpAction(); return; }
+  if (C==='F4' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey){ e.preventDefault(); if ($('#wedbar').hidden) wedOpen(); else wedClose(); return; } // №196: «Правка словами» // №145: экшен «Резкость» на F3 (как назначенная клавиша экшена в Фотошопе)
   if (L==='c' && !e.shiftKey){ if (!document.querySelector('.scrim')) cropOpen(); return; }
   if (/^arrow/.test(k) && xf){ e.preventDefault(); const d=e.shiftKey?10:1; // №167: Ctrl+T — arrows move the layer by 1 px (Shift — 10)
     xfNudge(k==='arrowleft'?-d:k==='arrowright'?d:0, k==='arrowup'?-d:k==='arrowdown'?d:0); return; }
@@ -11458,7 +11661,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-07 · №195 Свет: план (передний / средний / задний)'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-07 · №196 Правка словами: свет и цвет обычными слоями по словам'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
