@@ -16,7 +16,29 @@ function Say($m, $err) {
 try {
   Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Collections.Generic;
+[ComImport, Guid("56FDF342-FD6D-11d0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface ITaskbarList { void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h); void SetActiveAlt(IntPtr h); }
+[ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090")] class CTaskbarList {}
+[ComImport, Guid("a5cd92ff-29be-454c-8d04-d82879fb3f1b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IVDM { [PreserveSig] int IsWindowOnCurrentVirtualDesktop(IntPtr h, out int on); [PreserveSig] int GetWindowDesktopId(IntPtr h, out Guid id); [PreserveSig] int MoveWindowToDesktop(IntPtr h, ref Guid id); }
+[ComImport, Guid("aa509086-5ca9-4c25-8f95-589d3c07b48a")] class CVDM {}
 public static class PsW {
+  static ITaskbarList tb; static IVDM vdm;
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWL(IntPtr h, int i);
+  [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWL(IntPtr h, int i, IntPtr v);
+  // без кнопки на панели задач: стиль «служебное окно» + убрать кнопку, если уже есть
+  public static void NoTab(IntPtr h, bool off) {
+    try {
+      if (tb == null) { tb = (ITaskbarList)new CTaskbarList(); tb.HrInit(); }
+      long ex = GetWL(h, -20).ToInt64();
+      long nx = off ? ((ex | 0x80L) & ~0x40000L) : (ex & ~0x80L);
+      if (nx != ex) SetWL(h, -20, new IntPtr(nx));
+      if (off) tb.DeleteTab(h); else tb.AddTab(h);
+    } catch {}
+  }
+  public static bool OnCurrent(IntPtr h) {
+    try { if (vdm == null) vdm = (IVDM)new CVDM(); int on; return vdm.IsWindowOnCurrentVirtualDesktop(h, out on) == 0 && on != 0; } catch { return false; }
+  }
   public delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -84,6 +106,7 @@ public static class PsW {
     if ($Show) {
       foreach ($h in [PsW]::Of($running.Id)) {
         try { Move-Window -Desktop $cur -Hwnd $h | Out-Null } catch {}
+        [PsW]::NoTab($h, $false)
         [void][PsW]::ShowWindow($h, $(if ([PsW]::IsIconic($h)) { 9 } else { 5 }))
       }
       $main = $running.MainWindowHandle
@@ -152,6 +175,7 @@ public static class PsW {
     foreach ($h in [PsW]::Of($running.Id)) {
       try {
         if (-not $moved.ContainsKey([string]$h)) { Move-Window -Desktop $d2 -Hwnd $h | Out-Null; $moved[[string]$h] = 1 }
+        [PsW]::NoTab($h, $true)
         if ([PsW]::IsIconic($h)) { [void][PsW]::ShowWindow($h, 4) }  # развернуть там без фокуса: свёрнутый работает медленнее
       } catch {}
     }
@@ -167,20 +191,21 @@ public static class PsW {
   Set-Content -Path $watchF -Value $PID
   if ($moved.Count -ge 1 -and (Test-Path $shownF)) { Remove-Item $shownF -Force }   # только что запущенный — спрятан
   $n = 0
+  $i2 = Get-DesktopIndex -Desktop $d2
   while ($true) {
     if (-not (Get-Process -Id $running.Id -ErrorAction SilentlyContinue)) { break }
     if (-not (Test-Path $shownF)) {
       foreach ($h in [PsW]::All($running.Id)) {
-        [PsW]::NoFlash($h)
-        try {
-          $r = [PsW]::Root($h)
-          if (Test-CurrentDesktop -Desktop (Get-DesktopFromWindow -Hwnd $r)) {
-            if ((Get-DesktopIndex -Desktop (Get-CurrentDesktop)) -ne (Get-DesktopIndex -Desktop $d2)) { Move-Window -Desktop $d2 -Hwnd $r | Out-Null; $n++; if ($n -le 20) { L 'сторож: окно Фотошопа вылезло к тебе — убрала' } }
-          }
-        } catch {}
+        $r = [PsW]::Root($h)
+        [PsW]::NoFlash($h); [PsW]::NoTab($r, $true)
+        if ([PsW]::OnCurrent($r)) {   # окно на том столе, который она сейчас видит
+          try {
+            if ((Get-DesktopIndex -Desktop (Get-CurrentDesktop)) -ne $i2) { Move-Window -Desktop $d2 -Hwnd $r | Out-Null; $n++; if ($n -le 20) { L 'сторож: окно Фотошопа вылезло к тебе — убрала' } }
+          } catch {}
+        }
       }
     }
-    Start-Sleep -Milliseconds 400
+    Start-Sleep -Milliseconds 150
   }
   L 'сторож: Фотошоп закрыт'
   try { Remove-Item $watchF -Force } catch {}
