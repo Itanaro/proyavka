@@ -293,7 +293,7 @@ const steps = [
       await page.evaluate(() => aip && aiDone());
   }},
 
-  { name: '№183–186: Свет (Фильтр → Свет…) — до трёх ламп, перетаскивание, метки на холсте, «✦ Переосветить» шлёт кадр + карту света', run: async page => {
+  { name: '№183–195: Свет (Фильтр → Свет…) — до трёх ламп, перетаскивание, план, метки на холсте, «✦ Переосветить» шлёт кадр + карту света', run: async page => {
       await page.request.post(STUB + '/_reset');
       // глубина без нейросети: наклонная плоскость с «бугром» по центру
       const r = await page.evaluate(() => { const w = 120, h = 160, near = new Float32Array(w * h);
@@ -313,6 +313,14 @@ const steps = [
         o.seg = document.querySelectorAll('#lampSeg button').length >= 3 && !!document.getElementById('relightGo');
         o.layerLit = (() => { const d = dep.lightL.ctx.getImageData(0, 0, doc.w, doc.h).data; let s = 0; for (let i = 3; i < d.length; i += 400) s += d[i]; return s > 0; })();
         o.maps = (dep.lampI || []).length === 2;
+        // №195 без вкладки «Свет» в «Глубине»; «План» гасит свет вне выбранного плана
+        o.noTab = ![...document.querySelectorAll('#depthbar .seg button')].some(b => b.textContent === 'Свет') && document.querySelectorAll('#lampPlan button').length === 4;
+        const at = (c, x, y) => ctx2(c).getImageData(Math.floor(x / doc.w * c.width), Math.floor(y / doc.h * c.height), 1, 1).data[3];
+        const lo = Object.assign({}, t.lamps[0], { lx: 600, ly: 800, lrad: 1.5 }), all = lampLight(lo), front = lampLight(Object.assign({}, lo, { lplan: 'front' })), back = lampLight(Object.assign({}, lo, { lplan: 'back' }));
+        o.planFront = at(front, 600, 800) > at(all, 600, 800) * 0.6 && at(front, 600, 60) < 8;
+        o.planBack = at(back, 600, 800) < 8 && at(back, 600, 60) > at(all, 600, 60) * 0.6;
+        document.querySelector('#lampPlan button[data-p="front"]').click(); o.planSaved = t.lplan === 'front' && t.lamps[t.cur].lplan === 'front';
+        document.querySelector('#lampPlan button[data-p="all"]').click();
         return o; });
       for (const [k, v] of Object.entries(out)) check(v, 'Свет: не так — ' + k);
       // №186 лампу тянут: лампа 2 (у 1000,400) за кружок → 700,900; потом клик по лампе 1 — только выбор, без сдвига
@@ -333,9 +341,9 @@ const steps = [
       check(log.length === 1 && log[0].refs === 2 && /Relight/.test(log[0].prompt) && log[0].res === '2K', 'в модель не ушли кадр + карта света в 2K: ' + JSON.stringify(log));
       await page.evaluate(() => aiCancel());
       check(await page.evaluate(n => doc.layers.length === n - 1 && !doc.layers.some(L => L.name === 'Свет ✦'), n0), 'отмена не убрала слой «Свет ✦»');
-      await page.evaluate(() => { depthMap.key = contentVer + '|-1'; setTool('depth'); return depthOpen(); });
+      await page.evaluate(() => { depthMap.key = contentVer + '|-1'; lightOpen(); });
       await until(page, () => !!dep, null, 5000, 'панель «Глубина» снова');
-      check(await page.evaluate(() => dep && dep.t.mode === 'light' && dep.t.lamps.length === 2), 'лампы не вернулись при новом открытии «Глубины»');
+      check(await page.evaluate(() => dep && dep.t.mode === 'light' && dep.t.lamps.length === 2), 'лампы не вернулись при новом «Фильтр → Свет…»');
       await page.evaluate(() => { depthClose(); setTool('tap'); depthMap = null; lampMem = null; });
   }},
 

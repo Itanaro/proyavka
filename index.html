@@ -2839,7 +2839,7 @@ $('#edReset').onclick=()=>{ if(!edge) return; edge.t={smooth:0,feather:0,shift:0
    The map is computed once per picture state from the visible composite (long side 518 px), then reused:
    near ∈ [0..1], 1 = closest to the camera. */
 let depthMap=null, depthBelowMap=null, depthLoading=null, dep=null, depPrev=null, depRaf=0;
-const DEP_DEF={oref:null, otol:0.02, osoft:0.04, lx:null, ly:null, lstr:0.7, lh:0.35, lrad:0.6, lrel:0.5, lrim:false, lshad:0.85, lsoft:0.03, lspec:0.25, mode:'sel', ref:null, href:null, htol:0.25, grow:0.4, pickColor:false, near:0.08, far:0.08, soft:0.06, start:0.45, dens:0.75, hsoft:0.5, blur:0.5, dof:0.06, bright:0.45, blades:0, cat:0, show:false};
+const DEP_DEF={oref:null, otol:0.02, osoft:0.04, lx:null, ly:null, lplan:'all', lstr:0.7, lh:0.35, lrad:0.6, lrel:0.5, lrim:false, lshad:0.85, lsoft:0.03, lspec:0.25, mode:'sel', ref:null, href:null, htol:0.25, grow:0.4, pickColor:false, near:0.08, far:0.08, soft:0.06, start:0.45, dens:0.75, hsoft:0.5, blur:0.5, dof:0.06, bright:0.45, blades:0, cat:0, show:false};
 // below: a layer — the depth is taken from the picture under it (for putting that layer behind things)
 async function depthCompute(below){
   const idx = below ? doc.layers.indexOf(below) : -1, key=contentVer+'|'+idx, have = below ? depthBelowMap : depthMap;
@@ -2941,7 +2941,7 @@ async function depthOpen(){
     return; }
   if (S.tool!=='depth') return;
   const m=depthMap; if (m.focusGuess==null){ let best=0; for (let i=0;i<m.near.length;i++) if (m.near[i]>best) best=m.near[i]; m.focusGuess=best*0.92; }
-  dep={ t:Object.assign({}, DEP_DEF, dep?{mode:dep.t.mode}:{}, RELIGHT.open || (RELIGHT.back && lampMem && lampMem.doc===doc) ? {mode:'light'} : {}, {lamps:[], cur:0}), pv:null }; RELIGHT.back=false; RELIGHT.open=false; lampRestore();
+  dep={ t:Object.assign({}, DEP_DEF, dep && dep.t.mode!=='light' ? {mode:dep.t.mode}:{}, RELIGHT.open ? {mode:'light'} : {}, {lamps:[], cur:0}), pv:null }; RELIGHT.open=false; lampRestore(); // №195 «Свет» lives only in «Фильтр»
   $('#depthbar').hidden=false; if (dep.t.mode==='occl') occlLoad(); depthBuild(); depthPreview(); updateSelBar();
 }
 function depthClose(){ lightDrop(); dep=null; depPrev=null; $('#depthbar').hidden=true; updateSelBar(); renderOverlay(); }
@@ -2959,14 +2959,14 @@ function depthTap(dx,dy){ if(!dep){ depthOpen().then(()=>{ if(dep) depthTap(dx,d
 function depthBuild(){
   const box=$('#depthbar'), t=dep.t; box.textContent='';
   if (t.mode==='occl' && occlOk() && dep.occL!==AL()) occlLoad();
-  const head=document.createElement('div'); head.className='eh'; head.innerHTML='Глубина <span></span>';
+  const head=document.createElement('div'); head.className='eh'; head.innerHTML=(t.mode==='light'?'Свет':'Глубина')+' <span></span>';
   head.lastChild.textContent = t.mode==='occl' ? (!occlOk() ? 'выбери слой со вставленным объектом (не нижний)' : !dep.occ ? 'считаю глубину под слоем…' : t.oref==null ? 'тапни туда, где объект стоит (опора, ноги, низ)' : 'красным — где объект уйдёт за ближние предметы')
     : t.mode==='light' ? (t.pickColor ? 'тапни по картинке — возьму оттуда цвет' : t.lx==null ? 'тапни, откуда идёт свет лампы '+(t.cur+1) : 'тап — передвинуть лампу '+(t.cur+1)+', тап по другой — выбрать её') : t.mode==='sel' ? (t.ref==null?'тапни по объекту — выделится всё на его глубине':'тап по другому месту — новая глубина')
     : t.mode==='haze' ? (t.pickColor ? 'тапни по картинке — возьму оттуда цвет' : t.href==null ? 'тап по объекту — дымка встанет сразу за ним' : 'дымка прилегает к объекту; тап по другому — сменить') : (t.ref==null?'тапни по тому, что должно остаться резким':'тап — другая точка фокуса');
   box.append(head);
   const seg=document.createElement('div'); seg.className='seg';
-  for (const [k,l] of [['sel','Выделение'],['haze','Дымка'],['blur','Размытие'],['occl','За объект'],['light','Свет']]){ const b=document.createElement('button'); b.textContent=l; b.className=t.mode===k?'on':''; b.onclick=()=>{ if (t.mode==='light' && k!=='light') lightDrop(); t.mode=k; if (k==='occl') occlLoad(); depthBuild(); depthPreview(); }; seg.append(b); }
-  box.append(seg);
+  for (const [k,l] of [['sel','Выделение'],['haze','Дымка'],['blur','Размытие'],['occl','За объект']]){ const b=document.createElement('button'); b.textContent=l; b.className=t.mode===k?'on':''; b.onclick=()=>{ if (t.mode==='light' && k!=='light') lightDrop(); t.mode=k; if (k==='occl') occlLoad(); depthBuild(); depthPreview(); }; seg.append(b); }
+  if (t.mode!=='light') box.append(seg);
   const row=(label,key,min,max,fmt)=>{ const r=document.createElement('div'); r.className='er'; r.innerHTML='<label></label><div></div><span class="v"></span>'; r.firstChild.textContent=label;
     const v=r.lastChild, show=()=>v.textContent=fmt(t[key]); show();
     hslider(r.children[1], {min, max, get:()=>t[key], set:x=>{ t[key]=x; show(); if(!depRaf) depRaf=requestAnimationFrame(depthPreview); }}); box.append(r); };
@@ -2994,6 +2994,9 @@ function depthBuild(){
     if (nL<3){ const b=document.createElement('button'); b.textContent='＋'; b.title='Ещё лампа (до трёх)'; b.onclick=lampAdd; lr.children[1].append(b); }
     if (nL>1 || t.lx!=null){ const b=document.createElement('button'); b.textContent='×'; b.title='Убрать эту лампу'; b.onclick=lampDel; lr.children[1].append(b); }
     box.append(lr);
+    const pl=document.createElement('div'); pl.className='er'; pl.innerHTML='<label>План</label><div class="seg" id="lampPlan"></div><span></span>';
+    for (const [k,l] of [['all','Весь'],['front','Передний'],['mid','Средний'],['back','Задний']]){ const b=document.createElement('button'); b.textContent=l; b.dataset.p=k; b.className=(t.lplan||'all')===k?'on':''; b.onclick=()=>{ t.lplan=k; depthBuild(); depthPreview(); }; pl.children[1].append(b); }
+    pl.title='Какой план подсвечивает эта лампа — по карте глубины'; box.append(pl);
     row('Сила','lstr',0.05,1,pc); row('Высота','lh',0,1,pc); row('Дальность','lrad',0.05,1.5,pc); row('Рельеф','lrel',0,1,pc);
     if (!t.lrim){ row('Тени','lshad',0,1,pc); row('Размер источника','lsoft',0,0.2,pc); row('Блики','lspec',0,1,pc); } colorRow(); }
   else { row('Сила','blur',0.05,1,pc); row('Резкая зона','dof',0,0.5,pc); row('Блики','bright',0,1,pc); row('Кошачий глаз','cat',0,1,pc);
@@ -3165,7 +3168,7 @@ function lightGL(t=dep.t){
 }
 /* №183 up to 3 lamps. The sliders edit the picked lamp (t.lx… and the current colour); every lamp lives in t.lamps.
    Each lamp: its light map (depth → shading + shadows) × the picture tinted by its colour, all added up in one «Свет» layer («Линейный осветлитель»). */
-const LAMP_KEYS=['lx','ly','lstr','lh','lrad','lrim'];
+const LAMP_KEYS=['lx','ly','lstr','lh','lrad','lrim','lplan'];
 let lampMem=null; // the lamps of the last «Свет», per document — coming back to «Свет» brings them back
 function lampSave(){ const t=dep.t; if (t.lx==null) return; t.lamps=t.lamps||[]; const o=t.lamps[t.cur]||(t.lamps[t.cur]={}); for (const k of LAMP_KEYS) o[k]=t[k]; o.col=S.color; lampMem={doc, lamps:t.lamps.map(x=>Object.assign({},x))}; }
 function lampLoad(i){ const t=dep.t, o=t.lamps[i]; t.cur=i; for (const k of LAMP_KEYS) t[k]=o[k]; if (o.col && o.col!==S.color) setColor(o.col,false); }
@@ -3195,9 +3198,19 @@ function lampDragEnd(){ const g=lampDrag; lampDrag=null; if (!dep) return;
 function lampTint(col){ const T=dep.tint||(dep.tint={}); if (T[col]) return T[col]; const ks=Object.keys(T); if (ks.length>=4) delete T[ks[0]];
   const c=mk(doc.w,doc.h), x=ctx2(c); x.drawImage(dep.lightAlb,0,0); x.globalCompositeOperation='multiply'; x.fillStyle=col; x.fillRect(0,0,doc.w,doc.h);
   x.globalCompositeOperation='destination-in'; x.drawImage(dep.lightAlb,0,0); return T[col]=c; }
-function lampLight(o){ const p=Object.assign({}, dep.t, o), g=lightGL(p);
-  if (!g){ const lm=lightMap(p); return depthMaskFrom(depthMap,(v,i)=>lm[i]); }
-  const b=mk(Math.max(1,g.width>>1),Math.max(1,g.height>>1)), bx=ctx2(b); bx.imageSmoothingQuality='high'; bx.drawImage(g,0,0,b.width,b.height); return b; } // half size: melts the sampling grain of soft shadows
+/* №195 «План»: a lamp lights only the foreground, the middle ground or the background — split of the depth map by its thirds
+   (percentiles, so it works whatever the depth range of the shot), with a soft seam */
+function planCuts(){ const m=depthMap; if (m._cuts) return m._cuts; const a=Float32Array.from(m.near).sort(); return m._cuts=[a[Math.floor(a.length*0.4)], a[Math.floor(a.length*0.72)]]; }
+function planW(plan, v){ if (!plan || plan==='all') return 1; const [lo,hi]=planCuts(), s=0.035;
+  const front=smooth01(hi-s,hi+s,v), back=1-smooth01(lo-s,lo+s,v);
+  return plan==='front' ? front : plan==='back' ? back : Math.max(0,1-front-back); }
+function planMask(plan){ const m=depthMap, K=(m._pm||(m._pm={})); if (K[plan]) return K[plan]; const n=new Float32Array(m.near.length); for (let i=0;i<n.length;i++) n[i]=planW(plan,m.near[i]); gauss(n,m.w,m.h,1.2);
+  return K[plan]=depthMaskFrom(m,(v,i)=>n[i]); }
+function lampLight(o){ const p=Object.assign({}, dep.t, o), g=lightGL(p); let b;
+  if (!g){ const lm=lightMap(p); b=depthMaskFrom(depthMap,(v,i)=>lm[i]); }
+  else { b=mk(Math.max(1,g.width>>1),Math.max(1,g.height>>1)); const bx=ctx2(b); bx.imageSmoothingQuality='high'; bx.drawImage(g,0,0,b.width,b.height); } // half size: melts the sampling grain of soft shadows
+  if (o.lplan && o.lplan!=='all'){ const bx=ctx2(b); bx.globalCompositeOperation='destination-in'; bx.imageSmoothingQuality='high'; bx.drawImage(planMask(o.lplan),0,0,b.width,b.height); bx.globalCompositeOperation='source-over'; }
+  return b; } // half size: melts the sampling grain of soft shadows
 function lightUpdate(){ const t=dep.t; lampSave(); const ls=(t.lamps||[]).filter(o=>o && o.lx!=null); if (!ls.length) return;
   let L=dep.lightL;
   if (!L){ try{ dep.lightAlb=dep.lightAlb||flatten(1); L=newLayer('Свет'); }catch(e){ toast('Не хватает памяти'); return; }
@@ -4595,7 +4608,7 @@ function relightLampText(o, i, t){ const fx=o.lx/doc.w, fy=o.ly/doc.h;
   const vt = fy<0.3||o.lh>0.7 ? 'high, shining down' : fy>0.72 ? 'low, shining up from below' : 'at about face height';
   const pw = o.lstr>0.75?'strong':o.lstr>0.4?'medium':'gentle';
   const where = o.lrim ? 'placed BEHIND the subject as a rim / back light '+hz.replace('from the','on the')+' side, outlining the silhouette' : 'in front of the subject, '+hz+', '+vt;
-  return 'Light '+(i+1)+': a '+pw+' '+colWord(o.col)+' light (colour '+o.col+'), '+where+(t.lsoft>0.08?', large and soft':', small and fairly hard, with crisp shadows')+'.'; }
+  return 'Light '+(i+1)+': a '+pw+' '+colWord(o.col)+' light (colour '+o.col+'), '+where+(o.lplan==='front'?', lighting ONLY the foreground (the nearest things), the rest stays as it is':o.lplan==='mid'?', lighting ONLY the middle ground':o.lplan==='back'?', lighting ONLY the background (the far distance)':'')+(t.lsoft>0.08?', large and soft':', small and fairly hard, with crisp shadows')+'.'; }
 function relightMap(ls){ const W=ls[0].c.width, H=ls[0].c.height, c=mk(W,H), x=ctx2(c), tmp=mk(W,H), tx=ctx2(tmp); x.fillStyle='#000'; x.fillRect(0,0,W,H);
   for (const {o,c:src} of ls){ tx.globalCompositeOperation='copy'; tx.fillStyle=o.col; tx.fillRect(0,0,W,H); tx.globalCompositeOperation='destination-in'; tx.drawImage(src,0,0,W,H); x.globalCompositeOperation='lighter'; x.drawImage(tmp,0,0); }
   x.globalCompositeOperation='source-over'; return c; }
@@ -4609,7 +4622,7 @@ function relightAI(){
   if (!dep || !depthMap) return; const t=dep.t; lightUpdate();
   const ls=(dep.lampI||[]).slice(); if (!ls.length){ toast(IS_DESK?'Сначала кликни, откуда идёт свет':'Сначала тапни, откуда идёт свет'); return; }
   const lamps=ls.map(x=>x.o), map=relightMap(ls), soft=t.lsoft, clip = sel ? (()=>{ const c=mk(doc.w,doc.h); ctx2(c).drawImage(sel.mask,0,0); return c; })() : null;
-  depthClose(); setTool('tap'); RELIGHT.back=true; // the next «Глубина» opens on «Свет» with these lamps
+  depthClose(); setTool('tap'); // «Фильтр → Свет…» brings these lamps back
   const full={x:0,y:0,w:doc.w,h:doc.h}, k=Math.min(1, 4096/Math.max(doc.w,doc.h)), W=Math.max(64,Math.round(doc.w*k)), H=Math.max(64,Math.round(doc.h*k));
   aiOpen({ title:'Переосветить', sub:lamps.length+(lamps.length>1?' лампы':' лампа')+(clip?' · внутри выделения':' · весь кадр'), askWords:'Подсказка', placeholder:'например: ночь, свет от костра',
     hint:'Вариант 1 — свет от нейросети, детали твои (волосы, кожа, зерно). Вариант 2 — как нарисовала нейросеть. Ложится слоем сверху — силу меняй прозрачностью.',
@@ -11445,7 +11458,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-07 · №194 Виньетка: овал нетронутой зоны'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-07 · №195 Свет: план (передний / средний / задний)'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
