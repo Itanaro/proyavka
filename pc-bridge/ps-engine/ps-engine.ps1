@@ -20,6 +20,7 @@ public static class PsW {
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   public static List<IntPtr> Of(int pid) { var r = new List<IntPtr>();
     EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == (uint)pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) r.Add(h); return true; }, IntPtr.Zero);
     return r; }
@@ -51,11 +52,22 @@ public static class PsW {
       $s.TargetPath = $bat; $s.WorkingDirectory = Split-Path -Parent $bat; $s.IconLocation = $exe + ',0'; $s.WindowStyle = 7
       $s.Description = 'Фотошоп для заливки из Проявки — на втором рабочем столе'; $s.Save(); L 'ярлык на рабочем столе готов'
     }
+    $lnk2 = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Выключить Фотошоп для заливки.lnk'
+    $bat2 = Join-Path (Split-Path -Parent (Split-Path -Parent $here)) 'Выключить Фотошоп для заливки.bat'
+    if (-not (Test-Path $lnk2) -and (Test-Path $bat2)) {
+      $sh = New-Object -ComObject WScript.Shell; $s = $sh.CreateShortcut($lnk2)
+      $s.TargetPath = $bat2; $s.WorkingDirectory = Split-Path -Parent $bat2; $s.IconLocation = 'shell32.dll,27'; $s.WindowStyle = 7
+      $s.Description = 'Закрыть Фотошоп для заливки'; $s.Save(); L 'ярлык выключения готов'
+    }
   } catch { L ('ярлык: ' + $_.Exception.Message) }
 
   $running = Get-Process -Name Photoshop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1
   if ($Stop) {
-    if ($running) { [void]$running.CloseMainWindow(); L 'попросила Фотошоп закрыться' } else { L 'закрывать нечего' }
+    if ($running) {
+      foreach ($h in [PsW]::Of($running.Id)) { [void][PsW]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE, как крестик
+      L 'попросила Фотошоп закрыться'
+      if (-not $running.WaitForExit(30000)) { Say 'Фотошоп не закрылся за 30 секунд — возможно, спрашивает про несохранённый документ. Загляни на второй рабочий стол (Ctrl + Win + →).' $false }
+    } else { L 'закрывать нечего'; Say 'Фотошоп для заливки и так выключен.' $false }
     exit 0
   }
 
