@@ -1,6 +1,6 @@
 ﻿# «Фотошоп для заливки»: запускает Фотошоп на втором рабочем столе Windows, чтобы он работал для Проявки и не мешал глазам.
 # Если установлен Photoshop (Beta) — берётся он (отдельно от рабочего Фотошопа); иначе обычный. -Stop — закрыть его.
-param([switch]$Stop, [switch]$Quiet)  # -Quiet: без окошек-сообщений (так зовёт пульт Стейбла, он сам показывает состояние)
+param([switch]$Stop, [switch]$Quiet, [switch]$Show, [switch]$Hide)  # -Show / -Hide: перенести Фотошоп к ней на стол и обратно  # -Quiet: без окошек-сообщений (так зовёт пульт Стейбла, он сам показывает состояние)
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $log = Join-Path $here 'ps-engine.log'
@@ -23,6 +23,9 @@ public static class PsW {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   public static List<IntPtr> Of(int pid) { var r = new List<IntPtr>();
     EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == (uint)pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) r.Add(h); return true; }, IntPtr.Zero);
     return r; }
@@ -64,6 +67,30 @@ public static class PsW {
   } catch { L ('ярлык: ' + $_.Exception.Message) } }
 
   $running = Get-Process -Name Photoshop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1
+  if ($Show -or $Hide) {
+    if (-not $running) { L 'показывать нечего — Фотошоп не запущен'; exit 3 }
+    Import-Module VirtualDesktop
+    $cur = Get-CurrentDesktop
+    if ($Show) {
+      foreach ($h in [PsW]::Of($running.Id)) {
+        try { Move-Window -Desktop $cur -Hwnd $h | Out-Null } catch {}
+        [void][PsW]::ShowWindow($h, $(if ([PsW]::IsIconic($h)) { 9 } else { 5 }))
+      }
+      $main = $running.MainWindowHandle
+      if ($main -ne [IntPtr]::Zero) {
+        [PsW]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [PsW]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)  # Alt — иначе Windows не отдаст фокус
+        [void][PsW]::SetForegroundWindow($main); [void][PsW]::BringWindowToTop($main)
+      }
+      L 'показала Фотошоп на её столе'
+    } else {
+      $i = Get-DesktopIndex -Desktop $cur
+      if ((Get-DesktopCount) -lt 2) { [void](New-Desktop); Set-Content -Path $mark -Value ((Get-DesktopCount) - 1) }
+      $d2 = Get-Desktop -Index $(if ($i -eq 1) { 0 } else { 1 })
+      foreach ($h in [PsW]::Of($running.Id)) { try { Move-Window -Desktop $d2 -Hwnd $h | Out-Null } catch {} }
+      L 'спрятала Фотошоп на второй стол'
+    }
+    exit 0
+  }
   if ($Stop) {
     if ($running) {
       foreach ($h in [PsW]::Of($running.Id)) { [void][PsW]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE, как крестик
