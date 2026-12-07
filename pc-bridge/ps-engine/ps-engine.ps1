@@ -4,6 +4,8 @@ param([switch]$Stop, [switch]$Quiet, [switch]$Show, [switch]$Hide)  # -Show / -H
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $log = Join-Path $here 'ps-engine.log'
+$shownF = Join-Path $here 'ps-engine.shown'  # есть — Фотошоп показан у неё на столе кнопкой «показать», сторож его не прячет
+$watchF = Join-Path $here 'ps-engine.watch'  # PID работающего сторожа (чтобы не было двух)
 $mark = Join-Path $here 'ps-engine.desk'   # номер рабочего стола, который сделал этот скрипт (его и убираем при выключении)
 function L($m) { Add-Content -Path $log -Value ((Get-Date -Format 'dd.MM HH:mm:ss') + '  ' + $m) -Encoding UTF8 }
 function Say($m, $err) {
@@ -26,6 +28,14 @@ public static class PsW {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+  [StructLayout(LayoutKind.Sequential)] struct FWI { public uint cb; public IntPtr h; public uint f; public uint n; public uint t; }
+  [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FWI i);
+  public static IntPtr Root(IntPtr h) { var r = GetAncestor(h, 3); return r == IntPtr.Zero ? h : r; }
+  public static void NoFlash(IntPtr h) { var i = new FWI(); i.cb = (uint)Marshal.SizeOf(typeof(FWI)); i.h = h; i.f = 0; FlashWindowEx(ref i); }
+  public static List<IntPtr> All(int pid) { var r = new List<IntPtr>();
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == (uint)pid && IsWindowVisible(h)) r.Add(h); return true; }, IntPtr.Zero);
+    return r; }
   public static List<IntPtr> Of(int pid) { var r = new List<IntPtr>();
     EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == (uint)pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) r.Add(h); return true; }, IntPtr.Zero);
     return r; }
@@ -81,12 +91,14 @@ public static class PsW {
         [PsW]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [PsW]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)  # Alt — иначе Windows не отдаст фокус
         [void][PsW]::SetForegroundWindow($main); [void][PsW]::BringWindowToTop($main)
       }
+      Set-Content -Path $shownF -Value 1
       L 'показала Фотошоп на её столе'
     } else {
       $i = Get-DesktopIndex -Desktop $cur
       if ((Get-DesktopCount) -lt 2) { [void](New-Desktop); Set-Content -Path $mark -Value ((Get-DesktopCount) - 1) }
       $d2 = Get-Desktop -Index $(if ($i -eq 1) { 0 } else { 1 })
       foreach ($h in [PsW]::Of($running.Id)) { try { Move-Window -Desktop $d2 -Hwnd $h | Out-Null } catch {} }
+      if (Test-Path $shownF) { Remove-Item $shownF -Force }
       L 'спрятала Фотошоп на второй стол'
     }
     exit 0
@@ -148,6 +160,30 @@ public static class PsW {
     Start-Sleep -Milliseconds 700
   }
   L ('готово: окон перенесено ' + $moved.Count)
+
+  # Сторож, пока Фотошоп работает. Новые окна Фотошопа (ход заливки, диалоги) Windows открывает на ТВОЁМ столе,
+  # а мигающий значок (Фотошоп «просит внимания») виден на панели задач даже со второго стола — убираем и то и другое.
+  try { $w = [int](Get-Content $watchF -Raw -ErrorAction Stop); if ($w -ne $PID -and (Get-Process -Id $w -ErrorAction SilentlyContinue)) { L 'сторож уже работает'; exit 0 } } catch {}
+  Set-Content -Path $watchF -Value $PID
+  if ($moved.Count -ge 1 -and (Test-Path $shownF)) { Remove-Item $shownF -Force }   # только что запущенный — спрятан
+  $n = 0
+  while ($true) {
+    if (-not (Get-Process -Id $running.Id -ErrorAction SilentlyContinue)) { break }
+    if (-not (Test-Path $shownF)) {
+      foreach ($h in [PsW]::All($running.Id)) {
+        [PsW]::NoFlash($h)
+        try {
+          $r = [PsW]::Root($h)
+          if (Test-CurrentDesktop -Desktop (Get-DesktopFromWindow -Hwnd $r)) {
+            if ((Get-DesktopIndex -Desktop (Get-CurrentDesktop)) -ne (Get-DesktopIndex -Desktop $d2)) { Move-Window -Desktop $d2 -Hwnd $r | Out-Null; $n++; if ($n -le 20) { L 'сторож: окно Фотошопа вылезло к тебе — убрала' } }
+          }
+        } catch {}
+      }
+    }
+    Start-Sleep -Milliseconds 400
+  }
+  L 'сторож: Фотошоп закрыт'
+  try { Remove-Item $watchF -Force } catch {}
 } catch {
   L ('ошибка: ' + $_.Exception.Message)
   Say ('Не вышло: ' + $_.Exception.Message + "`n`nПодробности — ps-engine.log рядом с мостом.") $true
