@@ -1346,7 +1346,7 @@ const S = {
   wandTol:0.13, wandContig:true, wandSoft:true, wandAll:false,
   retouchAll:false, cloneAligned:true, cloneFlow:1, penHoldPick:true,
   dbRange:'mid', dbExp:0.35, dbProtect:true, blurAmt:0.35, sharpAmt:0.4, fxFlow:0.6, spMode:'desat', spAmt:0.4, spVib:true, smudge:0.6, fxAll:false,
-  liqMode:'push', liqSize:260, liqAmt:0.6, brushId:'round', eraserBrush:'round', toolSizes:{}, // №154: свой размер у каждого инструмента
+  liqMode:'push', liqSize:260, liqAmt:0.6, liqDens:0.5, liqCCW:false, liqMesh:false, // №197 brushId:'round', eraserBrush:'round', toolSizes:{}, // №154: свой размер у каждого инструмента
   gradType:'linear', gradMode:'fgbg', gradRev:false, gradDither:true
 };
 let doc = null;          // {w,h,name,layers:[], active, editMask}
@@ -1840,6 +1840,7 @@ function renderOverlay(){ if(!doc) return;
   if (wandPrev){ const m=viewM(); ox.save(); ox.setTransform(dpr*m[0],dpr*m[1],dpr*m[2],dpr*m[3],dpr*m[4],dpr*m[5]); ox.imageSmoothingEnabled=true; ox.drawImage(wandPrev,0,0,doc.w,doc.h); ox.restore(); ox.setTransform(dpr,0,0,dpr,0,0); }
   if (tapSess && S.tool==='tap'){ for (const [x,y,l] of tapSess.points){ const [a,b]=toScr(x,y); ox.beginPath(); ox.arc(a,b,7,0,7); ox.fillStyle=l?'#3fb950':'#f85149'; ox.fill(); ox.lineWidth=2; ox.strokeStyle='#fff'; ox.stroke(); ox.fillStyle='#fff'; ox.fillRect(a-3.5,b-1,7,2); if(l) ox.fillRect(a-1,b-3.5,2,7); } }
   if (inpaintPend) inpaintPendDraw();
+  liqOverlay(ox); // №197
   const cur = stroke ? stroke.cursor : liqStroke ? liqStroke.scr : hover;
   retouchOverlay(cur);
   if (eye){ drawEye(); return; }
@@ -3777,7 +3778,47 @@ function lqSession(L){
   liq={layer:L, src, w:doc.w, h:doc.h, fw, fh, cx:doc.w/fw, cy:doc.h/fh, f:new Float32Array(fw*fh*2), cv:contentVer};
   return liq;
 }
-const LIQ_MODES=[['push','Сдвиг'],['bloat','Вздутие'],['pinch','Сжатие'],['twirl','Скручивание'],['rec','Восстановление']];
+const LIQ_MODES=[['push','Сдвиг'],['bloat','Вздутие'],['pinch','Сжатие'],['twirl','Скручивание'],['smooth','Сгладить'],['rec','Восстановление'],['freeze','Заморозить'],['thaw','Разморозить']]; // №197: + Сгладить, Заморозить, Разморозить
+/* №197 freeze mask («Заморозить» / «Разморозить»), like Photoshop: a red brush mask at the field's resolution, kept per layer
+   (WeakMap — it survives leaving the tool and other edits while the layer and the canvas size stay the same). Frozen = nothing moves there. */
+const liqFrzMap=new WeakMap(); let liqFrzCv=null, liqFrzKey=null;
+function liqFrz(s, create){
+  let z=liqFrzMap.get(s.layer); if (z && (z.fw!==s.fw || z.fh!==s.fh)) { liqFrzMap.delete(s.layer); z=null; }
+  if (!z && create){ z={fw:s.fw, fh:s.fh, a:new Uint8Array(s.fw*s.fh), ver:0}; liqFrzMap.set(s.layer,z); }
+  return z||null;
+}
+const liqFrzAny = z => !!z && z.a.some(v=>v>0);
+function liqThawAll(){
+  const L=AL(); if (!doc||!L) return; const z=liqFrzMap.get(L); if (!liqFrzAny(z)){ toast('Ничего не заморожено',1200); return; }
+  const before=z.a.slice(); const set=a=>{ z.a.set(a); z.ver++; renderOverlay(); };
+  set(new Uint8Array(z.a.length));
+  pushHist({ undo(){ set(before); }, redo(){ set(new Uint8Array(z.a.length)); }, bytes:before.byteLength, sel:true });
+  renderOpts(); toast('Всё разморожено',1100);
+}
+// mode under the brush right now: Alt flips it on the PC (Photoshop: Alt — twirl the other way, bloat ↔ pinch; here also freeze ↔ thaw)
+function liqModeNow(m){ if (IS_DESK && typeof altDown!=='undefined' && altDown) return ({bloat:'pinch', pinch:'bloat', freeze:'thaw', thaw:'freeze'})[m]||m; return m; }
+// red freeze mask and (optionally) the mesh, drawn over the canvas while the tool is on
+function liqOverlay(o){
+  if (S.tool!=='liquify' || !doc) return; const L=AL(); if (!L) return;
+  const z=liqFrzMap.get(L), m=viewM();
+  if (z && liqFrzAny(z)){
+    const key=z.ver+'|'+z.fw+'|'+z.fh;
+    if (!liqFrzCv || liqFrzKey!==key || liqFrzCv._z!==z){ const c=liqFrzCv && liqFrzCv.width===z.fw && liqFrzCv.height===z.fh ? liqFrzCv : mk(z.fw,z.fh); const x=ctx2(c); const id=x.createImageData(z.fw,z.fh), d=id.data, a=z.a;
+      for (let i=0;i<a.length;i++){ const v=a[i]; if (!v) continue; const k=i*4; d[k]=235; d[k+1]=40; d[k+2]=40; d[k+3]=v*0.5; }
+      x.putImageData(id,0,0); c._z=z; liqFrzCv=c; liqFrzKey=key; }
+    o.save(); o.setTransform(dpr*m[0],dpr*m[1],dpr*m[2],dpr*m[3],dpr*m[4],dpr*m[5]); o.imageSmoothingEnabled=true; o.drawImage(liqFrzCv,0,0,doc.w,doc.h); o.restore(); o.setTransform(dpr,0,0,dpr,0,0);
+  }
+  if (S.liqMesh){
+    const s=(liq && liq.layer===L && liq.w===doc.w && liq.h===doc.h) ? liq : null;
+    const fw=s?s.fw:Math.max(2,Math.round(doc.w/Math.max(1,Math.max(doc.w,doc.h)/1280))), fh=s?s.fh:Math.max(2,Math.round(doc.h/Math.max(1,Math.max(doc.w,doc.h)/1280))), cx=doc.w/fw, cy=doc.h/fh;
+    let st=Math.max(1, Math.round(26/(view.s*cx))); while (fw/st>160 || fh/st>160) st++;
+    const f=s?s.f:null, pt=(i,j)=>{ const q=(j*fw+i)*2, x=(i+0.5)*cx-(f?f[q]:0), y=(j+0.5)*cy-(f?f[q+1]:0); return [m[0]*x+m[2]*y+m[4], m[1]*x+m[3]*y+m[5]]; };
+    o.beginPath();
+    for (let j=0;j<fh;j+=st){ for (let i=0;i<fw;i+=st){ const [a,b]=pt(i,j); i?o.lineTo(a,b):o.moveTo(a,b); } }
+    for (let i=0;i<fw;i+=st){ for (let j=0;j<fh;j+=st){ const [a,b]=pt(i,j); j?o.lineTo(a,b):o.moveTo(a,b); } }
+    o.lineWidth=1; o.strokeStyle='rgba(0,0,0,.35)'; o.stroke(); o.strokeStyle='rgba(255,255,255,.22)'; o.stroke();
+  }
+}
 function liqBegin(p, pressure){ if (typeof pup!=='undefined' && pup) return;
   if (liqStroke) liqEnd(false);
   if (filt||harm){ toast('Сначала примени или отмени фильтр'); return false; }
@@ -3790,7 +3831,9 @@ function liqBegin(p, pressure){ if (typeof pup!=='undefined' && pup) return;
   let selW=null; if (sel){ const m=mk(s.fw,s.fh), mx=ctx2(m,{willReadFrequently:true}); mx.imageSmoothingQuality='high'; mx.drawImage(sel.mask,0,0,s.fw,s.fh);
     const md=mx.getImageData(0,0,s.fw,s.fh).data; selW=new Float32Array(s.fw*s.fh); for (let i=0;i<selW.length;i++) selW[i]=md[i*4+3]/255; }
   const [x,y]=toDoc(...p);
-  liqStroke={s, start:s.f.slice(), selW, last:[x,y], cur:[x,y], pr:pressure, box:[1e9,1e9,-1e9,-1e9], dirty:null, mode:S.liqMode, hold:null, scr:p, acc:0};
+  const fz=S.liqMode==='freeze'||S.liqMode==='thaw', frz=liqFrz(s, fz);
+  liqStroke={s, start:fz?null:s.f.slice(), selW, frz, frzStart:fz?frz.a.slice():null, fz, last:[x,y], cur:[x,y], pr:pressure, box:[1e9,1e9,-1e9,-1e9], dirty:null, mode:S.liqMode, hold:null, scr:p, acc:0};
+  if (fz){ liqDab(x,y,pressure,null); return true; }
   if (S.liqMode!=='push'){ liqDab(x,y,pressure,null); liqStroke.hold=setInterval(()=>{ if(liqStroke){ liqDab(liqStroke.cur[0],liqStroke.cur[1],liqStroke.pr,null); } },33); }
   return true;
 }
@@ -3802,6 +3845,9 @@ function liqMove(p, pressure){
     if (d<step) return; const n=Math.ceil(d/step);
     for (let i=1;i<=n;i++){ const ax=ls.last[0]+dx*i/n, ay=ls.last[1]+dy*i/n; liqDab(ax,ay,pressure,[dx/n,dy/n]); }
     ls.last=[x,y];
+  } else if (ls.fz){ // freeze / thaw: paint along the path like a brush
+    const dx=x-ls.last[0], dy=y-ls.last[1], d=Math.hypot(dx,dy), step=Math.max(1,R*0.15); if (d<step) return;
+    const n=Math.ceil(d/step); for (let i=1;i<=n;i++) liqDab(ls.last[0]+dx*i/n, ls.last[1]+dy*i/n, pressure, null); ls.last=[x,y];
   } else { const d=Math.hypot(x-ls.last[0],y-ls.last[1]); if (d>R*0.25){ liqDab(x,y,pressure,null); ls.last=[x,y]; } }
 }
 // one dab of the brush on the field
@@ -3810,10 +3856,21 @@ function liqDab(x,y,pressure,v){
   const cx=s.cx, cy=s.cy, gx=x/cx-0.5, gy=y/cy-0.5, rx=R/cx, ry=R/cy;
   let x0=Math.max(0,Math.floor(gx-rx)), x1=Math.min(s.fw-1,Math.ceil(gx+rx)), y0=Math.max(0,Math.floor(gy-ry)), y1=Math.min(s.fh-1,Math.ceil(gy+ry));
   if (x1<x0||y1<y0) return;
-  const mode=ls.mode, sw=ls.selW, fw=s.fw;
+  const mode=liqModeNow(ls.mode), sw=ls.selW, fw=s.fw, fa=ls.frz?ls.frz.a:null;
+  const pw=2*Math.pow(3, 1-2*clamp(S.liqDens??0.5,0,1)); // №197 «Плотность»: 0 % — очень мягкий край, 50 % — как было, 100 % — почти плоская кисть
+  if (mode==='freeze'||mode==='thaw'){ // №197: paint the freeze mask (selection still limits where it goes)
+    const z=ls.frz, a=z.a, cap=clamp(amt*2.2,0,1);
+    for (let j=y0;j<=y1;j++) for (let i=x0;i<=x1;i++){
+      const px=(i+0.5)*cx, py=(j+0.5)*cy, r2=((px-x)*(px-x)+(py-y)*(py-y))/(R*R); if (r2>=1) continue;
+      const idx=j*fw+i; let w=Math.pow(1-r2,pw)*2; if (sw) w*=sw[idx]; const v=Math.round(255*clamp(w,0,1)*cap); if (!v) continue;
+      if (mode==='freeze'){ if (v>a[idx]) a[idx]=v; } else a[idx]=Math.max(0,a[idx]-v);
+    }
+    z.ver++; ls.box[0]=0; ls.box[2]=1; if (!liqRaf) liqRaf=requestAnimationFrame(()=>{ liqRaf=0; renderOverlay(); }); return;
+  }
+  const tdir=(S.liqCCW?-1:1)*(mode==='twirl' && IS_DESK && typeof altDown!=='undefined' && altDown ? -1 : 1); // №197: twirl direction (Alt — the other way)
   // every dab reads the field as it was before it (writing in place would feed back into itself)
   let old=null, ox0=0, oy0=0, ow=0, oh=0;
-  if (mode!=='rec'){ const m=Math.ceil(mode==='push' ? Math.hypot(v[0]/cx,v[1]/cy) : R*0.1/Math.min(cx,cy))+2; ox0=Math.max(0,x0-m); oy0=Math.max(0,y0-m); const ox1=Math.min(s.fw-1,x1+m), oy1=Math.min(s.fh-1,y1+m); ow=ox1-ox0+1; oh=oy1-oy0+1;
+  if (mode!=='rec'){ const m=Math.ceil(mode==='push' ? Math.hypot(v[0]/cx,v[1]/cy) : mode==='smooth' ? 0 : R*0.1/Math.min(cx,cy))+2; ox0=Math.max(0,x0-m); oy0=Math.max(0,y0-m); const ox1=Math.min(s.fw-1,x1+m), oy1=Math.min(s.fh-1,y1+m); ow=ox1-ox0+1; oh=oy1-oy0+1;
     old=new Float32Array(ow*oh*2); for (let j=0;j<oh;j++) old.set(f.subarray(((oy0+j)*fw+ox0)*2, ((oy0+j)*fw+ox0+ow)*2), j*ow*2); }
   const samp=(px,py,out)=>{ // bilinear read of the old field at cell coords
     let fx=clamp(px-ox0,0,ow-1), fy=clamp(py-oy0,0,oh-1); const ix=Math.min(ow-2,Math.floor(fx)), iy=Math.min(oh-2,Math.floor(fy)); const tx=fx-ix, ty=fy-iy;
@@ -3821,17 +3878,20 @@ function liqDab(x,y,pressure,v){
     const a=(iy*ow+ix)*2, b=a+2, c=a+ow*2, d=c+2;
     out[0]=(old[a]*(1-tx)+old[b]*tx)*(1-ty)+(old[c]*(1-tx)+old[d]*tx)*ty; out[1]=(old[a+1]*(1-tx)+old[b+1]*tx)*(1-ty)+(old[c+1]*(1-tx)+old[d+1]*tx)*ty; };
   const tmp=[0,0];
-  const k = mode==='push' ? Math.min(1, amt*1.25) : mode==='rec' ? amt*0.22 : amt*0.035; // per-dab strength
+  const k = mode==='push' ? Math.min(1, amt*1.25) : mode==='rec' ? amt*0.22 : mode==='smooth' ? amt*0.35 : amt*0.035; // per-dab strength
+  const oget=(i,j,c)=>old[((clamp(j,oy0,oy0+oh-1)-oy0)*ow+(clamp(i,ox0,ox0+ow-1)-ox0))*2+c];
   for (let j=y0;j<=y1;j++) for (let i=x0;i<=x1;i++){
     const px=(i+0.5)*cx, py=(j+0.5)*cy, ddx=px-x, ddy=py-y, r2=(ddx*ddx+ddy*ddy)/(R*R); if (r2>=1) continue;
-    let w=(1-r2); w*=w; const idx=j*fw+i; if (sw) w*=sw[idx]; if (w<1e-4) continue;
+    let w=Math.pow(1-r2,pw); const idx=j*fw+i; if (sw) w*=sw[idx]; if (fa) w*=1-fa[idx]/255; if (w<1e-4) continue;
     const q=idx*2;
     if (mode==='rec'){ const t=Math.min(1,k*w); f[q]-=f[q]*t; f[q+1]-=f[q+1]*t; continue; }
+    if (mode==='smooth'){ // №197: the field relaxes towards its neighbours — kinks and sharp creases after a push soften, the overall shift stays
+      const t=Math.min(1,k*w); for (let c=0;c<2;c++){ let sum=0; for (let b=-1;b<=1;b++) for (let a2=-1;a2<=1;a2++) sum+=oget(i+a2,j+b,c)*(a2||b?1:0); f[q+c]=oget(i,j,c)+(sum/8-oget(i,j,c))*t; } continue; }
     let mx, my; // how far the content under this point moves during this dab
     if (mode==='push'){ mx=v[0]*k*w; my=v[1]*k*w; }
     else if (mode==='bloat'){ mx=ddx*k*w; my=ddy*k*w; }
     else if (mode==='pinch'){ mx=-ddx*k*w; my=-ddy*k*w; }
-    else { const a=k*w*1.8, c=Math.cos(a), sn=Math.sin(a); mx=ddx*c-ddy*sn-ddx; my=ddx*sn+ddy*c-ddy; }
+    else { const a=k*w*1.8*tdir, c=Math.cos(a), sn=Math.sin(a); mx=ddx*c-ddy*sn-ddx; my=ddx*sn+ddy*c-ddy; }
     samp((px-mx)/cx-0.5, (py-my)/cy-0.5, tmp); f[q]=tmp[0]-mx; f[q+1]=tmp[1]-my;   // new(p) = old(p − m) − m, read from the field as it was before this dab
   }
   const b=ls.box; b[0]=Math.min(b[0],x0); b[1]=Math.min(b[1],y0); b[2]=Math.max(b[2],x1+1); b[3]=Math.max(b[3],y1+1);
@@ -3841,6 +3901,9 @@ function liqDab(x,y,pressure,v){
 function liqFlush(){ liqRaf=0; const ls=liqStroke; if (!ls||!ls.dirty) return; const d=ls.dirty; ls.dirty=null; lqRender(ls.s,d[0],d[1],d[2],d[3]); requestStrokeRender(); }
 function liqEnd(cancel){
   const ls=liqStroke; if (!ls) return; clearInterval(ls.hold); liqStroke=null; if (liqRaf){ cancelAnimationFrame(liqRaf); liqRaf=0; }
+  if (ls.fz){ const z=ls.frz, before=ls.frzStart; if (cancel){ z.a.set(before); z.ver++; renderOverlay(); return; }
+    if (before.every((v,i)=>v===z.a[i])) return; const after=z.a.slice(), set=a=>{ z.a.set(a); z.ver++; renderOverlay(); };
+    pushHist({ undo(){ set(before); }, redo(){ set(after); }, bytes:before.byteLength*2, sel:true }); renderOpts(); renderOverlay(); return; }
   const s=ls.s, b=ls.box; if (b[2]<=b[0]) return;
   const piece=(arr)=>{ const w=b[2]-b[0], h=b[3]-b[1], o=new Float32Array(w*h*2); for (let j=0;j<h;j++) o.set(arr.subarray(((b[1]+j)*s.fw+b[0])*2, ((b[1]+j)*s.fw+b[2])*2), j*w*2); return o; };
   const put=(o)=>{ const w=b[2]-b[0], h=b[3]-b[1]; for (let j=0;j<h;j++) s.f.set(o.subarray(j*w*2,(j+1)*w*2), ((b[1]+j)*s.fw+b[0])*2); };
@@ -7629,8 +7692,13 @@ function renderOpts0(){
     const seg=document.createElement('div'); seg.className='seg';
     for (const [k,l] of LIQ_MODES){ const b=document.createElement('button'); b.textContent=l; b.className=S.liqMode===k?'on':''; b.onclick=()=>{ S.liqMode=k; savePrefs(); renderOpts(); }; seg.append(b); }
     const rs=document.createElement('button'); rs.className='chk'; rs.textContent='↺ Сбросить всё'; rs.title='Вернуть слой к виду до пластики (одним шагом отмены)'; rs.onclick=liqReset;
-    const h=document.createElement('span'); h.className='opt'; h.textContent=sel?'Двигается только выделенное':'Нажим — сила, слева — размер и сила';
-    o.append(seg, rs, h);
+    const h=document.createElement('span'); h.className='opt'; h.textContent=sel?'Двигается только выделенное':IS_DESK?'Alt — наоборот (скручивание, вздутие ↔ сжатие, заморозка)':'Нажим — сила, слева — размер и сила';
+    o.append(seg);
+    if (S.liqMode==='twirl') o.append(chk('Против часовой','liqCCW'));
+    o.append(rng('Плотность','liqDens',0,100,pct));
+    const mesh=chk('Сетка','liqMesh'); const mo=mesh.onclick; mesh.onclick=()=>{ mo(); renderOverlay(); }; o.append(mesh, rs);
+    { const z=doc&&AL()?liqFrzMap.get(AL()):null; if (liqFrzAny(z)){ const th=document.createElement('button'); th.className='chk'; th.textContent='Разморозить всё'; th.onclick=liqThawAll; o.append(th); } }
+    o.append(h);
   } else if (S.tool==='spot'||S.tool==='remove'){
     const src=document.createElement('div'); src.className='seg';
     for (const [k,l] of [[false,'Слой'],[true,'Все слои → новый слой']]){ const b=document.createElement('button'); b.textContent=l; b.className=S.retouchAll===k?'on':''; b.onclick=()=>{ S.retouchAll=k; retouchCache=null; savePrefs(); renderOpts(); }; src.append(b); }
@@ -9864,7 +9932,7 @@ function refWire(el){
 var histHint=null, histCmp=null;
 const HIST_FN={strokeEnd:'@tool', strokeBegin:'@tool', gradApply:'Градиент', fillWith:'Заливка', selFill:'Заливка выделения', invertPixels:'Инверсия', invertMask:'Инверсия маски',
   adjClose:'Коррекция', blendStep:'Режим наложения', clearLayer:'Очистка слоя', filtApply:'Фильтр', harmApply:'Гармонизация', imageResize:'Размер изображения', canvasReframe:'Размер холста',
-  cropApply:'Кадрирование', liqReset:'Пластика', liqEnd:'Пластика', patchUp:'Заплатка', pupApply:'Марионетка', removeBackground:'Удаление фона', removeMask:'Маска удалена',
+  cropApply:'Кадрирование', liqReset:'Пластика', liqEnd:'Пластика', liqThawAll:'Пластика: разморозить', patchUp:'Заплатка', pupApply:'Марионетка', removeBackground:'Удаление фона', removeMask:'Маска удалена',
   selDelete:'Удаление выделенного', selCut:'Вырезать', maskBlurApply:'Размытие маски', selToMask:'Маска из выделения', toggleClip:'Обтравочная маска', toggleMask:'Маска вкл/выкл', mergeDown:'Слить вниз', objLift:'Объект на слой',
   occlApply:'Перекрытие', aeEndModal:'AI Edit', writeFill:'Нейросеть', xfApply:'Трансформ', deletePicked:'Удаление слоёв', groupPicked:'В группу', mergePicked:'Слить слои',
   movePickedTo:'Порядок слоёв', deleteLayer:'Удаление слоя', attachLayerDrag:'Порядок слоёв', moveLayer:'Порядок слоёв', dupGroup:'Копия группы', makeGroup:'В группу',
@@ -10644,7 +10712,7 @@ function toolDown(e,p){
   if (edge){ toast('Сначала примени или отмени край выделения'); toolPtr=null; return; }
   toolPtr=e.pointerId; hover=null; document.body.classList.add('tooling'); if (sel) selShy(true);
   const isSelT=['lasso','rect','wand','tap'].includes(S.tool);
-  const t = activeTool = (altDown && !isSelT && !['transform','clone','heal'].includes(S.tool)) ? 'picker' : S.tool;
+  const t = activeTool = (altDown && !isSelT && !['transform','clone','heal','liquify'].includes(S.tool)) ? 'picker' : S.tool; // №197: Alt in liquify flips the mode
   if ((t==='clone'||t==='heal') && (altDown || clonePick)){ const [x,y]=toDoc(...p); setCloneSrc(x,y); toolPtr=null; return; }
   if ((t==='clone'||t==='heal') && cloneSrc && srcHit(p)){ const [x,y]=toDoc(...p); try{ retouchSource(); }catch(_){} srcDrag={gx:cloneSrc.x-x, gy:cloneSrc.y-y, p}; renderOverlay(); return; }
   if ((t==='lasso'||t==='rect'||t==='wand') && !selMv.skip && sel && !e.shiftKey && !altDown && !(e.ctrlKey||e.metaKey) && e.button!==2){ const [x,y]=toDoc(...p); if (selEdgeHit(x,y)){ selMv={x0:x, y0:y, p, ev:e, on:false, dx:0, dy:0}; return; } }
@@ -10805,7 +10873,7 @@ function updateCursor(){
   if (!busyMode && capsOn && (selT || t==='picker')) { st.cursor='crosshair'; return; }
   if (!busyMode && (t==='lasso'||t==='rect'||t==='wand') && ((selMv.p && selMv.on) || (selHoverIn && !shiftDown && !altDown && !ctrlDown))) { st.cursor=CUR_SELMOVE; return; }
   if (!busyMode && selT) { st.cursor=CUR[t](selModeNow()); return; }
-  if (!busyMode && (t==='picker' || (altDown && !['transform','clone','heal'].includes(t)))) { st.cursor=CUR.picker(); return; }
+  if (!busyMode && (t==='picker' || (altDown && !['transform','clone','heal','liquify'].includes(t)))) { st.cursor=CUR.picker(); return; }
   if (!busyMode && altDown && (t==='clone'||t==='heal')) { st.cursor=CUR_TARGET; return; } // Photoshop: Alt+click sets the source
   st.cursor = (t==='liquify'||t==='brush'||t==='eraser'||t==='clone'||t==='heal'||t==='spot'||t==='remove'||FX_TOOLS.includes(t)) ? 'none' : (t==='transform' ? CUR_MOVE : 'crosshair');
 }
@@ -11410,7 +11478,7 @@ document.addEventListener('gesturestart', e=>e.preventDefault());
 document.addEventListener('contextmenu', e=>e.preventDefault());
 
 /* ============ prefs & autosave ============ */
-function savePrefs(){ try{ localStorage.setItem('kadr.prefs', JSON.stringify({color:S.color,bgColor:S.bgColor,size:S.size,eraserSize:S.eraserSize,opacity:S.opacity,hardness:S.hardness,flow:S.flow,smooth:S.smooth,pSize:S.pSize,pOpac:S.pOpac,fingerDraw:S.fingerDraw,wandTol:S.wandTol,wandContig:S.wandContig,wandSoft:S.wandSoft,wandAll:S.wandAll,retouchAll:S.retouchAll,cloneAligned:S.cloneAligned,cloneFlow:S.cloneFlow,penHoldPick:S.penHoldPick,dbRange:S.dbRange,dbExp:S.dbExp,dbProtect:S.dbProtect,blurAmt:S.blurAmt,sharpAmt:S.sharpAmt,fxFlow:S.fxFlow,spMode:S.spMode,spAmt:S.spAmt,spVib:S.spVib,smudge:S.smudge,fxAll:S.fxAll,liqMode:S.liqMode,liqSize:S.liqSize,toolSizes:S.toolSizes,liqAmt:S.liqAmt,brushId:S.brushId,eraserBrush:S.eraserBrush,gradType:S.gradType,gradMode:S.gradMode,gradRev:S.gradRev,gradDither:S.gradDither,recent})); }catch(e){} }
+function savePrefs(){ try{ localStorage.setItem('kadr.prefs', JSON.stringify({color:S.color,bgColor:S.bgColor,size:S.size,eraserSize:S.eraserSize,opacity:S.opacity,hardness:S.hardness,flow:S.flow,smooth:S.smooth,pSize:S.pSize,pOpac:S.pOpac,fingerDraw:S.fingerDraw,wandTol:S.wandTol,wandContig:S.wandContig,wandSoft:S.wandSoft,wandAll:S.wandAll,retouchAll:S.retouchAll,cloneAligned:S.cloneAligned,cloneFlow:S.cloneFlow,penHoldPick:S.penHoldPick,dbRange:S.dbRange,dbExp:S.dbExp,dbProtect:S.dbProtect,blurAmt:S.blurAmt,sharpAmt:S.sharpAmt,fxFlow:S.fxFlow,spMode:S.spMode,spAmt:S.spAmt,spVib:S.spVib,smudge:S.smudge,fxAll:S.fxAll,liqMode:S.liqMode,liqSize:S.liqSize,liqDens:S.liqDens,liqCCW:S.liqCCW,liqMesh:S.liqMesh,toolSizes:S.toolSizes,liqAmt:S.liqAmt,brushId:S.brushId,eraserBrush:S.eraserBrush,gradType:S.gradType,gradMode:S.gradMode,gradRev:S.gradRev,gradDither:S.gradDither,recent})); }catch(e){} }
 function loadPrefs(){ try{ const p=JSON.parse(localStorage.getItem('kadr.prefs')||'null'); if(p){ const {recent:r,...rest}=p; Object.assign(S,rest); if(r) recent.push(...r); } }catch(e){} }
 const DB='kadr', STORE='doc';
 function idb(){ return new Promise((res,rej)=>{ const r=indexedDB.open(DB,1); r.onupgradeneeded=()=>r.result.createObjectStore(STORE); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
@@ -11661,7 +11729,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-07 · №196 Правка словами: свет и цвет обычными слоями по словам'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-07 · №197 Пластика как в Фотошопе: заморозка, Сгладить, Плотность, Alt, сетка'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

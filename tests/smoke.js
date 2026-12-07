@@ -1588,6 +1588,47 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Софт-фокус: не так — ' + k);
   }},
 
+  { name: '№197: Пластика — заморозка, Alt наоборот, Сгладить, Плотность, сетка', run: async page => {
+      await page.evaluate(() => {
+        const A = newLayer('Т·пластика'); const ax = A.ctx; ax.fillStyle = '#505050'; ax.fillRect(0, 0, doc.w, doc.h);
+        ax.fillStyle = '#f0f0f0'; for (let i = 0; i < doc.w; i += 40) ax.fillRect(i, 0, 8, doc.h);
+        insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); doc.editMask = false; layersChanged(); sel = null;
+        window.__u0 = undoStack[undoStack.length - 1]; setTool('liquify'); S.liqSize = 200; S.liqAmt = 0.6; S.liqDens = 0.5; S.liqCCW = false; S.liqMode = 'freeze'; renderOpts();
+      });
+      const opts = await page.evaluate(() => ({ modes: LIQ_MODES.map(m => m[1]).join(','), bar: ($('#opts').textContent + ($('#optPop') ? $('#optPop').textContent : '')) }));
+      check(/Сгладить/.test(opts.modes) && /Заморозить/.test(opts.modes) && /Разморозить/.test(opts.modes), 'нет новых режимов: ' + opts.modes);
+      check(/Плотность/.test(opts.bar) && /Сетка/.test(opts.bar), 'в строке нет «Плотность» или «Сетка»');
+      await penDrag(page, [[300, 500], [300, 1100]]);                       // freeze a vertical band at x≈300
+      const fr = await page.evaluate(() => { const z = liqFrzMap.get(AL()), s = liq; const at = (x, y) => z.a[Math.floor(y / s.cy) * s.fw + Math.floor(x / s.cx)];
+        return { on: at(300, 800), off: at(800, 800), bar: ($('#opts').textContent + ($('#optPop') ? $('#optPop').textContent : '')).includes('Разморозить всё') }; });
+      check(fr.on > 200 && fr.off === 0, `заморозка не легла: в полосе ${fr.on}, рядом ${fr.off}`);
+      check(fr.bar, 'нет кнопки «Разморозить всё»');
+      await page.evaluate(() => { S.liqMode = 'push'; renderOpts(); });
+      await penDrag(page, [[200, 800], [900, 800]]);                        // push across: frozen band must stay put
+      const pu = await page.evaluate(() => { const s = liq, q = (x, y) => { const k = (Math.floor(y / s.cy) * s.fw + Math.floor(x / s.cx)) * 2; return Math.hypot(s.f[k], s.f[k + 1]); };
+        return { frozen: q(300, 800), free: q(650, 800) }; });
+      check(pu.free > 5 && pu.frozen < pu.free * 0.1, `замороженное сдвинулось: ${pu.frozen.toFixed(1)} при ${pu.free.toFixed(1)} рядом`);
+      // smooth relaxes a kink, twirl both ways, Alt flips bloat into pinch
+      const sm = await page.evaluate(() => { const s = liq, k = (Math.floor(800 / s.cy) * s.fw + Math.floor(650 / s.cx)) * 2; return s.f[k]; });
+      await page.evaluate(() => { S.liqMode = 'smooth'; renderOpts(); });
+      await penDrag(page, [[640, 760], [660, 840]]);
+      await page.evaluate(() => { S.liqMode = 'twirl'; S.liqCCW = true; renderOpts(); });
+      const ccw = await page.evaluate(() => ($('#opts').textContent + ($('#optPop') ? $('#optPop').textContent : '')).includes('Против часовой'));
+      check(ccw, 'у скручивания нет «Против часовой»');
+      await penDrag(page, [[900, 400], [905, 405]]);
+      const rot = await page.evaluate(() => { const s = liq, k = (Math.floor(400 / s.cy) * s.fw + Math.floor(960 / s.cx)) * 2; return s.f[k + 1]; });
+      check(Math.abs(rot) > 0.01, 'скручивание против часовой ничего не сдвинуло');
+      const flip = await page.evaluate(() => { const was = altDown; altDown = true; const a = liqModeNow('bloat'), b = liqModeNow('freeze'), c = liqModeNow('push'); altDown = was; return (IS_DESK ? 'D:' : 'T:') + a + ',' + b + ',' + c; });
+      check(flip[0] === 'D' ? flip.slice(2) === 'pinch,thaw,push' : flip.slice(2) === 'bloat,freeze,push', 'Alt разворачивает не так: ' + flip);
+      const r = await page.evaluate(() => { S.liqMesh = true; renderOverlay(); S.liqMesh = false;
+        const n = undoStack.length - 1 - undoStack.indexOf(window.__u0); while (undoStack.length && undoStack[undoStack.length - 1] !== window.__u0) undo();
+        const z = liqFrzMap.get(AL()); const thawed = !liqFrzAny(z);
+        const A = AL(); doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.max(0, doc.active - 1); layersChanged(); setTool('brush'); S.liqCCW = false; requestRender();
+        return { n, thawed }; });
+      check(r.n >= 4, 'шагов отмены меньше, чем мазков: ' + r.n);
+      check(r.thawed, 'отмена не сняла заморозку');
+  }},
+
   { name: 'Копия для навигации: пустая или сброшенная — пересобирается (№179)', run: async page => {
       const r = await page.evaluate(async () => { const out = {};
         const A = newLayer('ПробаНав'); ctx2(A.canvas).fillStyle = '#c33'; ctx2(A.canvas).fillRect(0, 0, doc.w, doc.h); layersChanged(); bumpContent(); requestRender();
