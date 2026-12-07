@@ -1492,6 +1492,36 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Шум: не так — ' + k);
   }},
 
+  { name: '№191: Фильтры → Софт-фокус (мягкость, сияние, температура)', run: async page => {
+      const r = await page.evaluate(async () => {
+        const out = {}, n0 = doc.layers.length, act0 = doc.active, sel0 = sel;
+        const A = newLayer('Т·софт'); const ax = A.ctx; ax.fillStyle = '#404040'; ax.fillRect(0, 0, doc.w, doc.h); ax.fillStyle = '#f0f0f0'; ax.fillRect(100, 100, 60, 60);
+        insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); layersChanged(); sel = null; try { localStorage.removeItem('proyavka.soft'); } catch (_) {}
+        const px = (c, x, y) => { const k = mk(c.width, c.height); ctx2(k).drawImage(c, 0, 0); return [...ctx2(k, { willReadFrequently: true }).getImageData(x, y, 1, 1).data]; };
+        out.inMenu = !!document.querySelector('#filtmenu button[data-f="soft"]');
+        document.querySelector('#filtmenu button[data-f="soft"]').click(); await nextFrame();
+        out.open = !!filt && filt.kind === 'soft' && !$('#filtbar').hidden && $('#filtbar').textContent.includes('Софт-фокус') && $('#filtbar').textContent.includes('Температура');
+        const sx = v => Math.round(v * filt.pk);
+        const far = px(filt.prev, sx(30), sx(30)), near = px(filt.prev, sx(95), sx(130));
+        out.halo = near[0] > 70 && Math.abs(far[0] - 64) < 3;                       // light spills around the bright square, far away nothing changes
+        filt.t.temp = 1; filtPreview(); const w = px(filt.prev, sx(30), sx(30)); out.warm = w[0] > w[2] + 10;
+        filt.t.temp = 0; filtPreview(); const c = px(filt.prev, sx(30), sx(30)); out.cool = c[2] > c[0] + 10;
+        filt.t.temp = 0.8; const u0 = undoStack.length; await filtApply(); await nextFrame();
+        const a = px(A.canvas, 30, 30); out.applied = !filt && undoStack.length === u0 + 1 && a[0] > a[2] + 3;
+        out.remembered = JSON.parse(localStorage.getItem('proyavka.soft')).temp === 0.8;
+        undo(); const b = px(A.canvas, 30, 30); out.undo = b[0] === 64 && b[2] === 64;
+        filtOpen('soft'); await nextFrame(); out.reopened = filt.t.temp === 0.8;
+        [...$('#filtbar').querySelectorAll('.seg button')].find(x => x.textContent === 'Сбросить').click(); out.reset = filt.t.temp === 0.5 && filt.t.amt === 0.45;
+        filtClose(); out.cancel = !filt && px(A.canvas, 95, 130)[0] === 64;
+        // selection: only inside
+        const m = mk(doc.w, doc.h); ctx2(m).fillRect(0, 0, 60, 60); sel = { mask: m, polys: [], inverted: false, segs: null, box: { x: 0, y: 0, w: 60, h: 60 } };
+        filtOpen('soft'); filt.t.temp = 1; await nextFrame(); await filtApply(); await nextFrame();
+        const i1 = px(A.canvas, 30, 30), o1 = px(A.canvas, 300, 300); out.selInside = i1[0] > i1[2] + 5 && o1[0] === 64 && o1[2] === 64;
+        undo(); sel = sel0; try { localStorage.removeItem('proyavka.soft'); } catch (_) {}
+        doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.min(act0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'Софт-фокус: не так — ' + k);
+  }},
+
   { name: 'Копия для навигации: пустая или сброшенная — пересобирается (№179)', run: async page => {
       const r = await page.evaluate(async () => { const out = {};
         const A = newLayer('ПробаНав'); ctx2(A.canvas).fillStyle = '#c33'; ctx2(A.canvas).fillRect(0, 0, doc.w, doc.h); layersChanged(); bumpContent(); requestRender();
