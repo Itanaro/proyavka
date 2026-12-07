@@ -694,6 +694,8 @@ class PSH(BaseHTTPRequestHandler):  # только для плагина в Фо
             return self.reply(403, {'error': 'только для плагина'})
         u = urllib.parse.urlsplit(self.path); path = u.path; q = urllib.parse.parse_qs(u.query)
         n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else b''
+        if path == '/psfill/alive':  # 07.12: для пульта — только смотрит, плагином не считается
+            return self.reply(200, {'ps': _psf_alive(), 'ver': PSF['ver'], 'busy': bool(PSF['queue'])})
         PSF['seen'] = time.time()
         if path == '/psfill/hello':
             PSF['ver'] = (q.get('v') or [''])[0]; return self.reply(200, {'ok': True, 'bridge': True})

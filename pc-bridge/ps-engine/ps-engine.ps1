@@ -1,11 +1,13 @@
 ﻿# «Фотошоп для заливки»: запускает Фотошоп на втором рабочем столе Windows, чтобы он работал для Проявки и не мешал глазам.
 # Если установлен Photoshop (Beta) — берётся он (отдельно от рабочего Фотошопа); иначе обычный. -Stop — закрыть его.
-param([switch]$Stop)
+param([switch]$Stop, [switch]$Quiet)  # -Quiet: без окошек-сообщений (так зовёт пульт Стейбла, он сам показывает состояние)
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $log = Join-Path $here 'ps-engine.log'
+$mark = Join-Path $here 'ps-engine.desk'   # номер рабочего стола, который сделал этот скрипт (его и убираем при выключении)
 function L($m) { Add-Content -Path $log -Value ((Get-Date -Format 'dd.MM HH:mm:ss') + '  ' + $m) -Encoding UTF8 }
 function Say($m, $err) {
+  if ($Quiet) { return }
   Add-Type -AssemblyName System.Windows.Forms
   [void][System.Windows.Forms.MessageBox]::Show($m, 'Фотошоп для заливки', 'OK', $(if ($err) { 'Error' } else { 'Information' }))
 }
@@ -43,8 +45,8 @@ public static class PsW {
   if (-not $exe) { L 'не нашла Photoshop.exe'; Say 'Не нашла Фотошоп на компьютере. Напиши Claude, где он установлен.' $true; exit 1 }
   L ('Фотошоп: ' + $exe)
 
-  # ярлык на рабочем столе (один раз)
-  try {
+  # ярлык на рабочем столе (один раз; с пультом не нужен)
+  if (-not $Quiet) { try {
     $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Фотошоп для заливки.lnk'
     $bat = Join-Path (Split-Path -Parent (Split-Path -Parent $here)) 'Фотошоп для заливки.bat'
     if (-not (Test-Path $lnk) -and (Test-Path $bat)) {
@@ -59,15 +61,24 @@ public static class PsW {
       $s.TargetPath = $bat2; $s.WorkingDirectory = Split-Path -Parent $bat2; $s.IconLocation = 'shell32.dll,27'; $s.WindowStyle = 7
       $s.Description = 'Закрыть Фотошоп для заливки'; $s.Save(); L 'ярлык выключения готов'
     }
-  } catch { L ('ярлык: ' + $_.Exception.Message) }
+  } catch { L ('ярлык: ' + $_.Exception.Message) } }
 
   $running = Get-Process -Name Photoshop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1
   if ($Stop) {
     if ($running) {
       foreach ($h in [PsW]::Of($running.Id)) { [void][PsW]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE, как крестик
       L 'попросила Фотошоп закрыться'
-      if (-not $running.WaitForExit(30000)) { Say 'Фотошоп не закрылся за 30 секунд — возможно, спрашивает про несохранённый документ. Загляни на второй рабочий стол (Ctrl + Win + →).' $false }
+      if (-not $running.WaitForExit(30000)) { L 'не закрылся за 30 с'; Say 'Фотошоп не закрылся за 30 секунд — возможно, спрашивает про несохранённый документ. Загляни на второй рабочий стол (Ctrl + Win + →).' $false; exit 2 }
     } else { L 'закрывать нечего'; Say 'Фотошоп для заливки и так выключен.' $false }
+    # второй рабочий стол убираем, если его сделал этот скрипт (окна с него Windows сама переносит на соседний)
+    if (Test-Path $mark) {
+      try {
+        Import-Module VirtualDesktop
+        $i = [int](Get-Content $mark -Raw)
+        if ($i -ge 1 -and (Get-DesktopCount) -gt $i) { Remove-Desktop -Desktop (Get-Desktop -Index $i); L ('убрала рабочий стол ' + ($i + 1)) }
+        Remove-Item $mark -Force
+      } catch { L ('рабочий стол не убрался: ' + $_.Exception.Message) }
+    }
     exit 0
   }
 
@@ -79,7 +90,7 @@ public static class PsW {
     Install-Module -Name VirtualDesktop -Scope CurrentUser -Force -AllowClobber
   }
   Import-Module VirtualDesktop
-  if ((Get-DesktopCount) -lt 2) { [void](New-Desktop); L 'сделала второй рабочий стол' }
+  if ((Get-DesktopCount) -lt 2) { [void](New-Desktop); Set-Content -Path $mark -Value ((Get-DesktopCount) - 1); L 'сделала второй рабочий стол' }
   $mine = Get-CurrentDesktop
   $d2 = Get-Desktop -Index 1
   if ((Get-DesktopIndex -Desktop $mine) -eq 1) { $d2 = Get-Desktop -Index 0 } # если ты сама сидишь на втором — Фотошоп на первый
