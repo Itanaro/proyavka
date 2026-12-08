@@ -1694,6 +1694,25 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Защитить фон: не так — ' + k);
   }},
 
+  { name: '№201: Софт-фокус — инструмент не срабатывает, курсор обычный (над овалом — свой)', run: async (page, T) => {
+      if (!T.profile.desk) return; // mouse cursor — PC only
+      const pre = await page.evaluate(() => { const out = {}; const A = newLayer('Т·софт2'); A.ctx.fillStyle = '#555'; A.ctx.fillRect(0, 0, doc.w, doc.h); insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); layersChanged(); window.__sfA = A; setTool('lasso'); sel = null; filtOpen('soft'); if (!filt) return { fail: ($('#toast') || {}).textContent || 'не открылся' }; filt.t.vig = 0.5; filtBuild(); requestOverlay();
+        const r = stage.getBoundingClientRect(), m = viewM(), S2 = (x, y) => [r.left + m[0] * x + m[2] * y + m[4], r.top + m[1] * x + m[3] * y + m[5]];
+        out.c = S2(doc.w / 2, doc.h / 2); out.o = S2(doc.w * 0.05, doc.h * 0.05); out.o2 = S2(doc.w * 0.12, doc.h * 0.1); return out; });
+      check(!pre.fail, 'софт-фокус не открылся: ' + pre.fail);
+      await page.mouse.move(pre.o[0], pre.o[1]); await page.waitForTimeout(50);
+      const c1 = await page.evaluate(() => stage.style.cursor);
+      await page.mouse.down(); await page.mouse.move(pre.o2[0], pre.o2[1], { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(50);
+      const noLasso = await page.evaluate(() => !sel && !lassoPts);
+      await page.mouse.move(pre.c[0], pre.c[1]); await page.waitForTimeout(50);
+      const c2 = await page.evaluate(() => stage.style.cursor);
+      const after = await page.evaluate(() => { filtClose(); const c = stage.style.cursor; setTool('brush'); const A = window.__sfA; doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = doc.layers.length - 1; layersChanged(); requestRender(); return c; });
+      check(c1 === 'default', 'курсор при открытом софт-фокусе не обычный: ' + c1);
+      check(noLasso, 'лассо сработало при открытом софт-фокусе');
+      check(c2 === 'move', 'над овалом не курсор перемещения: ' + c2);
+      check(after !== 'default', 'после закрытия курсор не вернулся к инструменту');
+  }},
+
   { name: 'Копия для навигации: пустая или сброшенная — пересобирается (№179)', run: async page => {
       const r = await page.evaluate(async () => { const out = {};
         const A = newLayer('ПробаНав'); ctx2(A.canvas).fillStyle = '#c33'; ctx2(A.canvas).fillRect(0, 0, doc.w, doc.h); layersChanged(); bumpContent(); requestRender();

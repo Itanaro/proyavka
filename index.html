@@ -1846,7 +1846,7 @@ function renderOverlay(){ if(!doc) return;
   retouchOverlay(cur);
   if (eye){ drawEye(); return; }
   const altSrc = IS_DESK && !stroke && typeof altDown!=='undefined' && altDown && (S.tool==='clone'||S.tool==='heal'); // №111: Alt over the stamp — only the source target, like Photoshop
-  if (cur && !altSrc && (S.tool==='liquify'||S.tool==='brush'||S.tool==='eraser'||S.tool==='clone'||S.tool==='heal'||S.tool==='spot'||S.tool==='remove'||FX_TOOLS.includes(S.tool))){
+  if (cur && !altSrc && !softOpen() && (S.tool==='liquify'||S.tool==='brush'||S.tool==='eraser'||S.tool==='clone'||S.tool==='heal'||S.tool==='spot'||S.tool==='remove'||FX_TOOLS.includes(S.tool))){
     const r = Math.max(1.5, curSize()/2*view.s);
     ox.beginPath(); ox.arc(cur[0],cur[1],r,0,Math.PI*2); ox.strokeStyle='rgba(0,0,0,.7)'; ox.lineWidth=2.5; ox.stroke(); ox.strokeStyle='rgba(255,255,255,.9)'; ox.lineWidth=1; ox.stroke();
   }  else if (cur && cur===hover && hoverCross && !IS_DESK) hoverCrossDraw(cur); // №110: where the Pencil will land, for any tool
@@ -3484,6 +3484,9 @@ function softProcess(d,N,ch,W,H,t,sig,wts,geo){
 /* №194 the vignette's untouched zone: an ellipse on the canvas while «Софт-фокус» is open and «Виньетка» > 0.
    Drag inside — move; the four squares — width / height; the outline — size. Stored as fractions of the document. */
 let veDrag=null, veRaf=0;
+const softOpen = () => !!(typeof filt!=='undefined' && filt && filt.kind==='soft'); // №201 while it is open the canvas belongs to it: no tool, a plain cursor
+function veCursor(){ const k = veDrag ? veDrag.k : (hover && veOn() ? (veHit(hover,14)||{}).k : null);
+  return k==='m' ? 'move' : k==='a' ? 'ew-resize' : k==='b' ? 'ns-resize' : k==='s' ? 'nwse-resize' : 'default'; }
 const veOn = () => !!(filt && filt.kind==='soft' && filt.t.vig>0 && filt.t.ve && !filt.applying);
 function veGeom(){ const v=filt.t.ve; return {cx:v.cx*doc.w, cy:v.cy*doc.h, A:Math.max(1,v.a*doc.w), B:Math.max(1,v.b*doc.h)}; }
 function veMarks(ox){ if (!veOn()) return; const g=veGeom(), m=viewM(), S2=(x,y)=>[m[0]*x+m[2]*y+m[4], m[1]*x+m[3]*y+m[5]];
@@ -3504,7 +3507,7 @@ function veMove(p){ const d=veDrag; if (!d || !veOn()){ veDrag=null; return; } c
   else if (d.k==='b') v.b=clamp(Math.abs(y-o.cy*doc.h)/doc.h,0.02,1.5);
   else { const r=Math.hypot((x-o.cx*doc.w)/(o.a*doc.w),(y-o.cy*doc.h)/(o.b*doc.h))/d.r0; v.a=clamp(o.a*r,0.02,1.5); v.b=clamp(o.b*r,0.02,1.5); }
   requestOverlay(); if (!veRaf) veRaf=requestAnimationFrame(()=>{ veRaf=0; if (filt && filt.kind==='soft') filtPreview(); }); }
-function veUp(){ veDrag=null; if (filt && filt.kind==='soft') filtPreview(); requestOverlay(); }
+function veUp(){ veDrag=null; updateCursor(); if (filt && filt.kind==='soft') filtPreview(); requestOverlay(); }
 function filtOpen(kind){
   if (kind==='blur' && doc && doc.editMask && AL() && AL().mask) return maskBlurOpen(); // №151: like Photoshop — a filter on the picked mask blurs the mask
   if (!doc || xf || edge || stroke || harm || filt || mblur) return; if (dep) depthClose(); if (adjEdit) adjClose();
@@ -3569,7 +3572,7 @@ function filtBuild(){
   const foot=document.createElement('div'); foot.className='eb'; const sp=document.createElement('span'); sp.style.flex='1';
   const c=document.createElement('button'); c.textContent='Отмена'; c.onclick=()=>filtClose();
   const ok=document.createElement('button'); ok.className='pri'; ok.textContent='Применить'; ok.onclick=filtApply;
-  foot.append(sp,c,ok); box.append(foot);
+  foot.append(sp,c,ok); box.append(foot); updateCursor(); renderOverlay();
 }
 /* ============ №151 mask blur: Gaussian on the layer mask — live on the mask itself, one undo ============
    «Размытие маски…» (mask menu, right click on the mask, layer menus, «Размытие / резкость» while the mask is picked).
@@ -3658,7 +3661,7 @@ function filtPreview(){ filtRaf=0; const f=filt; if(!f) return;
   const d=new Uint8ClampedArray(f.src.data); filtProcess(d,f.pw,f.ph,f.kind,f.t,filtSigma(f.kind,f.t)*f.pk,f.pw8||null,{ox:f.box.x, oy:f.box.y, s:f.box.w/f.pw});
   if (!f.prev || f.prev.width!==f.pw || f.prev.height!==f.ph) f.prev=mk(f.pw,f.ph);
   ctx2(f.prev).putImageData(new ImageData(d,f.pw,f.ph),0,0); requestRender(); }
-function filtClose(force){ if (filt && filt.applying && !force) return; if (filt && filt.kind==='noise'){ if (filt.temp) noiseSepOff(filt, true); noiseFree(); } filt=null; $('#filtbar').hidden=true; updateSelBar(); requestRender(); }
+function filtClose(force){ if (filt && filt.applying && !force) return; if (filt && filt.kind==='noise'){ if (filt.temp) noiseSepOff(filt, true); noiseFree(); } filt=null; $('#filtbar').hidden=true; updateSelBar(); requestRender(); updateCursor(); }
 function filtBusyNow(){ // №159: while a filter is being written into the layer (it goes in strips), undo / delete / cut wait — otherwise the undone step came back baked in
   if (typeof filt!=='undefined' && filt && filt.applying){ toast('Подожди секунду — фильтр ещё применяется',1400); return true; } return false; }
 async function filtApply(){
@@ -10759,7 +10762,8 @@ stage.addEventListener('pointermove', e=>{
   if (e.pointerId===toolPtr){ if (e.buttons===0 && e.pointerType!=='touch'){ toolUp(e); hover=stagePos(e); renderOverlay(); return; } lastPenT=Date.now(); toolMove(e); return; } // pen already lifted (lost pointerup, Pencil hover)
   if (e.pointerType==='pen' || e.pointerType==='mouse'){ hover = (e.buttons===0) ? stagePos(e) : null; requestOverlay();
     if (hover && (S.tool==='lasso'||S.tool==='rect'||S.tool==='wand')){ const [x,y]=toDoc(...hover), inn=!!sel && !xf && selEdgeHitFast(x,y); if (inn!==selHoverIn){ selHoverIn=inn; updateCursor(); } }
-    else if (selHoverIn){ selHoverIn=false; updateCursor(); } }
+    else if (selHoverIn){ selHoverIn=false; updateCursor(); }
+    if (softOpen()) updateCursor(); }
 });
 function endTouch(e){
   if (!touches.has(e.pointerId)) return;
@@ -10812,7 +10816,7 @@ let activeTool='brush', tmpMode=null;
 function toolDown(e,p){
   if (pup){ if (e.button===2) return; toolPtr=e.pointerId; activeTool='pup'; pupDown(e,p); return; }
   if (crop){ if (e.button===2) return; toolPtr=e.pointerId; activeTool='crop'; cropDown(p); return; }
-  if (veOn() && e.button!==2){ const h=veHit(p, e.pointerType==='touch'?30:14); if (h){ toolPtr=e.pointerId; activeTool='vig'; veDown(h,p); return; } } // №194
+  if (softOpen()){ if (veOn() && e.button!==2){ const h=veHit(p, e.pointerType==='touch'?30:14); if (h){ toolPtr=e.pointerId; activeTool='vig'; veDown(h,p); updateCursor(); return; } } toolPtr=null; return; } // №194 oval; №201 the tool itself never fires under «Софт-фокус»
   if (sel && !xf && !edge && ['lasso','rect','wand','tap','patch'].includes(S.tool) && !altDown){ const [dx,dy]=toDoc(...p); if (dx<0||dy<0||dx>=doc.w||dy>=doc.h){ toolPtr=null; quickDeselect(); return; } }
   if (edge){ toast('Сначала примени или отмени край выделения'); toolPtr=null; return; }
   toolPtr=e.pointerId; hover=null; document.body.classList.add('tooling'); if (sel) selShy(true);
@@ -10967,6 +10971,7 @@ function selModeNow(){ return altDown ? 'sub' : shiftDown ? 'add' : S.selMode; }
 function updateCursor(){
   const st=stage.style, t=S.tool, busyMode=xf || (typeof pup!=='undefined' && pup);
   if (typeof crop!=='undefined' && crop){ st.cursor=CUR_CROP; return; }
+  if (softOpen() && !spaceDown && !hHeld && !zHeld && !rHeld && !panDrag && !rotDrag && !spaceZoom()){ st.cursor=veCursor(); return; } // №201
   if (rotDrag) { st.cursor=CUR_ROTATE; return; }
   if (panDrag) { st.cursor='grabbing'; return; }
   if (spaceZoom()) { st.cursor = altDown ? 'zoom-out' : 'zoom-in'; return; }
@@ -11834,7 +11839,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-08 · №200 Облачная папка: удалить файл или папку — в Корзину на компьютере'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-08 · №201 Софт-фокус: без инструмента, обычный курсор'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
