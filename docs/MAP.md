@@ -131,6 +131,7 @@ python3 tools/map.py градиент     # русское название са
   №161: `catsQuick` («Сохранить в Каты», Ctrl+Alt+S), значок `pcMarkSet` (вкладки, `#docPc`); `catsBind` снимает `fileHandle`, `docBindFile` — `doc.pc`.
   №164 «Облачная папка»: `CATS_NAME`, точка `catsState` / `catsStatusPaint`, версии `catsVersions` / `catsOpenVersion`, миниатюры `catsThumbUrl`,
   `catsFreshCheck` (`/files/stat`), `CATS_SAVE_DIR` для быстрого сохранения, `catsKeepWarn`. Мост: всё через `cats_api` (и в `tests/stub.py`), `_verkeep`, `cats_thumb`.
+  №200 удаление: кнопка `.ctx` в `catsDialog` → `catsDelete` → мост `/files/delete` (`cats_delete`: Корзина Windows, иначе `_удалённые`); `.deleted.json` + ответ 410 `gone` — старые копии не воскрешают файл; `catsUnbind` отвязывает документы.
 - `№116 цветовой профиль` — `SRGB_ICC_B64` / `srgbIcc`, `iccParse`, `iccConvertCanvas`, `iccOnOpen` (окно при открытии PSD), `blobSrgb` (профиль в PNG/JPEG). В `vendor/ag-psd.js` своя правка: ресурс 1039 → `iccProfile`.
 - `№107 «Сдать кат»` — `deliverChecks`, `deliverGo`.
 - `№89` — файл документа (`docBindFile`, `fileHandle`, с №127 `layerBlank` / `docLayered`), безопасная зона, линейки, «Реф с позы».

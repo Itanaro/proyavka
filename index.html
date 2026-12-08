@@ -9479,6 +9479,9 @@ function catsBind(D, pc, name){ D.pc={path:pc.path, mtime:pc.mtime||0}; D.fileNa
   if (D.fileHandle){ D.fileHandle=null; idbPut({[PFX(D.id)+'fh']:null}).catch(()=>{}); } // №161: like Photoshop «Save As» — from now on Ctrl+S writes to the PC folder
   const t=TABS.list.find(x=>x.id===D.id); if (t){ t.file=D.fileName; t.pc=D.pc; }
   if (D===doc){ try{ setText('#docName span', docLabel(D)); }catch(_){} tabsRender(); markDirty(); } else D._metaDirty=true; }
+function catsUnbind(t){ // №200: its file was deleted from the cloud folder — the document stays on this device, not bound to the PC any more
+  const D=t.doc; t.pc=null; if (!D) return; D.pc=null; D.pcDirty=false; D.pcQueued=false; D.pcAutoOff=false;
+  if (D===doc){ try{ setText('#docName span', docLabel(D)); }catch(_){} tabsRender(); try{ pcStateMark(); }catch(_){} } pcMetaPatch(D); }
 const catsThumbOk=()=> (BR.cats|0)>=2 && !!sdBase();
 const catsThumbUrl=(rel,mt,w)=> sdBase()+'/files/thumb?p='+encodeURIComponent(rel)+'&w='+(w||112)+'&m='+(mt||0);
 
@@ -9533,7 +9536,25 @@ async function catsDialog(mode){
         d.closest('.scrim').remove(); catsOpenFile(rel, it); };
       if (!it.dir && mode==='open' && (BR.cats|0)>=2){ const v=document.createElement('button'); v.className='ctv'; v.title='Версии файла: прошлые сохранения с айпада, с ПК и из Фотошопа';
         v.innerHTML='<svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4M12 7.5V12l3 2"/></svg>'; v.onclick=()=>catsVersions(rel, it); row.append(v); }
+      if ((BR.cats|0)>=3){ const x=document.createElement('button'); x.className='ctv ctx'; x.title=it.dir?'Удалить папку (в Корзину на компьютере)':'Удалить файл (в Корзину на компьютере)'; // №200
+        x.innerHTML='<svg viewBox="0 0 24 24"><path d="M4 7h16M10 7V4.5h4V7M6.5 7l1 12.5h9l1-12.5M10 11v5.5M14 11v5.5"/></svg>'; x.onclick=e=>{ e.stopPropagation(); catsDelete(rel, it); }; row.append(x); }
       list.append(row); } }
+  async function catsDelete(rel, it){ // №200: a file or a folder of the cloud folder → the PC's Recycle Bin (can be brought back from there)
+    const open=TABS.list.filter(t=>{ const pc=t.doc&&t.doc.pc||t.pc; return pc && pc.path && (pc.path===rel || pc.path.startsWith(rel+'/')); });
+    const ok=await new Promise(res=>{ let done=false;
+      const dd=dialog('<h3></h3><p>'+(it.dir?'Папка со всем, что в ней, уйдёт':'Файл уйдёт')+' в Корзину на компьютере — оттуда его можно вернуть.'
+        +(open.length?' Открытый здесь документ останется на этом устройстве, но больше не будет сохраняться '+CATS_IN+'.':'')+'</p>',
+        [['Удалить', ()=>{ done=true; res(true); }, true], ['Отмена', ()=>{ done=true; res(false); }]]);
+      dd.querySelector('h3').textContent='Удалить '+(it.dir?'папку ':'')+'«'+it.name+'»?';
+      const s=dd.closest('.scrim'); new MutationObserver((_,o)=>{ if (!s.isConnected){ o.disconnect(); if (!done) res(false); } }).observe($('#app'),{childList:true}); });
+    if (!ok) return;
+    let j; try{ const r=await catsFetch('/files/delete?p='+encodeURIComponent(rel), {method:'POST'}, 30000); j=await r.json().catch(()=>({})); if (!r.ok && r.status!==404) throw new Error(j.error||'HTTP '+r.status); }
+    catch(e){ toast('Не удалилось: '+catsWhy(e),4000); return; }
+    for (const t of open) catsUnbind(t);
+    try{ const q=await catsQueueGet(), gone=q.filter(x=>x.path===rel || x.path.startsWith(rel+'/')); // what waited to go to the PC for it — not needed now
+      if (gone.length){ const rest=q.filter(x=>!gone.includes(x)); await idbTx({[CATS_Q]:rest}, gone.map(x=>'catsQ:'+x.id)); catsMark(rest.length); } }catch(_){}
+    toast('«'+it.name+'» '+(j && j.where==='folder' ? '— в папке «_удалённые» на компьютере' : '— в Корзине на компьютере')+(open.length?' · документ остался здесь':''),3200);
+    load(cur); }
   async function catsVersions(rel, it){ // №164: past states of one file; open one as a separate document (the file itself is not touched)
     const my=++gen; msg('Смотрю версии…'); let j;
     try{ const r=await catsFetch('/files/versions?p='+encodeURIComponent(rel), {}, 9000); j=await r.json().catch(()=>({})); if (!r.ok) throw new Error(j.error||'HTTP '+r.status); }
@@ -9642,6 +9663,7 @@ async function catsWrite(D, path, base, force){ // base: mtime the file had when
       [['Сохранить копией', ()=>{ catsWrite(D, catsCopyName(path), -1); }, true], ['Заменить его этим', ()=>{ catsWrite(D, path, 0, true); }], ['Отмена', null]]); return false; }
   if (r.offline){ await catsEnqueue({path, base, name:catsName(path), docId:D.id, t:Date.now(), edit:n0}, blob); if ((D.pcEdit|0)===n0) D.pcDirty=false; D.pcQueued=true; pcStateMark();
     toast('Компьютер не отвечает — «'+catsName(path)+'» ждёт на '+(IS_DESK?'этом компьютере':'айпаде')+' и уйдёт '+CATS_IN+' сам, как только связь появится',4200); catsKeepWarn(); return false; }
+  if (r.gone){ const t=TABS.list.find(x=>x.doc===D); if (t) catsUnbind(t); toast('«'+catsName(path)+'» удалили из облачной папки — документ остался на этом устройстве. Нужен там — «Сохранить '+CATS_IN+'…»',5000); return false; }
   toast('Не сохранилось '+CATS_IN+': '+r.error,4500); return false;
 }
 const catsCopyName=path=>{ const d=new Date(), tag=' ('+(IS_DESK?'Проявка ПК':'айпад')+' '+String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+'-'+String(d.getMinutes()).padStart(2,'0')+')';
@@ -9652,6 +9674,7 @@ async function catsPut(path, blob, base, force, loud, auto){
     const j=await r.json().catch(()=>({}));
     if (r.ok) return {ok:true, mtime:j.mtime};
     if (r.status===409) return {clash:true, mtime:j.mtime};
+    if (r.status===410) return {gone:true, error:j.error||'файл удалили из облачной папки'}; // №200
     return {error:j.error||('HTTP '+r.status)}; }
   catch(e){ return e.message==='offline'||e.message==='nobridge' ? {offline:true} : {error:catsWhy(e)}; }
   finally{ if (loud) busy(false); } }
@@ -9679,6 +9702,7 @@ async function catsFlush(){
       if (r.clash){ path=catsCopyName(it.path); r=await catsPut(path, blob, -1, false, false); if (r.ok) toast('«'+it.name+'» на ПК успели поменять — отправила рядом копией: '+catsName(path),5000); }
       if (r.ok || r.error){ const rest=(await catsQueueGet()).filter(x=>x.id!==it.id); await idbTx({[CATS_Q]:rest}, ['catsQ:'+it.id]); catsMark(rest.length);
         const D=TABS.list.map(t=>t.doc).find(x=>x && x.id===it.docId); if (r.ok && D) catsBind(D, {path, mtime:r.mtime}, catsName(path));
+        if (r.gone){ const t=TABS.list.find(x=>x.doc && x.doc.id===it.docId); if (t) catsUnbind(t); toast('«'+it.name+'» удалили из облачной папки — не отправляю, документ остался на этом устройстве',5000); continue; }
         if (r.error) toast('Не отправилось на ПК «'+it.name+'»: '+r.error,5000); else if (path===it.path && !it.auto) toast('Отправлено '+CATS_IN+': '+it.name,2200); } } }
   finally{ catsBusy=false; } }
 /* №164: the open document's file was saved on the PC (Photoshop) after it was opened here — say so when she comes back, not only at Save */
@@ -9740,6 +9764,7 @@ async function pcAutoTick(why){ // why: undefined — by the timer; 'leave' — 
     if (r.ok){ if (D.pc && D.pc.path===path) D.pc.mtime=r.mtime; D.catsSaved=Date.now(); D.pcFailAt=0; D.pcFailWhy=''; if ((D.pcEdit|0)===n0) D.pcDirty=false; await pcMetaPatch(D); return true; }
     if (r.clash){ D.pcAutoOff=true; toastAct('«'+catsName(path)+'» на компьютере поменяли (Фотошоп?) — автосохранение его не затирает и стоит на паузе.', 'Сохранить…', ()=>{ if (doc===D) catsSave(); }, 10000); return false; }
     if (r.offline){ await catsEnqueue({path, base, name:catsName(path), docId:D.id, t:Date.now(), edit:n0, auto:true}, blob); if ((D.pcEdit|0)===n0) D.pcDirty=false; D.pcQueued=true; await pcMetaPatch(D); return true; } // goes by itself when the PC answers
+    if (r.gone){ const t=TABS.list.find(x=>x.doc===D); if (t) catsUnbind(t); toast('«'+catsName(path)+'» удалили из облачной папки — документ остался только на этом устройстве',4500); return false; }
     D.pcFailAt=Date.now(); D.pcFailWhy=r.error; toast('Автосохранение в облачную папку не прошло: '+r.error+' · попробую ещё через 2 мин',4500); return false; }
   finally{ pcAutoBusy=false; pcAutoMark(false); pcStateMark(); } }
 setInterval(()=>{ if (document.visibilityState==='visible') pcAutoTick(); }, 5000);
@@ -11809,7 +11834,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-08 · №199 Пластика — в меню Фильтр'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-08 · №200 Облачная папка: удалить файл или папку — в Корзину на компьютере'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

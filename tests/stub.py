@@ -104,7 +104,7 @@ class H(BaseHTTPRequestHandler):
         if p.startswith('/k/test/psfill/job/'):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             code, r = BRIDGE.psf_status(p.rsplit('/', 1)[-1], int((q.get('since') or ['0'])[0])); r['ps'] = PS['on']; return self._send(code, r)
-        if p == '/k/test/bridge/ping': return self._send(200, {'ok': True, 'host': 'stub', 'ml': False, 'cats': 2})
+        if p == '/k/test/bridge/ping': return self._send(200, {'ok': True, 'host': 'stub', 'ml': False, 'cats': 3})
         if p == '/k/test/proyavka/sdpreset': return self._send(200, {'prompt': '', 'neg': ''} if SD['noprompt'] else {'prompt': 'STUBPROMPT smooth skin', 'neg': 'stub neg'})
         if p == '/k/test/sdapi/v1/sd-models': return self._send(502 if SD['down'] else 200, [{'title': 'stub.safetensors'}] if not SD['down'] else {'error': 'Automatic1111 не запущен на компьютере'})
         if p == '/k/test/sdapi/v1/progress': return self._send(200, {'progress': 0.5, 'state': {'sampling_step': 30, 'sampling_steps': 60, 'job_count': 1}})

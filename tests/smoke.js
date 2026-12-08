@@ -984,6 +984,37 @@ const steps = [
         return out; }, STUB);
       for (const [k, v] of Object.entries(r)) check(v, 'Облачная папка №164: не так — ' + k);
   }},
+  { name: 'Облачная папка (№200): удалить файл и папку — в корзину, открытый документ отвязан, автосохранение не воскрешает', run: async page => {
+      const r = await page.evaluate(async stub => {
+        const out = {}, B = stub + '/k/test', wait = async (f, ms = 8000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await new Promise(r => setTimeout(r, 50)); } return true; };
+        const keep = [genCfg.sdUrl, BR.base, BR.at, BR.cats]; genCfg.sdUrl = B; BR.base = B; BR.at = Date.now(); BR.cats = 3;
+        const list = async rel => (await (await fetch(B + '/files/list?p=' + encodeURIComponent(rel || ''))).json()).items.map(x => x.name);
+        if (xf) xfCancel();
+        const D0 = doc, keepName = doc.fileName, dir = 'у' + Date.now(), nm = dir + '/Удаляшка.psd';
+        let keepDir = null; try { keepDir = localStorage.getItem(CATS_DIR); localStorage.setItem(CATS_DIR, dir); } catch (_) {}
+        await fetch(B + '/files/mkdir?p=' + encodeURIComponent(dir + '/Пустая'), { method: 'POST' });
+        const row = n => [...document.querySelectorAll('.dlgcats .ctw')].find(w => w.querySelector('.ctr b') && w.querySelector('.ctr b').textContent === n);
+        const yes = async () => { const ok = await wait(() => [...document.querySelectorAll('.dlg')].some(d => /Удалить .*«/.test(d.textContent) && /Корзину/.test(d.textContent)));
+          if (ok) [...[...document.querySelectorAll('.dlg')].find(d => /Удалить .*«/.test(d.textContent)).querySelectorAll('.actions button')].find(b => b.textContent === 'Удалить').click(); return ok; };
+        try {
+          out.saved = await catsWrite(doc, nm, -1); const m0 = doc.pc && doc.pc.mtime;
+          catsDialog('open');
+          out.btn = await wait(() => row('Удаляшка.psd') && row('Удаляшка.psd').querySelector('.ctx'));
+          row('Удаляшка.psd').querySelector('.ctx').click();
+          out.ask = await yes();
+          out.gone = await wait(() => !row('Удаляшка.psd')) && !(await list(dir)).includes('Удаляшка.psd');
+          out.unbound = !D0.pc;
+          // an old copy elsewhere still bound to the file: its save must not bring it back
+          const p = await catsPut(nm, new Blob([psdBuffer()]), m0, false, false, true); out.noResurrect = p.gone && !(await list(dir)).includes('Удаляшка.psd');
+          out.folder = await wait(() => row('Пустая')); row('Пустая').querySelector('.ctx').click(); out.askDir = await yes();
+          out.dirGone = await wait(() => !row('Пустая')) && !(await list(dir)).includes('Пустая');
+          out.trashHidden = !(await list('')).includes('_удалённые');
+          document.querySelectorAll('.scrim').forEach(x => x.remove());
+          out.saveAgain = await catsWrite(doc, nm, -1) && (await list(dir)).includes('Удаляшка.psd');
+        } finally { D0.pc = null; D0.fileName = keepName; [genCfg.sdUrl, BR.base, BR.at, BR.cats] = keep; try { if (keepDir == null) localStorage.removeItem(CATS_DIR); else localStorage.setItem(CATS_DIR, keepDir); } catch (_) {} document.querySelectorAll('.scrim').forEach(x => x.remove()); tabsRender(); }
+        return out; }, STUB);
+      for (const [k, v] of Object.entries(r)) check(v, 'Удаление из облачной папки: не так — ' + k);
+  }},
 
   { name: 'Облачная папка (№168): автосохранение в свой PSD, версии не плодятся, Фотошоп — пауза, без копий-дублей', run: async page => {
       const r = await page.evaluate(async stub => {
