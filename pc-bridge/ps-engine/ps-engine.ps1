@@ -36,6 +36,9 @@ public static class PsW {
       if (off) tb.DeleteTab(h); else tb.AddTab(h);
     } catch {}
   }
+  // смена стиля доходит до панели задач, только если окно спрятать и показать заново
+  public static void Bury(IntPtr h) { NoTab(h, true); ShowWindow(h, 0); ShowWindow(h, 8); NoTab(h, true); }
+  public static void Unbury(IntPtr h) { NoTab(h, false); ShowWindow(h, 0); ShowWindow(h, 5); NoTab(h, false); }
   public static bool OnCurrent(IntPtr h) {
     try { if (vdm == null) vdm = (IVDM)new CVDM(); int on; return vdm.IsWindowOnCurrentVirtualDesktop(h, out on) == 0 && on != 0; } catch { return false; }
   }
@@ -106,7 +109,7 @@ public static class PsW {
     if ($Show) {
       foreach ($h in [PsW]::Of($running.Id)) {
         try { Move-Window -Desktop $cur -Hwnd $h | Out-Null } catch {}
-        [PsW]::NoTab($h, $false)
+        [PsW]::Unbury($h)
         [void][PsW]::ShowWindow($h, $(if ([PsW]::IsIconic($h)) { 9 } else { 5 }))
       }
       $main = $running.MainWindowHandle
@@ -120,7 +123,7 @@ public static class PsW {
       $i = Get-DesktopIndex -Desktop $cur
       if ((Get-DesktopCount) -lt 2) { [void](New-Desktop); Set-Content -Path $mark -Value ((Get-DesktopCount) - 1) }
       $d2 = Get-Desktop -Index $(if ($i -eq 1) { 0 } else { 1 })
-      foreach ($h in [PsW]::Of($running.Id)) { try { Move-Window -Desktop $d2 -Hwnd $h | Out-Null } catch {} }
+      foreach ($h in [PsW]::Of($running.Id)) { try { Move-Window -Desktop $d2 -Hwnd $h | Out-Null } catch {}; [PsW]::Bury($h) }
       if (Test-Path $shownF) { Remove-Item $shownF -Force }
       L 'спрятала Фотошоп на второй стол'
     }
@@ -205,14 +208,16 @@ public static class PsW {
   try { $w = [int](Get-Content $watchF -Raw -ErrorAction Stop); if ($w -ne $PID -and (Get-Process -Id $w -ErrorAction SilentlyContinue)) { L 'сторож уже работает'; exit 0 } } catch {}
   Set-Content -Path $watchF -Value $PID
   if ($moved.Count -ge 1 -and (Test-Path $shownF)) { Remove-Item $shownF -Force }   # только что запущенный — спрятан
-  $n = 0
+  $n = 0; $buried = @{}
   $i2 = Get-DesktopIndex -Desktop $d2
   while ($true) {
     if (-not (Get-Process -Id $running.Id -ErrorAction SilentlyContinue)) { break }
-    if (-not (Test-Path $shownF)) {
+    if (Test-Path $shownF) { $buried = @{} }   # показан — после «спрятать» прятать кнопку заново
+    else {
       foreach ($h in [PsW]::All($running.Id)) {
         $r = [PsW]::Root($h)
-        [PsW]::NoFlash($h); [PsW]::NoTab($r, $true)
+        [PsW]::NoFlash($h)
+        if (-not $buried.ContainsKey([string]$r)) { [PsW]::Bury($r); $buried[[string]$r] = 1 } else { [PsW]::NoTab($r, $true) }
         if ([PsW]::OnCurrent($r)) {   # окно на том столе, который она сейчас видит
           try {
             if ((Get-DesktopIndex -Desktop (Get-CurrentDesktop)) -ne $i2) { Move-Window -Desktop $d2 -Hwnd $r | Out-Null; $n++; if ($n -le 20) { L 'сторож: окно Фотошопа вылезло к тебе — убрала' } }
