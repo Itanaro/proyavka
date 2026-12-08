@@ -437,6 +437,7 @@ const steps = [
       log = (await (await page.request.get(STUB + '/_log')).json()).filter(x => x.kind === 'image');
       const CF = await page.evaluate(() => CMP_FILL);
       check(log.length === 4 && CF.every(m => log.some(x => x.model === m)) && log.every(x => x.refs === 2), '«вписать» ушло не в 4 модели (кадр + маска): ' + log.map(x => x.model + ':' + x.refs).join(', '));
+      check(CF.includes('google/gemini-nano-banana-3') && (await page.evaluate(() => CMP_ERASE)).includes('google/gemini-nano-banana-3'), 'в сравнении нет Nano Banana 3 (№203)');
       await page.evaluate(() => { genCfg.fillCompare = false; genSave(); genCancel(); deselect(); });
   }},
 

@@ -4014,6 +4014,7 @@ if (!genCfg.sdV3){ genCfg.sdSteps=60; genCfg.sdV3=1; } // as on her PC: 60 steps
 const genSave=()=>{ try{ localStorage.setItem('proyavka.gen', JSON.stringify(genCfg)); }catch(e){} };
 // Nano Banana 2.1 (Oct 2026): half the price of NB2, and Google switches gemini-3.1-flash-image off on 29 Oct — move the old Nano Banana choices over once
 const NB21='google/gemini-nano-banana-2.1';
+const NB3='google/gemini-nano-banana-3'; // №203 Nano Banana 3 (8 Dec 2026): same price as 2.1, edits one object and keeps the rest of the scene
 if (!genCfg.nb21 && /^google\/gemini-(2\.5|3\.1)-flash-image/.test(genCfg.orModel||'')){ genCfg.nbOld=genCfg.orModel; genCfg.orModel=NB21; genCfg.nb21=1; genSave(); setTimeout(()=>toast('Генерация переключена на Nano Banana 2.1 — вдвое дешевле прежней. Вернуть можно в ⚙ ИИ',5000),2500); }
 else if (!genCfg.nb21){ genCfg.nb21=1; genSave(); }
 // OpenRouter answer size: 1K ≈ 1 MP, 2K ≈ 4 MP, 4K ≈ 16 MP — the picture we send grows with it, so the detail is really there
@@ -4024,7 +4025,7 @@ const orMP=res=>1.05e6*(edProv() && genCfg.provider!=='fal' ? ({'2K':4,'4K':16}[
 const hasKey=k=>!!String(genCfg[k]||'').trim();
 function edProv(){ const p=genCfg.provider; if (p==='google' && hasKey('gemKey')) return 'google'; if (p==='or' && hasKey('orKey')) return 'or'; return hasKey('orKey') ? 'or' : hasKey('gemKey') ? 'google' : null; }
 const edReady=()=>!!edProv();
-const GG_NB21='gemini-nano-banana-2.1';
+const GG_NB21='gemini-nano-banana-2.1', GG_NB3='gemini-nano-banana-3';
 let gen=null; // {layer, r, W, H, img, mask, variants:[canvas], idx, prompt, str, busy, abort}
 const genBase=()=>String(genCfg.url||'').trim().replace(/\/+$/,'');
 const genReady=()=> genCfg.fillPS ? true : genCfg.provider==='fal' ? hasKey('falKey') : genCfg.provider==='or' ? hasKey('orKey') : genCfg.provider==='google' ? hasKey('gemKey') : !!genBase();
@@ -4053,9 +4054,10 @@ async function orFill(P, words, n, force, model){
 async function cloudFill(P, words, fluxPrompt, n, force, model){ return genCfg.provider==='fal' ? falFill(P, fluxPrompt, n) : orFill(P, words, n, force, model); }
 /* №181 «Сравнить модели»: one press sends the same selection to several OpenRouter models at once, each variant is signed
    with its model and price — to find, on her own frames, who keeps the surroundings best (вписать) and who removes cleanest (убрать) */
-const CMP_FILL=['krea/k3-edit','google/gemini-nano-banana-2.1','bytedance-seed/seedream-5-5','openai/gpt-image-2.6-flare'];
-const CMP_ERASE=['google/gemini-nano-banana-2.1','bytedance-seed/seedream-5-5','openai/gpt-image-2.6-flare','qwen/qwen-image-3-pro'];
-const CMP_NAMES={'krea/k3-edit':'K3 Edit','google/gemini-nano-banana-2.1':'Banana 2.1','bytedance-seed/seedream-5-5':'Seedream 5.5','openai/gpt-image-2.6-flare':'GPT Image 2.6','qwen/qwen-image-3-pro':'Qwen Image 3 Pro'};
+// №203 Nano Banana 3 takes Seedream 5.5's seat: head-to-head with K3 and Banana 2.1 on her own frames
+const CMP_FILL=['krea/k3-edit','google/gemini-nano-banana-3','google/gemini-nano-banana-2.1','openai/gpt-image-2.6-flare'];
+const CMP_ERASE=['google/gemini-nano-banana-3','google/gemini-nano-banana-2.1','openai/gpt-image-2.6-flare','qwen/qwen-image-3-pro'];
+const CMP_NAMES={'google/gemini-nano-banana-3':'Banana 3','krea/k3-edit':'K3 Edit','google/gemini-nano-banana-2.1':'Banana 2.1','bytedance-seed/seedream-5-5':'Seedream 5.5','openai/gpt-image-2.6-flare':'GPT Image 2.6','qwen/qwen-image-3-pro':'Qwen Image 3 Pro'};
 const cmpName=id=>CMP_NAMES[id]||String(id||'').split('/').pop();
 const cmpModels=words=>(words ? genCfg.cmpFill||CMP_FILL : genCfg.cmpErase||CMP_ERASE).slice();
 const cmpOn=()=>!!genCfg.fillCompare && edProv()==='or' && genCfg.provider!=='fal';
@@ -4089,7 +4091,7 @@ async function ggPing(){
   return 'Google AI Studio на связи, ключ принят'; }
 let ggModelsCache=null;
 // NB 2.1 list price, $ per 1M tokens: input 1.5, text/thinking 7.5, image out 30 — an estimate, Google does not return the cost
-const ggCost=(u,m)=> m===GG_NB21 && u ? ((u.promptTokenCount||0)*1.5 + (u.thoughtsTokenCount||0)*7.5 + (u.candidatesTokenCount||0)*30)/1e6 : 0;
+const ggCost=(u,m)=> (m===GG_NB21||m===GG_NB3) && u ? ((u.promptTokenCount||0)*1.5 + (u.thoughtsTokenCount||0)*7.5 + (u.candidatesTokenCount||0)*30)/1e6 : 0;
 async function ggImage(b){ // b: the OpenRouter-shaped body built in orRequest → {data:[{b64_json, media_type}], usage:{cost}}
   const parts=[{text:b.prompt}];
   for (const r of b.input_references||[]){ const u=r.image_url.url, i=u.indexOf(','); parts.push({inline_data:{mime_type:u.slice(5,u.indexOf(';')), data:u.slice(i+1)}}); }
@@ -5276,8 +5278,8 @@ function genSettings(tab){
         p.then(t=>{ s.textContent='✓ '+t; }).catch(e=>{ s.textContent='✕ '+e.message; }); return false; }],
      ['Сохранить', d=>{ read(d); genSave(); if (gen){ gen.modelsAsked=false; genBuild(); } if (lift && lift.open) objBuild(); if (aip) aiBuild(); }, true]]);
   const sel_=d.querySelector('#gsOrModel'), selG=d.querySelector('#gsGgModel'), selF=d.querySelector('#gsOrFill'), selE=d.querySelector('#gsOrErase');
-  const PRESET=[[NB21,'Nano Banana 2.1'],['krea/k3-edit','Krea K3 Edit'],['bytedance-seed/seedream-5-5','Seedream 5.5'],['openai/gpt-image-2.6-sunburst','GPT Image 2.6 Sunburst'],['qwen/qwen-image-3','Qwen Image 3'],['google/gemini-3.1-flash-image-preview','Nano Banana 2 (Google выключит 29 окт.)'],['google/gemini-2.5-flash-image','Nano Banana (Gemini 2.5 Flash Image)'],['black-forest-labs/flux.2-pro','FLUX.2 Pro'],['bytedance-seed/seedream-5-0-pro','Seedream 5.0 Pro'],['bytedance-seed/seedream-4.5','Seedream 4.5'],['openai/gpt-image-1','GPT Image 1']];
-  const GPRESET=[[GG_NB21,'Nano Banana 2.1'],['gemini-3-pro-image-preview','Nano Banana Pro'],['gemini-2.5-flash-image','Nano Banana (2.5 Flash Image)']];
+  const PRESET=[[NB3,'Nano Banana 3 (новая)'],[NB21,'Nano Banana 2.1'],['krea/k3-edit','Krea K3 Edit'],['bytedance-seed/seedream-5-5','Seedream 5.5'],['openai/gpt-image-2.6-sunburst','GPT Image 2.6 Sunburst'],['qwen/qwen-image-3','Qwen Image 3'],['google/gemini-3.1-flash-image-preview','Nano Banana 2 (Google выключит 29 окт.)'],['google/gemini-2.5-flash-image','Nano Banana (Gemini 2.5 Flash Image)'],['black-forest-labs/flux.2-pro','FLUX.2 Pro'],['bytedance-seed/seedream-5-0-pro','Seedream 5.0 Pro'],['bytedance-seed/seedream-4.5','Seedream 4.5'],['openai/gpt-image-1','GPT Image 1']];
+  const GPRESET=[[GG_NB3,'Nano Banana 3 (новая)'],[GG_NB21,'Nano Banana 2.1'],['gemini-3-pro-image-preview','Nano Banana Pro'],['gemini-2.5-flash-image','Nano Banana (2.5 Flash Image)']];
   const fillModels=(el, list, preset, top, cur)=>{ el.textContent=''; const seen=new Set();
     const all=list.length ? list.map(x=>[x.id,x.name]) : preset; all.sort((a,b)=>(b[0]===top)-(a[0]===top));
     for (const m of all){ if (seen.has(m[0])) continue; seen.add(m[0]); const o=document.createElement('option'); o.value=m[0]; o.textContent=m[1]; el.append(o); }
@@ -5289,7 +5291,7 @@ function genSettings(tab){
     show(); bridgePick(true).then(show); }
   d.querySelectorAll('#gsCloud button').forEach(b=>{ b.classList.toggle('on', b.dataset.c===(genCfg.cloudVia||'auto')); b.onclick=()=>{ genCfg.cloudVia=b.dataset.c; genSave(); CLOUD.via=null; d.querySelectorAll('#gsCloud button').forEach(x=>x.classList.toggle('on',x===b)); }; });
   fillModels(sel_, [], PRESET, NB21, genCfg.orModel); fillModels(selF, [], PRESET, 'krea/k3-edit', genCfg.orFillModel); fillModels(selE, [], PRESET, NB21, genCfg.orEraseModel); fillModels(selG, ggModelsCache||[], GPRESET, GG_NB21, genCfg.ggModel||GG_NB21);
-  const curModel=()=> view==='google' ? selG.value : sel_.value, nb=()=> curModel()===NB21 || curModel()===GG_NB21;
+  const curModel=()=> view==='google' ? selG.value : sel_.value, nb=()=> [NB21,GG_NB21,NB3,GG_NB3].includes(curModel());
   const RS={'1K':'≈1 Мп, ~$0.03 за картинку у Nano Banana 2.1 — для правок и черновиков','2K':'≈4 Мп, ~$0.05 — заметно больше деталей на крупных кусках','4K':'≈16 Мп, ~$0.08 — медленно; для больших заливок и расширения кадра'};
   const box=d.querySelector('#gsOrRes'), info=d.querySelector('#gsOrResInfo'), setRes=r=>{ box.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.r===r)); info.textContent=RS[r]+(view==='google'?' · напрямую, без комиссии OpenRouter':'')+(!nb() && r!=='1K' ? ' · другие модели могут не уметь 2K/4K — тогда ответ придёт в 1K' : ''); };
   box.querySelectorAll('button').forEach(b=>b.onclick=()=>setRes(b.dataset.r)); [sel_,selG].forEach(el=>el.addEventListener('change',()=>setRes(box.querySelector('.on')?.dataset.r||'1K')));
@@ -11214,7 +11216,7 @@ const DETAIL_TPL_DEF=[
 const detailRecent={ get(){ try{ const v=JSON.parse(localStorage.getItem('proyavka.detail.recent')); if (Array.isArray(v)) return v; }catch(e){} return []; }, set(v){ try{ localStorage.setItem('proyavka.detail.recent', JSON.stringify(v.slice(0,15))); }catch(e){} },
   add(t){ t=String(t||'').trim(); if (!t) return; const l=this.get().filter(x=>x!==t); l.unshift(t); this.set(l); } }; // the last prompts actually run, like AI Edit
 const detailTpl={ get(){ try{ const v=JSON.parse(localStorage.getItem('proyavka.detail.tpl')); if (Array.isArray(v)) return v; }catch(e){} return DETAIL_TPL_DEF.slice(); }, set(v){ try{ localStorage.setItem('proyavka.detail.tpl', JSON.stringify(v)); }catch(e){} } };
-const DETAIL_MODELS=[['','как в ⚙'],[NB21,'Banana 2.1'],['bytedance-seed/seedream-5-0-pro','Seedream 5 Pro']];
+const DETAIL_MODELS=[['','как в ⚙'],[NB3,'Banana 3'],[NB21,'Banana 2.1'],['bytedance-seed/seedream-5-0-pro','Seedream 5 Pro']];
 let detailRefs=[]; // reference pictures (canvases), kept between runs: @img2, @img3…
 function refTrim(c){ // a reference without empty transparent margins: the model should not copy a blank background
   const b=contentBBox(c); if (!b || (b.w>=c.width-2 && b.h>=c.height-2)) return c; const q=mk(b.w,b.h); ctx2(q).drawImage(c,b.x,b.y,b.w,b.h,0,0,b.w,b.h); return q; }
@@ -11905,7 +11907,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-08 · №202 JPEG как в Фотошопе: цвет 4:4:4, качество ≈ ФШ 11–12'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-08 · №203 Nano Banana 3 в списках моделей и в «Сравнить модели»'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
