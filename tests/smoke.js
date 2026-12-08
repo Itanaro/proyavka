@@ -1625,6 +1625,8 @@ const steps = [
         const z = liqFrzMap.get(AL()); const thawed = !liqFrzAny(z);
         const A = AL(); doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.max(0, doc.active - 1); layersChanged(); setTool('brush'); S.liqCCW = false; requestRender();
         return { n, thawed }; });
+      const mn = await page.evaluate(() => { const b = document.querySelector('#filtmenu [data-f="liq"]'), old = !!document.querySelector('#imgmenu [data-i="liq"]'); if (b) b.click(); const on = S.tool === 'liquify'; setTool('brush'); return { has: !!b, old, on }; });
+      check(mn.has && mn.on && !mn.old, '№199: «Пластика…» должна быть в «Фильтре» (и открываться), а не в «Изображении»');
       check(r.n >= 4, 'шагов отмены меньше, чем мазков: ' + r.n);
       check(r.thawed, 'отмена не сняла заморозку');
   }},
