@@ -132,10 +132,10 @@ public static class PsW {
       try { $r = Invoke-RestMethod -Uri 'http://127.0.0.1:7862/psfill/closeall' -Method Post -TimeoutSec 3; if ($r.ps) { Start-Sleep -Seconds 4; L 'плагин закрыл документы' } } catch { L ('мост не ответил: ' + $_.Exception.Message) }
       foreach ($h in [PsW]::Of($running.Id)) { [void][PsW]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }  # WM_CLOSE, как крестик
       L 'попросила Фотошоп закрыться'
-      if (-not $running.WaitForExit(20000)) {
+      if (-not $running.WaitForExit(60000)) {  # Фотошоп 2027 закрывается небыстро (синхронизация, плагины) — 20 с мало
         # обычно это «Сохранить изменения?» над временным документом заливки. Этот Фотошоп — только движок,
         # своих работ Алиса в нём не держит (07.12: «основной вообще не хочу использовать») — закрываем принудительно
-        L 'не закрылся за 20 с (наверное, спрашивает про сохранение) — закрываю принудительно'
+        L 'не закрылся за 60 с — закрываю принудительно'
         try { Stop-Process -Id $running.Id -Force; [void]$running.WaitForExit(15000) } catch { L ('не вышло: ' + $_.Exception.Message) }
         if (-not $running.HasExited) { Say 'Фотошоп не закрылся. Загляни на второй рабочий стол.' $false; exit 2 }
       }
@@ -166,6 +166,19 @@ public static class PsW {
   if ((Get-DesktopIndex -Desktop $mine) -eq 1) { $d2 = Get-Desktop -Index 0 } # если ты сама сидишь на втором — Фотошоп на первый
 
   if (-not $running) {
+    # «восстановленные» временные документы заливки (после принудительного закрытия) открываются с окнами
+    # (профиль, сохранить?) и стопорят Фотошоп. Файлы восстановления не удаляем — переносим в папку рядом.
+    try {
+      $ver = Split-Path -Leaf (Split-Path -Parent $exe)          # «Adobe Photoshop 2027»
+      $ar = Join-Path $env:APPDATA ('Adobe\' + $ver + '\AutoRecover')
+      $old = Get-ChildItem -Path $ar -File -ErrorAction SilentlyContinue
+      if ($old) {
+        $dst = Join-Path $here ('autorecover-old\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        New-Item -ItemType Directory -Path $dst -Force | Out-Null
+        $old | Move-Item -Destination $dst -Force
+        L ('файлы восстановления убраны в ' + $dst + ': ' + $old.Count)
+      }
+    } catch { L ('восстановление: ' + $_.Exception.Message) }
     L 'запускаю Фотошоп'
     $running = Start-Process -FilePath $exe -PassThru -WindowStyle Minimized
   }
