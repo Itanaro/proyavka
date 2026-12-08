@@ -636,6 +636,29 @@ body:not(.showhints) #stage .fbar .gh:not(.keep){display:none}
 #critbar,#wedbar,#pupbar{max-height:min(62vh,560px)}
 #cropbar{width:min(580px,calc(100% - 24px))}
 #cropbar .er{grid-template-columns:auto 1fr}
+/* №204 «Свет» */
+#depthbar.lp{width:min(400px,calc(100% - 24px));gap:9px}
+#depthbar.lp .lph{display:flex;align-items:baseline;gap:10px} #depthbar.lp .lph b{font-size:15px;letter-spacing:.2px} #depthbar.lp .lph span{font-size:12px}
+#depthbar.lp .lprow{display:flex;align-items:center;gap:8px}
+#depthbar.lp .lchip{width:34px;height:34px;padding:0;border-radius:50%;font-weight:700;font-size:13px;background:var(--lc);box-shadow:0 0 14px -2px var(--lc),inset 0 0 0 1px rgba(0,0,0,.25);transition:transform .12s}
+#depthbar.lp .lchip.on{box-shadow:0 0 18px 0 var(--lc),0 0 0 2px var(--panel,transparent),0 0 0 4px var(--fg)}
+#depthbar.lp .lchip.empty{background:transparent;color:var(--muted)!important;box-shadow:inset 0 0 0 1.5px var(--line);border:1.5px dashed var(--muted)}
+#depthbar.lp .lchip.add{background:var(--soft,var(--field));color:var(--muted);box-shadow:inset 0 0 0 1px var(--line);font-weight:400;font-size:17px}
+#depthbar.lp .lchip:active{transform:scale(.92)} #depthbar.lp .lpsp{flex:1}
+#depthbar.lp .lpx{height:28px;font-size:12px;color:var(--muted);background:none;padding:0 6px}
+#depthbar.lp .lpempty{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--soft,var(--field));color:var(--muted);font-size:13px}
+#depthbar.lp .lpempty i{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 25%,transparent);flex:none;animation:lpPulse 1.6s ease-in-out infinite}
+@keyframes lpPulse{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--accent) 0%,transparent)}}
+#depthbar.lp .lpmood{display:flex;flex-wrap:wrap;gap:5px}
+#depthbar.lp .mood{height:28px;padding:0 9px 0 6px;border-radius:999px;font-size:12px;display:flex;align-items:center;gap:6px;background:var(--field);color:var(--fg);box-shadow:inset 0 0 0 1px var(--line-soft,var(--line))}
+#depthbar.lp .mood i{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
+#depthbar.lp .mood.on{box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent)} #depthbar.lp .mood.pick{padding:0 10px;color:var(--muted)}
+#depthbar.lp .er{grid-template-columns:72px 1fr 70px}
+#depthbar.lp .lpw{position:relative;padding-bottom:13px} #depthbar.lp .lpw small{position:absolute;bottom:-1px;font-size:10px;color:var(--muted)} #depthbar.lp .lpw small:last-child{right:0}
+#depthbar.lp .lpfine{align-self:flex-start;height:26px;padding:0 4px;font-size:12px;color:var(--muted);background:none}
+#depthbar.lp .lpfine::after{content:' ▾';display:inline-block;transition:transform .15s} #depthbar.lp .lpfine:not(.open)::after{transform:rotate(-90deg)}
+#depthbar.lp .lpmap{align-self:flex-start;height:28px;font-size:12px}
+#depthbar.lp .lpfoot{padding-top:8px;border-top:1px solid var(--line-soft,var(--line))}
 #cropbar .seg button{flex:none;padding:0 10px}
 .anc{display:grid;grid-template-columns:repeat(3,26px);gap:4px}.anc button{width:26px;height:26px;padding:0;border-radius:6px;background:var(--soft)}.anc button.on{background:var(--accent)}
 .dims{display:flex;gap:10px;flex-wrap:wrap}.dims label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}.dims input[type=number]{width:110px}
@@ -2966,7 +2989,7 @@ function depthTap(dx,dy){ if(!dep){ depthOpen().then(()=>{ if(dep) depthTap(dx,d
     dep.t.lx=dx; dep.t.ly=dy; depthBuild(); depthPreview(); return; }
   dep.t.ref=depthAt(depthMap,dx,dy); depthBuild(); depthPreview(); }
 function depthBuild(){
-  const box=$('#depthbar'), t=dep.t; box.textContent='';
+  const box=$('#depthbar'), t=dep.t; box.textContent=''; box.classList.toggle('lp', t.mode==='light'); if (t.mode==='light'){ lightBuild(box); return; }
   if (t.mode==='occl' && occlOk() && dep.occL!==AL()) occlLoad();
   const head=document.createElement('div'); head.className='eh'; head.innerHTML=(t.mode==='light'?'Свет':'Глубина')+' <span></span>';
   head.lastChild.textContent = t.mode==='occl' ? (!occlOk() ? 'выбери слой со вставленным объектом (не нижний)' : !dep.occ ? 'считаю глубину под слоем…' : t.oref==null ? 'тапни туда, где объект стоит (опора, ноги, низ)' : 'красным — где объект уйдёт за ближние предметы')
@@ -3190,7 +3213,8 @@ function lampDel(){ const t=dep.t; if (t.lamps && t.lamps[t.cur]) t.lamps.splice
 function lampRestore(){ const t=dep.t; if (!lampMem || lampMem.doc!==doc || !lampMem.lamps.length) return; t.lamps=lampMem.lamps.map(x=>Object.assign({},x)); lampLoad(0); }
 function lampMarks(ox){ const t=dep.t, m=viewM(), ls=(t.lamps||[]).slice(); if (t.lx!=null) ls[t.cur]={lx:t.lx, ly:t.ly, col:S.color};
   ls.forEach((o,i)=>{ if (!o || o.lx==null) return; const on=i===t.cur, R=on?13:10, X=m[0]*o.lx+m[2]*o.ly+m[4], Y=m[1]*o.lx+m[3]*o.ly+m[5], c=hexRGB(o.col||'#ffffff');
-    ox.save(); ox.beginPath(); ox.arc(X,Y,R,0,Math.PI*2); ox.fillStyle=o.col||'#fff'; ox.fill(); ox.lineWidth=on?3:2; ox.strokeStyle='#fff'; ox.stroke();
+    ox.save(); const gl=ox.createRadialGradient(X,Y,R*0.6,X,Y,R*(on?3.4:2.6)); gl.addColorStop(0,'rgba('+c.join(',')+','+(on?0.55:0.35)+')'); gl.addColorStop(1,'rgba('+c.join(',')+',0)'); ox.fillStyle=gl; ox.beginPath(); ox.arc(X,Y,R*(on?3.4:2.6),0,Math.PI*2); ox.fill();
+    ox.beginPath(); ox.arc(X,Y,R,0,Math.PI*2); ox.fillStyle=o.col||'#fff'; ox.fill(); ox.lineWidth=on?2.5:1.5; ox.strokeStyle='#fff'; ox.stroke();
     ox.beginPath(); ox.arc(X,Y,R+2,0,Math.PI*2); ox.lineWidth=1; ox.strokeStyle='rgba(0,0,0,.55)'; ox.stroke();
     ox.font='600 11px system-ui,sans-serif'; ox.textAlign='center'; ox.textBaseline='middle'; ox.fillStyle=(c[0]*.3+c[1]*.59+c[2]*.11)>150?'#000':'#fff'; ox.fillText(String(i+1),X,Y+0.5); ox.restore(); }); }
 /* №186 lamps are dragged: press on a lamp's circle (mouse, pen or finger) and move — the light follows live */
@@ -3204,6 +3228,63 @@ function lampDragMove(p){ const g=lampDrag, t=dep && dep.t; if (!t){ lampDrag=nu
 function lampDragEnd(){ const g=lampDrag; lampDrag=null; if (!dep) return;
   if (!g.on){ if (g.i!==dep.t.cur) lampPick(g.i); return; } // a click on a lamp just picks it
   depthBuild(); depthPreview(); }
+/* №204 the «Свет» panel, redone: lamps as coloured chips, a mood row (one tap — colour), three main sliders
+   (Сила, Мягкость, Где: за спиной ↔ у камеры), plan, the rest under «Тонко». The engine is the same as №183–195. */
+const LIGHT_MOODS=[['Свеча','#ff9a3d'],['Лампа','#ffc27a'],['День','#fff3e2'],['Закат','#ff6a3d'],['Луна','#9db7ff'],['Неон','#ff4fc8'],['Бирюза','#3fe0d0']];
+const lpPref={fine:false}; try{ lpPref.fine=localStorage.getItem('kadr.lightFine')==='1'; }catch(_){}
+function lightBuild(box){
+  const t=dep.t, has=t.lx!=null, el=(tag,cls,txt)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; };
+  const soon=()=>{ if(!depRaf) depRaf=requestAnimationFrame(depthPreview); };
+  const head=el('div','eh lph'); head.innerHTML='<b>Свет</b><span></span>';
+  head.lastChild.textContent = t.pickColor ? (IS_DESK?'кликни по картинке — возьму цвет':'тапни по картинке — возьму цвет') : !has ? '' : (IS_DESK?'тяни лампу за кружок · клик мимо — переставить':'тяни лампу за кружок · тап мимо — переставить');
+  box.append(head);
+  // lamps
+  const lr=el('div','lprow'); lr.id='lampSeg'; const nL=Math.max((t.lamps||[]).length, t.cur+1);
+  for (let i=0;i<nL;i++){ const o=i===t.cur?{col:S.color, lx:t.lx}:(t.lamps[i]||{}), b=el('button','lchip'+(i===t.cur?' on':''), String(i+1)), c=hexRGB(o.col||'#ffffff');
+    b.style.setProperty('--lc', o.col||'#fff'); b.style.color=(c[0]*.3+c[1]*.59+c[2]*.11)>150?'#1a1a1a':'#fff'; if (o.lx==null) b.classList.add('empty');
+    b.title='Лампа '+(i+1); b.onclick=()=> i===t.cur ? openPickerAt(b) : lampPick(i); lr.append(b); }
+  if (nL<3 && has){ const b=el('button','lchip add','＋'); b.title='Ещё лампа (до трёх)'; b.onclick=lampAdd; lr.append(b); }
+  lr.append(el('span','lpsp'));
+  if (nL>1 || has){ const b=el('button','lpx','Убрать'); b.title='Убрать эту лампу'; b.onclick=lampDel; lr.append(b); }
+  box.append(lr);
+  if (!has){ const e=el('div','lpempty'); e.innerHTML='<i></i><span></span>'; e.lastChild.textContent=(IS_DESK?'Кликни':'Тапни')+' по кадру — там встанет лампа '+(t.cur+1); box.append(e); }
+  // mood = colour
+  const mr=el('div','lpmood');
+  for (const [n,c] of LIGHT_MOODS){ const b=el('button','mood'+(S.color===c?' on':'')); b.innerHTML='<i></i><span></span>'; b.firstChild.style.background=c; b.lastChild.textContent=n; b.onclick=()=>{ setColor(c,false); pushRecent(c); }; mr.append(b); }
+  const own=el('button','mood own'+(LIGHT_MOODS.some(m=>m[1]===S.color)?'':' on')); own.id='dpSwatch'; own.innerHTML='<i></i><span>Свой</span>'; own.firstChild.style.background=S.color; own.onclick=e=>{ e.stopPropagation(); openPickerAt(own); }; mr.append(own);
+  const pk=el('button','mood pick'+(t.pickColor?' on':''),'Пипетка'); pk.id='dpPick'; pk.onclick=()=>{ t.pickColor=!t.pickColor; depthBuild(); }; mr.append(pk);
+  box.append(mr);
+  if (!has){ lightFoot(box,false); return; }
+  // main sliders
+  const pc=x=>Math.round(x*100)+'%';
+  const srow=(label,get,set,fmt)=>{ const r=el('div','er'); r.innerHTML='<label></label><div></div><span class="v"></span>'; r.firstChild.textContent=label; const v=r.lastChild, show=()=>v.textContent=fmt(get()); show();
+    hslider(r.children[1], {min:0, max:1, get, set:x=>{ set(x); show(); soon(); }}); box.append(r); return r; };
+  srow('Сила', ()=>t.lstr, x=>t.lstr=Math.max(0.05,x), pc);
+  srow('Мягкость', ()=>t.lsoft/0.2, x=>t.lsoft=x*0.2, pc);
+  const wr=el('div','er lpwhere'); wr.innerHTML='<label>Где</label><div class="lpw"><div></div><small>за спиной</small><small>у камеры</small></div><span class="v"></span>';
+  const wv=wr.lastChild, wget=()=>t.lrim ? 0.5-Math.min(1,t.lh)*0.5 : 0.5+t.lh*0.5, wshow=()=>{ const x=wget(); wv.textContent = x<0.5 ? 'сзади' : x<0.62 ? 'сбоку' : x<0.85 ? 'спереди' : 'у камеры'; }; wshow();
+  hslider(wr.querySelector('.lpw>div'), {min:0, max:1, get:wget, set:x=>{ if (x<0.5){ t.lrim=true; t.lh=(0.5-x)*2; } else { t.lrim=false; t.lh=(x-0.5)*2; } wshow(); soon(); }});
+  wr.title='Слева — лампа за персонажем (контровой, обводит силуэт), справа — ближе к камере (светит в лицо)'; box.append(wr);
+  const pl=el('div','er'); pl.innerHTML='<label>План</label><div class="seg" id="lampPlan"></div><span></span>';
+  for (const [k,l] of [['all','Весь'],['front','Перед.'],['mid','Сред.'],['back','Задн.']]){ const b=el('button',(t.lplan||'all')===k?'on':'',l); b.dataset.p=k; b.title={all:'весь кадр',front:'передний план',mid:'средний план',back:'задний план'}[k]; b.onclick=()=>{ t.lplan=k; depthBuild(); depthPreview(); }; pl.children[1].append(b); }
+  pl.title='Какой план подсвечивает эта лампа — по карте глубины'; box.append(pl);
+  // fine
+  const fb=el('button','lpfine'+(lpPref.fine?' open':''), 'Тонко'); fb.onclick=()=>{ lpPref.fine=!lpPref.fine; try{ localStorage.setItem('kadr.lightFine',lpPref.fine?'1':'0'); }catch(_){} depthBuild(); }; box.append(fb);
+  if (lpPref.fine){ srow('Дальность', ()=>t.lrad/1.5, x=>t.lrad=Math.max(0.05,x*1.5), pc); srow('Рельеф', ()=>t.lrel, x=>t.lrel=x, pc);
+    srow('Тени', ()=>t.lshad, x=>t.lshad=x, pc); srow('Блики', ()=>t.lspec, x=>t.lspec=x, pc);
+    const mb=el('button','chk lpmap'+(t.show?' on':''),'Показать карту глубины'); mb.onclick=()=>{ t.show=!t.show; mb.classList.toggle('on',t.show); depthPreview(); }; box.append(mb); }
+  lightFoot(box,true);
+}
+function lightColSync(){ const box=$('#depthbar'); if (!box.classList.contains('lp')) return; if (dep) lampSave(); const c=hexRGB(S.color), ch=box.querySelector('.lchip.on');
+  if (ch){ ch.style.setProperty('--lc',S.color); ch.style.color=(c[0]*.3+c[1]*.59+c[2]*.11)>150?'#1a1a1a':'#fff'; }
+  box.querySelectorAll('.lpmood .mood:not(.pick)').forEach(b=>{ const m=LIGHT_MOODS.find(x=>x[0]===b.lastChild.textContent); b.classList.toggle('on', m ? m[1]===S.color : !LIGHT_MOODS.some(x=>x[1]===S.color)); });
+  const o=$('#dpSwatch'); if (o) o.firstChild.style.background=S.color; }
+function lightFoot(box, ready){
+  const foot=document.createElement('div'); foot.className='eb lpfoot'; const B=(txt,fn,cls,id)=>{ const b=document.createElement('button'); b.textContent=txt; b.onclick=fn; if(cls) b.className=cls; if(id) b.id=id; return b; };
+  const sp=document.createElement('span'); sp.style.flex='1';
+  foot.append(B('Закрыть',()=>{ depthClose(); setTool('tap'); }), sp);
+  if (ready){ const rl=B('✦ Переосветить',relightAI,'ai','relightGo'); rl.title='Нейросеть перерисует свет кадра по этим лампам: родной свет можно приглушить, тени и блики — настоящие'; foot.append(rl, B('Добавить свет',depthApply,'pri')); }
+  box.append(foot); }
 function lampTint(col){ const T=dep.tint||(dep.tint={}); if (T[col]) return T[col]; const ks=Object.keys(T); if (ks.length>=4) delete T[ks[0]];
   const c=mk(doc.w,doc.h), x=ctx2(c); x.drawImage(dep.lightAlb,0,0); x.globalCompositeOperation='multiply'; x.fillStyle=col; x.fillRect(0,0,doc.w,doc.h);
   x.globalCompositeOperation='destination-in'; x.drawImage(dep.lightAlb,0,0); return T[col]=c; }
@@ -4745,10 +4826,12 @@ function fitIntoScene(){
    lands, cast shadows included). Picture + map go to the model (OpenRouter / Google), which re-renders the lighting of the frame.
    Variant 1 — light from the model, fine detail from the original (ratio of the blurred pictures: hair, lashes, grain stay);
    variant 2 — the model as it drew it. With a selection — only inside it. ---- */
-const RELIGHT={orig:0.35};
+const RELIGHT={orig:0.35, model:(()=>{ try{ return localStorage.getItem('kadr.relightModel')||''; }catch(_){ return ''; } })()||'google/gemini-nano-banana-3'};
+const RELIGHT_MODELS=[['google/gemini-nano-banana-3','Banana 3','gemini-nano-banana-3'],['google/gemini-nano-banana-2.1','2.1','gemini-nano-banana-2.1'],['openai/gpt-image-2.6-flare','GPT 2.6'],['bytedance-seed/seedream-5-5','Seedream']];
 function lightOpen(){ // №184 «Фильтр → Свет…»: the same panel, straight onto the lamps
   if (!doc) return; if (dep){ if (dep.t.mode!=='light'){ dep.t.mode='light'; depthBuild(); depthPreview(); } return; }
-  RELIGHT.open=true; if (S.tool==='depth') depthOpen(); else setTool('depth'); }
+  RELIGHT.open=true; { const c=hexRGB(S.color); if (c[0]*.3+c[1]*.59+c[2]*.11<70 && !(lampMem && lampMem.doc===doc)) setColor('#ffc27a',false); } // a dark brush colour is no light: start warm
+  if (S.tool==='depth') depthOpen(); else setTool('depth'); }
 function colWord(hex){ const [r,g,b]=hexRGB(hex).map(v=>v/255), mx=Math.max(r,g,b), mn=Math.min(r,g,b), sat=mx?(mx-mn)/mx:0;
   if (sat<0.12) return 'neutral white'; let h=0; const d=mx-mn;
   if (mx===r) h=((g-b)/d+6)%6; else if (mx===g) h=(b-r)/d+2; else h=(r-g)/d+4; h*=60;
@@ -4779,7 +4862,10 @@ function relightAI(){
     hint:'Вариант 1 — свет от нейросети, детали твои (волосы, кожа, зерно). Вариант 2 — как нарисовала нейросеть. Ложится слоем сверху — силу меняй прозрачностью.',
     goLabel:'Переосветить', busyText:'перерисовываю свет…', layerName:'Свет ✦', insertAt:()=>doc.layers.length, doneMsg:'Готово. Слишком сильно — убавь прозрачность слоя «Свет ✦» или стирай маской',
     rows:box=>{ const r=document.createElement('div'); r.className='er'; r.innerHTML='<label>Родной свет</label><div></div><span class="v"></span>'; const v=r.lastChild, show=()=>v.textContent=Math.round(RELIGHT.orig*100)+'%'; show();
-      hslider(r.children[1], {min:0, max:1, get:()=>RELIGHT.orig, set:x=>{ RELIGHT.orig=x; show(); }}); r.title='Сколько оставить света, который уже есть на картинке'; box.append(r); },
+      hslider(r.children[1], {min:0, max:1, get:()=>RELIGHT.orig, set:x=>{ RELIGHT.orig=x; show(); }}); r.title='Сколько оставить света, который уже есть на картинке'; box.append(r);
+      const m=document.createElement('div'); m.className='er'; m.innerHTML='<label>Модель</label><div class="seg" id="relightModel"></div><span></span>';
+      m.children[1].style.flexWrap='wrap'; for (const [id,n] of RELIGHT_MODELS){ const b=document.createElement('button'); b.textContent=n; b.title=id; b.dataset.m=id; b.className=RELIGHT.model===id?'on':''; b.onclick=()=>{ RELIGHT.model=id; try{ localStorage.setItem('kadr.relightModel',id); }catch(_){} m.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); }; m.children[1].append(b); }
+      box.append(m); },
     run:async words=>{ const img=regionImage(full,W,H), o=RELIGHT.orig;
       const keep = o<0.1 ? 'Remove the original lighting completely: the scene is lit only by these new lights and a faint dark ambient.' : o<0.45 ? 'Strongly dim the original lighting (keep about '+Math.round(o*100)+'% of it): the new lights dominate.' : o<0.8 ? 'Keep about '+Math.round(o*100)+'% of the original lighting and add the new lights on top.' : 'Keep the original lighting and add the new lights on top of it.';
       const ask='Relight this picture. Image 1 is the picture to edit. Image 2 is a lighting guide in exactly the same framing: black means no new light; the coloured glow shows where each new light falls, its colour, and how bright it is there; dark gaps inside the glow are cast shadows. '
@@ -4787,7 +4873,7 @@ function relightAI(){
         +' Render believable lighting: shading that follows the forms, cast shadows, highlights, bounce light and colour spill onto nearby surfaces.'
         +(words?' Artist note: '+words+'.':'')
         +' Keep everything else exactly the same: composition and framing, pose, faces and identity, expressions, hair, clothing, materials, textures, art style and level of detail. Do not add, remove or move anything. Do not show the lighting guide or any lamps.';
-      const out=await orRequest(img, ask, 1, {refs:[map], res:'2K'});
+      const RM=RELIGHT_MODELS.find(x=>x[0]===RELIGHT.model)||RELIGHT_MODELS[0], out=await orRequest(img, ask, 1, {refs:[map], res:'2K', model:RM[0], ...(RM[2]?{ggModel:RM[2]}:{})});
       const bm=[]; for (const b of out.bitmaps){ const al=expandAlign(img, b, {x:0,y:0,w:W,h:H}).c; bm.push(relightKeepDetail(img, al), al); }
       return {bitmaps:bm, cost:out.cost}; },
     apply:(ctx,c)=>{ if (clip) pasteClipped(ctx,c,full,clip); else { ctx.imageSmoothingQuality='high'; ctx.drawImage(c,0,0,doc.w,doc.h); } } });
@@ -7740,6 +7826,8 @@ function renderOpts0(){
     const seg=document.createElement('div'); seg.className='seg';
     for (const [k,l] of [['new','Новое'],['add','＋ Добавить'],['sub','− Вычесть']]){ const b=document.createElement('button'); b.textContent=l; b.className=S.selMode===k?'on':''; b.onclick=()=>setSelMode(k); seg.append(b); }
     o.append(seg);
+  } else if (S.tool==='depth' && (RELIGHT.open || (dep && dep.t.mode==='light'))){
+    const h=document.createElement('span'); h.className='opt'; h.textContent='Свет: до трёх ламп — ставь кликом по кадру, тяни за кружок; «✦ Переосветить» — нейросеть перерисует свет'; o.append(h);
   } else if (S.tool==='depth'){
     const h=document.createElement('span'); h.className='opt'; h.textContent='Глубина: выделение, дымка и размытие — в панели снизу. Тап по картинке задаёт глубину, в «Дымке» — берёт цвет'; o.append(h);
   } else if (S.tool==='tap'){
@@ -7839,7 +7927,7 @@ function maskMode(){ return !!(doc && doc.editMask && AL() && AL().mask); }
 function setColor(hex, fromPicker){
   if (maskMode()){ hex=bwOf(hex); S.bgColor = hex==='#ffffff' ? '#000000' : '#ffffff'; }
   S.color=hex.toLowerCase(); swBgSync(); $('#swatch').style.background=S.color; spriteKey='';
-  if (typeof dep!=='undefined' && dep && (dep.t.mode==='haze'||dep.t.mode==='light')){ const d=$('#dpSwatch'); if(d) d.style.background=S.color; if(!depRaf) depRaf=requestAnimationFrame(depthPreview); }
+  if (typeof dep!=='undefined' && dep && (dep.t.mode==='haze'||dep.t.mode==='light')){ const d=$('#dpSwatch'); if (dep.t.mode==='light') lightColSync(); else if(d) d.style.background=S.color; if(!depRaf) depRaf=requestAnimationFrame(depthPreview); }
   if(!fromPicker){ hsv=rgbToHsv(...hexToRgb(S.color)); }
   if(!$('#picker').hidden) drawPicker();
   savePrefs();
@@ -11907,7 +11995,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-08 · №203 Nano Banana 3 в списках моделей и в «Сравнить модели»'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-08 · №204 Свет: новая панель, релайт на Banana 3'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

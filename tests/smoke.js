@@ -321,6 +321,12 @@ const steps = [
         o.planBack = at(back, 600, 800) < 8 && at(back, 600, 60) > at(all, 600, 60) * 0.6;
         document.querySelector('#lampPlan button[data-p="front"]').click(); o.planSaved = t.lplan === 'front' && t.lamps[t.cur].lplan === 'front';
         document.querySelector('#lampPlan button[data-p="all"]').click();
+        // №204 новая панель: лампы-кружки, настроения (тап — цвет лампы), «Где» сзади ↔ у камеры, «Тонко»
+        o.chips = document.querySelectorAll('#depthbar .lchip').length >= 2 && document.querySelectorAll('#depthbar .lpmood .mood').length >= 8;
+        const moon = [...document.querySelectorAll('#depthbar .lpmood .mood')].find(b => b.textContent === 'Луна'); moon.click();
+        o.mood = S.color === '#9db7ff' && t.lamps[t.cur].col === '#9db7ff' && document.querySelector('#depthbar .lchip.on').style.getPropertyValue('--lc') === '#9db7ff';
+        o.where = !!document.querySelector('#depthbar .lpwhere .hs');
+        setColor('#ff9040');
         return o; });
       for (const [k, v] of Object.entries(out)) check(v, 'Свет: не так — ' + k);
       // №186 лампу тянут: лампа 2 (у 1000,400) за кружок → 700,900; потом клик по лампе 1 — только выбор, без сдвига
@@ -338,6 +344,7 @@ const steps = [
       await until(page, () => doc.layers.some(L => L.name === 'Свет ✦'), null, 20000, 'слой «Свет ✦»');
       check(await page.evaluate(() => aip.variants.length === 2), 'ожидались 2 варианта: с деталями оригинала и как у модели');
       const log = (await (await page.request.get(STUB + '/_log')).json()).filter(x => x.kind === 'image');
+      check(log.length === 1 && log[0].model === 'google/gemini-nano-banana-3', 'релайт должен идти в Banana 3 по умолчанию: ' + (log[0] && log[0].model));
       check(log.length === 1 && log[0].refs === 2 && /Relight/.test(log[0].prompt) && log[0].res === '2K', 'в модель не ушли кадр + карта света в 2K: ' + JSON.stringify(log));
       await page.evaluate(() => aiCancel());
       check(await page.evaluate(n => doc.layers.length === n - 1 && !doc.layers.some(L => L.name === 'Свет ✦'), n0), 'отмена не убрала слой «Свет ✦»');
