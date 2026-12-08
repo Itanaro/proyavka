@@ -357,7 +357,7 @@ def cats_root():
     os.makedirs(d, exist_ok=True); return os.path.realpath(d)
 def cats_path(rel):
     root = cats_root(); rel = (rel or '').replace('\\', '/').strip('/')
-    if any(x in ('..', VERSIONS) or x.startswith('.') for x in rel.split('/') if x): raise ValueError('недопустимый путь')
+    if any(x in ('..', VERSIONS, TRASH) or x.startswith('.') for x in rel.split('/') if x): raise ValueError('недопустимый путь')
     full = os.path.realpath(os.path.join(root, *[x for x in rel.split('/') if x]))
     if full != root and not full.startswith(root + os.sep): raise ValueError('путь вне рабочей папки')
     return root, full
@@ -372,7 +372,7 @@ def cats_list(rel):
                 if time.time() - e.stat().st_mtime > 3600: os.remove(e.path)
             except OSError: pass
             continue
-        if e.name.startswith('.') or e.name == VERSIONS: continue
+        if e.name.startswith('.') or e.name in (VERSIONS, TRASH): continue
         try:
             if e.is_dir(): items.append({'name': e.name, 'dir': True, 'mtime': _mt(e.path)})
             elif e.name.lower().endswith(CATS_EXT): st = e.stat(); items.append({'name': e.name, 'dir': False, 'size': st.st_size, 'mtime': int(st.st_mtime * 1000)})
@@ -420,7 +420,9 @@ def _cats_put(root, f, data, base, force, who, auto=False):
         if not auto or time.time() - _ver_newest(f) > AUTO_VER_GAP:
             try: _verkeep(f, cur, ours)  # то, что лежало, — в _версии (если это прошлое сохранение Проявки, копия уже там под тем же именем)
             except Exception as e: p('Не отложила прежнюю версию:', e)
-    else: os.makedirs(os.path.dirname(f), exist_ok=True)
+    else:
+        if base > 0 and not force and _was_deleted(root, f): return 410, {'error': 'файл удалили из облачной папки', 'gone': True}
+        os.makedirs(os.path.dirname(f), exist_ok=True)
     tmp = f + '.' + secrets.token_hex(3) + '.part'
     try:
         with open(tmp, 'wb') as fh: fh.write(data)
@@ -429,12 +431,64 @@ def _cats_put(root, f, data, base, force, who, auto=False):
         try: os.remove(tmp)
         except OSError: pass
         raise
+    if base <= 0 or force:
+        rl = os.path.relpath(f, root).replace('\\', '/'); m = _deleted(root)
+        if rl in m: _deleted(root, drop=rl)  # сохранили заново под этим именем — больше не «удалённый»
     ms = _mt(f); _cats_ours[os.path.normcase(f)] = (ms, 'Проявка · ' + who + (' · авто' if auto else ''))
     if not auto:
         try: _verkeep(f, ms, 'Проявка · ' + who)  # 29.11: и само сохранение — в _версии: если Фотошоп потом затрёт файл, работа с айпада не пропадёт
         except Exception as e: p('Не отложила копию сохранения:', e)
     p(time.strftime('%H:%M:%S'), 'Облако: ' + ('автосохранение' if auto else 'сохранено') + ' с ' + who, os.path.relpath(f, root), f'{len(data) / 1048576:.1f} МБ')
     return 200, {'ok': True, 'mtime': ms, 'size': len(data)}
+# 08.12 (№200): «Удалить» из окна облачной папки — файл или папка уходит в Корзину Windows (оттуда можно вернуть);
+# если Корзина не взяла (или это не Windows) — в скрытую папку «_удалённые» в корне облачной папки. Версии файла в _версии остаются.
+# Удалённые пути помним в .deleted.json: старая копия на айпаде, привязанная к такому файлу, не воскресит его автосохранением (ответ 410).
+TRASH = '_удалённые'
+def _recycle(full):
+    if os.name != 'nt': return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        class SHFOS(ctypes.Structure):
+            _fields_ = [('hwnd', wintypes.HWND), ('wFunc', wintypes.UINT), ('pFrom', wintypes.LPCWSTR), ('pTo', wintypes.LPCWSTR),
+                        ('fFlags', ctypes.c_ushort), ('fAnyOperationsAborted', wintypes.BOOL), ('hNameMappings', ctypes.c_void_p), ('lpszProgressTitle', wintypes.LPCWSTR)]
+        # FO_DELETE=3; FOF_ALLOWUNDO 0x40 | FOF_NOCONFIRMATION 0x10 | FOF_SILENT 0x4 | FOF_NOERRORUI 0x400
+        op = SHFOS(None, 3, full + '\0', None, 0x40 | 0x10 | 0x4 | 0x400, False, None, None)
+        r = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+        return r == 0 and not op.fAnyOperationsAborted and not os.path.exists(full)
+    except Exception as e:
+        p('Корзина не взяла:', e); return False
+def _deleted(root, add=None, drop=None):
+    mf = os.path.join(root, '.deleted.json')
+    try: m = json.load(open(mf, encoding='utf-8'))
+    except Exception: m = {}
+    if add is None and drop is None: return m
+    if add: m[add] = int(time.time())
+    if drop: m.pop(drop, None)
+    m = dict(sorted(m.items(), key=lambda kv: kv[1])[-500:])
+    try: json.dump(m, open(mf, 'w', encoding='utf-8'), ensure_ascii=False)
+    except Exception: pass
+    return m
+def cats_delete(rel):
+    root, full = cats_path(rel)
+    if full == root: raise ValueError('саму облачную папку удалить нельзя')
+    if not os.path.exists(full): raise FileNotFoundError('уже нет')
+    isdir = os.path.isdir(full); rel = os.path.relpath(full, root).replace('\\', '/')
+    with _lock: lk = _cats_locks.setdefault(os.path.normcase(full), __import__('threading').Lock())
+    with lk:
+        where = 'recycle' if _recycle(full) else ''
+        if not where:
+            import shutil
+            td = os.path.join(root, TRASH); os.makedirs(td, exist_ok=True)
+            stem, ext = os.path.splitext(os.path.basename(full)) if not isdir else (os.path.basename(full), '')
+            shutil.move(full, os.path.join(td, stem + time.strftime(' (удалён %Y-%m-%d %H-%M-%S)') + ext)); where = 'folder'
+    _deleted(root, add=rel + ('/' if isdir else ''))
+    for k in [k for k in _cats_ours if k == os.path.normcase(full) or k.startswith(os.path.normcase(full) + os.sep)]: _cats_ours.pop(k, None)
+    p(time.strftime('%H:%M:%S'), 'Облако: удалено (' + ('в Корзину' if where == 'recycle' else 'в ' + TRASH) + ')', rel)
+    return {'ok': True, 'where': where, 'dir': isdir}
+def _was_deleted(root, f):
+    rel = os.path.relpath(f, root).replace('\\', '/'); m = _deleted(root)
+    return rel in m or any(k.endswith('/') and rel.startswith(k) for k in m)
 def cats_versions(rel):
     _, f = cats_path(rel); vd = _verdir(f)
     if not os.path.isdir(vd): return {'items': []}
@@ -496,7 +550,11 @@ def cats_api(act, q, body, method, who):
         if act == '/files/put' and method == 'POST':
             code, o = cats_put(rel, body or b'', int((q.get('base') or ['0'])[0] or 0), (q.get('force') or ['0'])[0] == '1', who, (q.get('auto') or ['0'])[0] == '1'); return J(code, o)
         if act == '/files/mkdir' and method == 'POST':
-            _, d = cats_path(rel); os.makedirs(d, exist_ok=True); return J(200, {'ok': True})
+            root, d = cats_path(rel); os.makedirs(d, exist_ok=True)
+            rl = os.path.relpath(d, root).replace('\\', '/') + '/'
+            if rl in _deleted(root): _deleted(root, drop=rl)
+            return J(200, {'ok': True})
+        if act == '/files/delete' and method == 'POST': return J(200, cats_delete(rel))
         return J(404, {'error': 'нет такой команды'})
     except FileNotFoundError as e: return J(404, {'error': str(e)})
     except ValueError as e: return J(400, {'error': str(e)})
@@ -795,7 +853,7 @@ class H(BaseHTTPRequestHandler):
             return self.reply(403, json.dumps({'error': 'нужен адрес с ключом моста'}, ensure_ascii=False).encode())
         path = self.path[len(PREFIX):]
         if path == '/bridge/ping':
-            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 2, 'lama': direct_state('lama'), 'psfill': _psf_alive()}, ensure_ascii=False).encode())
+            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 3, 'lama': direct_state('lama'), 'psfill': _psf_alive()}, ensure_ascii=False).encode())
         if path == '/proyavka/note':  # 03.12: Проявка сообщает о сбое видеочасти — в журнал вместе с видеопамятью
             n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(min(n, 4000)) if n else b''
             try:

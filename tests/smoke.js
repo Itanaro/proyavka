@@ -984,6 +984,37 @@ const steps = [
         return out; }, STUB);
       for (const [k, v] of Object.entries(r)) check(v, 'Облачная папка №164: не так — ' + k);
   }},
+  { name: 'Облачная папка (№200): удалить файл и папку — в корзину, открытый документ отвязан, автосохранение не воскрешает', run: async page => {
+      const r = await page.evaluate(async stub => {
+        const out = {}, B = stub + '/k/test', wait = async (f, ms = 8000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await new Promise(r => setTimeout(r, 50)); } return true; };
+        const keep = [genCfg.sdUrl, BR.base, BR.at, BR.cats]; genCfg.sdUrl = B; BR.base = B; BR.at = Date.now(); BR.cats = 3;
+        const list = async rel => (await (await fetch(B + '/files/list?p=' + encodeURIComponent(rel || ''))).json()).items.map(x => x.name);
+        if (xf) xfCancel();
+        const D0 = doc, keepName = doc.fileName, dir = 'у' + Date.now(), nm = dir + '/Удаляшка.psd';
+        let keepDir = null; try { keepDir = localStorage.getItem(CATS_DIR); localStorage.setItem(CATS_DIR, dir); } catch (_) {}
+        await fetch(B + '/files/mkdir?p=' + encodeURIComponent(dir + '/Пустая'), { method: 'POST' });
+        const row = n => [...document.querySelectorAll('.dlgcats .ctw')].find(w => w.querySelector('.ctr b') && w.querySelector('.ctr b').textContent === n);
+        const yes = async () => { const ok = await wait(() => [...document.querySelectorAll('.dlg')].some(d => /Удалить .*«/.test(d.textContent) && /Корзину/.test(d.textContent)));
+          if (ok) [...[...document.querySelectorAll('.dlg')].find(d => /Удалить .*«/.test(d.textContent)).querySelectorAll('.actions button')].find(b => b.textContent === 'Удалить').click(); return ok; };
+        try {
+          out.saved = await catsWrite(doc, nm, -1); const m0 = doc.pc && doc.pc.mtime;
+          catsDialog('open');
+          out.btn = await wait(() => row('Удаляшка.psd') && row('Удаляшка.psd').querySelector('.ctx'));
+          row('Удаляшка.psd').querySelector('.ctx').click();
+          out.ask = await yes();
+          out.gone = await wait(() => !row('Удаляшка.psd')) && !(await list(dir)).includes('Удаляшка.psd');
+          out.unbound = !D0.pc;
+          // an old copy elsewhere still bound to the file: its save must not bring it back
+          const p = await catsPut(nm, new Blob([psdBuffer()]), m0, false, false, true); out.noResurrect = p.gone && !(await list(dir)).includes('Удаляшка.psd');
+          out.folder = await wait(() => row('Пустая')); row('Пустая').querySelector('.ctx').click(); out.askDir = await yes();
+          out.dirGone = await wait(() => !row('Пустая')) && !(await list(dir)).includes('Пустая');
+          out.trashHidden = !(await list('')).includes('_удалённые');
+          document.querySelectorAll('.scrim').forEach(x => x.remove());
+          out.saveAgain = await catsWrite(doc, nm, -1) && (await list(dir)).includes('Удаляшка.psd');
+        } finally { D0.pc = null; D0.fileName = keepName; [genCfg.sdUrl, BR.base, BR.at, BR.cats] = keep; try { if (keepDir == null) localStorage.removeItem(CATS_DIR); else localStorage.setItem(CATS_DIR, keepDir); } catch (_) {} document.querySelectorAll('.scrim').forEach(x => x.remove()); tabsRender(); }
+        return out; }, STUB);
+      for (const [k, v] of Object.entries(r)) check(v, 'Удаление из облачной папки: не так — ' + k);
+  }},
 
   { name: 'Облачная папка (№168): автосохранение в свой PSD, версии не плодятся, Фотошоп — пауза, без копий-дублей', run: async page => {
       const r = await page.evaluate(async stub => {
@@ -1661,6 +1692,25 @@ const steps = [
         } finally { matteOf = mo; generateFill = gf; }
         return out; });
       for (const [k, v] of Object.entries(r)) check(v, 'Защитить фон: не так — ' + k);
+  }},
+
+  { name: '№201: Софт-фокус — инструмент не срабатывает, курсор обычный (над овалом — свой)', run: async (page, T) => {
+      if (!T.profile.desk) return; // mouse cursor — PC only
+      const pre = await page.evaluate(() => { const out = {}; const A = newLayer('Т·софт2'); A.ctx.fillStyle = '#555'; A.ctx.fillRect(0, 0, doc.w, doc.h); insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); layersChanged(); window.__sfA = A; setTool('lasso'); sel = null; filtOpen('soft'); if (!filt) return { fail: ($('#toast') || {}).textContent || 'не открылся' }; filt.t.vig = 0.5; filtBuild(); requestOverlay();
+        const r = stage.getBoundingClientRect(), m = viewM(), S2 = (x, y) => [r.left + m[0] * x + m[2] * y + m[4], r.top + m[1] * x + m[3] * y + m[5]];
+        out.c = S2(doc.w / 2, doc.h / 2); out.o = S2(doc.w * 0.05, doc.h * 0.05); out.o2 = S2(doc.w * 0.12, doc.h * 0.1); return out; });
+      check(!pre.fail, 'софт-фокус не открылся: ' + pre.fail);
+      await page.mouse.move(pre.o[0], pre.o[1]); await page.waitForTimeout(50);
+      const c1 = await page.evaluate(() => stage.style.cursor);
+      await page.mouse.down(); await page.mouse.move(pre.o2[0], pre.o2[1], { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(50);
+      const noLasso = await page.evaluate(() => !sel && !lassoPts);
+      await page.mouse.move(pre.c[0], pre.c[1]); await page.waitForTimeout(50);
+      const c2 = await page.evaluate(() => stage.style.cursor);
+      const after = await page.evaluate(() => { filtClose(); const c = stage.style.cursor; setTool('brush'); const A = window.__sfA; doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = doc.layers.length - 1; layersChanged(); requestRender(); return c; });
+      check(c1 === 'default', 'курсор при открытом софт-фокусе не обычный: ' + c1);
+      check(noLasso, 'лассо сработало при открытом софт-фокусе');
+      check(c2 === 'move', 'над овалом не курсор перемещения: ' + c2);
+      check(after !== 'default', 'после закрытия курсор не вернулся к инструменту');
   }},
 
   { name: 'Копия для навигации: пустая или сброшенная — пересобирается (№179)', run: async page => {
