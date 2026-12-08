@@ -9086,6 +9086,72 @@ function flatten(scale=1, white){
   x.globalAlpha=1; x.globalCompositeOperation='source-over'; return c;
 }
 const toBlob=(c,type,q)=>new Promise(r=>c.toBlob(r,type,q));
+function jpeg444(px, w, h, q){ // №202: own baseline JPEG — 4:4:4 (colour at full resolution, like Photoshop 7–12), optimized Huffman; browsers' toBlob halves the colour (4:2:0)
+  const ZZ=[0,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,35,42,49,56,57,50,43,36,29,22,15,23,30,37,44,51,58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63];
+  const QL=[16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99];
+  const QC=[17,18,24,47,99,99,99,99,18,21,26,66,99,99,99,99,24,26,56,99,99,99,99,99,47,66,99,99,99,99,99,99].concat(new Array(32).fill(99));
+  q=Math.max(1,Math.min(100,Math.round(q))); const sc=q<50?5000/q:200-2*q;
+  const qt=t=>t.map(v=>Math.max(1,Math.min(255,Math.floor((v*sc+50)/100))));
+  const QT=[qt(QL),qt(QC)];
+  const M=new Float64Array(64); for (let u=0;u<8;u++) for (let x=0;x<8;x++) M[u*8+x]=(u?0.5:0.5*Math.SQRT1_2)*Math.cos((2*x+1)*u*Math.PI/16);
+  const blk=new Float64Array(64), tmp=new Float64Array(64), out=new Int32Array(64);
+  const bw=Math.ceil(w/8), bh=Math.ceil(h/8);
+  function block(bx,by,c,qn){ // level-shifted channel c of block → quantized coefficients in zigzag order
+    for (let y=0;y<8;y++){ const yy=Math.min(h-1,by*8+y); for (let x=0;x<8;x++){ const i=(yy*w+Math.min(w-1,bx*8+x))*4, r=px[i], g=px[i+1], b=px[i+2];
+      blk[y*8+x]= c===0 ? 0.299*r+0.587*g+0.114*b-128 : c===1 ? -0.168736*r-0.331264*g+0.5*b : 0.5*r-0.418688*g-0.081312*b; } }
+    for (let y=0;y<8;y++) for (let u=0;u<8;u++){ let s=0; for (let x=0;x<8;x++) s+=M[u*8+x]*blk[y*8+x]; tmp[y*8+u]=s; }
+    const Q=QT[qn]; for (let v=0;v<8;v++) for (let u=0;u<8;u++){ let s=0; for (let y=0;y<8;y++) s+=M[v*8+y]*tmp[y*8+u]; const n=v*8+u; blk[n]=s/Q[n]; }
+    for (let k=0;k<64;k++) out[k]=Math.round(blk[ZZ[k]]);
+    return out;
+  }
+  const nbits=v=>{ v=v<0?-v:v; let n=0; while(v){ n++; v>>=1; } return n; };
+  function scan(emit){ const pred=[0,0,0];
+    for (let by=0;by<bh;by++) for (let bx=0;bx<bw;bx++) for (let c=0;c<3;c++){ const t=c?1:0, z=block(bx,by,c,t);
+      const d=z[0]-pred[c]; pred[c]=z[0]; const s=nbits(d); emit(t,0,s,s,d);
+      let run=0; for (let k=1;k<64;k++){ const v=z[k]; if (!v){ run++; continue; } while(run>15){ emit(t,1,0xF0,0,0); run-=16; } const s2=nbits(v); emit(t,1,(run<<4)|s2,s2,v); run=0; }
+      if (run) emit(t,1,0,0,0); } }
+  // pass 1 — symbol statistics; tables: [lumDC, lumAC, chrDC, chrAC]
+  const F=[0,1,2,3].map(()=>new Int32Array(257)); scan((t,ac,sym)=>{ F[t*2+ac][sym]++; });
+  function build(freq){ // JPEG Annex K.2: code lengths ≤16, canonical codes
+    freq=Int32Array.from(freq); freq[256]=1; const cs=new Int32Array(257), oth=new Int32Array(257).fill(-1);
+    for(;;){ let v1=-1, v2=-1;
+      for (let i=0;i<257;i++) if (freq[i] && (v1<0 || freq[i]<=freq[v1])) v1=i;
+      for (let i=0;i<257;i++) if (freq[i] && i!==v1 && (v2<0 || freq[i]<=freq[v2])) v2=i;
+      if (v2<0) break; freq[v1]+=freq[v2]; freq[v2]=0;
+      cs[v1]++; while(oth[v1]>=0){ v1=oth[v1]; cs[v1]++; } oth[v1]=v2; cs[v2]++; while(oth[v2]>=0){ v2=oth[v2]; cs[v2]++; } }
+    const bits=new Int32Array(33); for (let i=0;i<257;i++) if (cs[i]) bits[cs[i]]++;
+    for (let i=32;i>16;i--) while(bits[i]>0){ let j=i-2; while(!bits[j]) j--; bits[i]-=2; bits[i-1]++; bits[j+1]+=2; bits[j]--; }
+    let i=16; while(!bits[i]) i--; bits[i]--;
+    const vals=[]; for (let l=1;l<=32;l++) for (let s=0;s<256;s++) if (cs[s]===l) vals.push(s);
+    const code=new Int32Array(256), len=new Int32Array(256); let cd=0, k=0;
+    for (let l=1;l<=16;l++){ for (let n=0;n<bits[l];n++){ code[vals[k]]=cd; len[vals[k]]=l; cd++; k++; } cd<<=1; }
+    return {bits:Array.from(bits.subarray(1,17)), vals, code, len};
+  }
+  const H=F.map(build);
+  let buf=new Uint8Array(Math.max(1<<16, w*h)), p=0;
+  const put=b=>{ if (p>=buf.length){ const nb=new Uint8Array(buf.length*2); nb.set(buf); buf=nb; } buf[p++]=b; };
+  const put16=v=>{ put(v>>8); put(v&255); };
+  put16(0xFFD8); put16(0xFFE0); put16(16); [74,70,73,70,0,1,1,1].forEach(put); put16(72); put16(72); put(0); put(0);
+  put16(0xFFDB); put16(132); for (let t=0;t<2;t++){ put(t); for (let k=0;k<64;k++) put(QT[t][ZZ[k]]); }
+  put16(0xFFC0); put16(17); put(8); put16(h); put16(w); put(3); [[1,0],[2,1],[3,1]].forEach(([id,t])=>{ put(id); put(0x11); put(t); });
+  H.forEach((T,n)=>{ put16(0xFFC4); put16(2+1+16+T.vals.length); put(((n&1)<<4)|(n>>1)); T.bits.forEach(put); T.vals.forEach(put); });
+  put16(0xFFDA); put16(12); put(3); put(1); put(0x00); put(2); put(0x11); put(3); put(0x11); put(0); put(63); put(0);
+  let acc=0, nb=0; const wb=(v,n)=>{ for (let i=n-1;i>=0;i--){ acc=(acc<<1)|((v>>i)&1); if (++nb===8){ put(acc); if (acc===0xFF) put(0); acc=0; nb=0; } } };
+  scan((t,ac,sym,s,v)=>{ const T=H[t*2+ac]; wb(T.code[sym],T.len[sym]); if (s) wb(v<0?v+(1<<s)-1:v, s); });
+  if (nb) wb(0x7F, 8-nb); put16(0xFFD9);
+  return buf.slice(0,p);
+}
+const JPEG_Q=97; // №202: ≈ Photoshop 11–12
+async function jpegBlob(c){ // the flat picture as a Photoshop-grade JPEG (4:4:4), in a worker when possible; the browser's own encoder only as a last resort
+  const d=ctx2(c).getImageData(0,0,c.width,c.height).data, w=c.width, h=c.height;
+  try{ const u8=await new Promise((res,rej)=>{ const W=new Worker(URL.createObjectURL(new Blob([jpeg444.toString()+';self.onmessage=e=>{try{const o=jpeg444(e.data.d,e.data.w,e.data.h,e.data.q);self.postMessage(o,[o.buffer]);}catch(err){self.postMessage(String(err));}};'],{type:'text/javascript'})));
+      const T=setTimeout(()=>{ W.terminate(); rej(new Error('timeout')); },120000);
+      W.onmessage=e=>{ clearTimeout(T); W.terminate(); e.data instanceof Uint8Array ? res(e.data) : rej(new Error(e.data)); }; W.onerror=e=>{ clearTimeout(T); W.terminate(); rej(new Error('worker')); };
+      W.postMessage({d,w,h,q:JPEG_Q}); });
+    return new Blob([u8],{type:'image/jpeg'}); }
+  catch(e){ console.warn('jpeg444 worker → main', e); }
+  try{ return new Blob([jpeg444(d,w,h,JPEG_Q)],{type:'image/jpeg'}); }catch(e){ console.warn('jpeg444 → toBlob', e); return toBlob(c,'image/jpeg',1); }
+}
 /* Big layers are encoded to PNG in a background worker (OffscreenCanvas): on iPad toBlob compresses on the main thread,
    and a 12-megapixel layer froze the brush for a noticeable moment every autosave. Falls back to toBlob. */
 let encW=null, encSeq=0; const encWait=new Map();
@@ -9233,7 +9299,7 @@ async function exportImg(kind){
       return;
     }
     const c=flatten(kind==='png50'?0.5:1, kind==='jpg');
-    const blob=await blobSrgb(await toBlob(c, kind==='jpg'?'image/jpeg':'image/png', 0.95)); // №116: with the sRGB profile
+    const blob=await blobSrgb(kind==='jpg' ? await jpegBlob(c) : await toBlob(c,'image/png')); // №116: with the sRGB profile; №202: JPEG 4:4:4
     busy(false); await saveFile(safeName()+(kind==='png50'?'_preview':'')+(kind==='jpg'?'.jpg':'.png'), blob);
   }catch(err){ console.error(err); busy(false); toast('Экспорт не удался: '+(err.message||'ошибка'),4000); }
 }
@@ -9614,7 +9680,7 @@ async function catsOpenVersion(rel, v){ // a past version — its own document, 
 }
 async function catsBlob(path){ // the document as the file at path: PSD, or a flat PNG / JPEG
   if (/\.ps[db]$/i.test(path)) return new Blob([psdBuffer()]);
-  const jpg=/\.jpe?g$/i.test(path); return await blobSrgb(await toBlob(flatten(1, jpg), jpg?'image/jpeg':'image/png', 0.95)); }
+  const jpg=/\.jpe?g$/i.test(path); const c=flatten(1, jpg); return await blobSrgb(jpg ? await jpegBlob(c) : await toBlob(c,'image/png')); }
 async function catsSave(){
   if (!doc || !doc.pc) return; if (!settle()) return;
   let path=doc.pc.path, base=doc.pc.mtime||0;
@@ -11839,7 +11905,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-08 · №201 Софт-фокус: без инструмента, обычный курсор'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-08 · №202 JPEG как в Фотошопе: цвет 4:4:4, качество ≈ ФШ 11–12'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

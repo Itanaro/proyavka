@@ -1730,6 +1730,19 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Копия для навигации: не так — ' + k);
   }},
 
+  { name: 'JPEG как в Фотошопе: цвет без прореживания (4:4:4), профиль sRGB, картинка читается (№202)', run: async page => {
+      const r = await page.evaluate(async () => {
+        const c = mk(203, 141), x = ctx2(c); for (let i = 0; i < 203; i += 2) { x.fillStyle = i % 4 ? '#e01020' : '#1030e0'; x.fillRect(i, 0, 1, 141); }
+        const blob = await blobSrgb(await jpegBlob(c)), u = new Uint8Array(await blob.arrayBuffer());
+        let sof = -1, icc = false; for (let p = 2; p + 4 < u.length && u[p] === 0xFF; ) { const m = u[p + 1], len = u[p + 2] << 8 | u[p + 3];
+          if (m === 0xC0) sof = p; if (m === 0xE2) icc = true; if (m === 0xDA) break; p += 2 + len; }
+        const samp = sof < 0 ? [] : [u[sof + 11], u[sof + 14], u[sof + 17]];
+        const bm = await createImageBitmap(blob), d = mk(bm.width, bm.height), y = ctx2(d); y.drawImage(bm, 0, 0);
+        const a = y.getImageData(10, 70, 1, 1).data, b = y.getImageData(12, 70, 1, 1).data; // red stripe vs blue stripe one pixel apart
+        return { size: bm.width === 203 && bm.height === 141, s444: samp.join() === '17,17,17', icc, red: a[0] > 180 && a[2] < 90, blue: b[2] > 180 && b[0] < 90 }; });
+      for (const [k, v] of Object.entries(r)) check(v, 'JPEG: не так — ' + k);
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });
