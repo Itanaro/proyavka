@@ -24,6 +24,7 @@ interface IVDM { [PreserveSig] int IsWindowOnCurrentVirtualDesktop(IntPtr h, out
 [ComImport, Guid("aa509086-5ca9-4c25-8f95-589d3c07b48a")] class CVDM {}
 public static class PsW {
   static ITaskbarList tb; static IVDM vdm;
+  public static string Err = "";   // последняя ошибка COM — пишем в журнал
   [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWL(IntPtr h, int i);
   [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWL(IntPtr h, int i, IntPtr v);
   // без кнопки на панели задач: стиль «служебное окно» + убрать кнопку, если уже есть
@@ -34,13 +35,15 @@ public static class PsW {
       long nx = off ? ((ex | 0x80L) & ~0x40000L) : (ex & ~0x80L);
       if (nx != ex) SetWL(h, -20, new IntPtr(nx));
       if (off) tb.DeleteTab(h); else tb.AddTab(h);
-    } catch {}
+    } catch (Exception e) { Err = "панель задач: " + e.Message; }
   }
   // смена стиля доходит до панели задач, только если окно спрятать и показать заново
   public static void Bury(IntPtr h) { NoTab(h, true); ShowWindow(h, 0); ShowWindow(h, 8); NoTab(h, true); }
   public static void Unbury(IntPtr h) { NoTab(h, false); ShowWindow(h, 0); ShowWindow(h, 5); NoTab(h, false); }
-  public static bool OnCurrent(IntPtr h) {
-    try { if (vdm == null) vdm = (IVDM)new CVDM(); int on; return vdm.IsWindowOnCurrentVirtualDesktop(h, out on) == 0 && on != 0; } catch { return false; }
+  // 1 — окно на столе, который она видит; 0 — нет; -1 — не удалось узнать (тогда спрашиваем модуль VirtualDesktop)
+  public static int OnCurrent(IntPtr h) {
+    try { if (vdm == null) vdm = (IVDM)new CVDM(); int on; int hr = vdm.IsWindowOnCurrentVirtualDesktop(h, out on); if (hr != 0) { Err = "стол: 0x" + hr.ToString("X"); return -1; } return on != 0 ? 1 : 0; }
+    catch (Exception e) { Err = "стол: " + e.Message; return -1; }
   }
   public delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
@@ -123,7 +126,7 @@ public static class PsW {
       $i = Get-DesktopIndex -Desktop $cur
       if ((Get-DesktopCount) -lt 2) { [void](New-Desktop); Set-Content -Path $mark -Value ((Get-DesktopCount) - 1) }
       $d2 = Get-Desktop -Index $(if ($i -eq 1) { 0 } else { 1 })
-      foreach ($h in [PsW]::Of($running.Id)) { try { Move-Window -Desktop $d2 -Hwnd $h | Out-Null } catch {}; [PsW]::Bury($h) }
+      foreach ($h in [PsW]::Of($running.Id)) { [PsW]::Bury($h); try { Move-Window -Desktop $d2 -Hwnd $h | Out-Null } catch {} }  # после скрыть/показать Windows кладёт окно на текущий стол — переносим уже потом
       if (Test-Path $shownF) { Remove-Item $shownF -Force }
       L 'спрятала Фотошоп на второй стол'
     }
@@ -208,7 +211,8 @@ public static class PsW {
   try { $w = [int](Get-Content $watchF -Raw -ErrorAction Stop); if ($w -ne $PID -and (Get-Process -Id $w -ErrorAction SilentlyContinue)) { L 'сторож уже работает'; exit 0 } } catch {}
   Set-Content -Path $watchF -Value $PID
   if ($moved.Count -ge 1 -and (Test-Path $shownF)) { Remove-Item $shownF -Force }   # только что запущенный — спрятан
-  $n = 0; $buried = @{}
+  L ('сторож запущен (PID ' + $PID + ')')
+  $n = 0; $buried = @{}; $lastErr = ''
   $i2 = Get-DesktopIndex -Desktop $d2
   while ($true) {
     if (-not (Get-Process -Id $running.Id -ErrorAction SilentlyContinue)) { break }
@@ -218,13 +222,16 @@ public static class PsW {
         $r = [PsW]::Root($h)
         [PsW]::NoFlash($h)
         if (-not $buried.ContainsKey([string]$r)) { [PsW]::Bury($r); $buried[[string]$r] = 1 } else { [PsW]::NoTab($r, $true) }
-        if ([PsW]::OnCurrent($r)) {   # окно на том столе, который она сейчас видит
+        $oc = [PsW]::OnCurrent($r)
+        if ($oc -lt 0) { try { $oc = $(if (Test-CurrentDesktop -Desktop (Get-DesktopFromWindow -Hwnd $r)) { 1 } else { 0 }) } catch { $oc = 0 } }
+        if ($oc -eq 1) {   # окно на том столе, который она сейчас видит
           try {
             if ((Get-DesktopIndex -Desktop (Get-CurrentDesktop)) -ne $i2) { Move-Window -Desktop $d2 -Hwnd $r | Out-Null; $n++; if ($n -le 20) { L 'сторож: окно Фотошопа вылезло к тебе — убрала' } }
           } catch {}
         }
       }
     }
+    if ([PsW]::Err -and [PsW]::Err -ne $lastErr) { $lastErr = [PsW]::Err; L ('сторож: ' + $lastErr) }
     Start-Sleep -Milliseconds 150
   }
   L 'сторож: Фотошоп закрыт'
