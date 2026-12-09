@@ -1877,6 +1877,20 @@ const steps = [
       check(!r.after.xf && !r.after.sel, 'после трансформа осталось выделение или рамка');
   }},
 
+  { name: '«Глубина» — в «Фильтре», на левой панели её нет; переключается со «Светом» (№215)', run: async page => {
+      await page.evaluate(() => { const w = 60, h = 80, near = new Float32Array(w * h).fill(0.5);
+        depthMap = { w, h, w0: doc.w, h0: doc.h, near, ver: 9213, key: contentVer + '|-1' }; setTool('brush'); });
+      const r0 = await page.evaluate(() => ({ rail: Object.values(TOOL_GROUPS).some(g => g.items.some(i => i[0] === 'depth')),
+        item: !!$('#filtmenu [data-f="depth"]') }));
+      check(!r0.rail, '«Глубина» осталась в группе на левой панели'); check(r0.item, 'в «Фильтре» нет «Глубина…»');
+      await page.evaluate(() => { $('#bFilt').click(); $('#filtmenu [data-f="depth"]').click(); });
+      await until(page, () => !!dep && S.tool === 'depth', null, 5000, '«Фильтр → Глубина…» открыл панель глубины');
+      const r = await page.evaluate(async () => { const m1 = dep.t.mode; $('#filtLight').click(); await new Promise(r => setTimeout(r, 50));
+        const m2 = dep.t.mode; depthMenuOpen(); await new Promise(r => setTimeout(r, 50)); const m3 = dep.t.mode; setTool('brush'); return { m1, m2, m3, closed: !dep }; });
+      check(r.m1 !== 'light' && r.m2 === 'light' && r.m3 === 'sel', 'режимы глубина/свет: ' + JSON.stringify(r));
+      check(r.closed, 'панель глубины не закрылась при смене инструмента');
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });
