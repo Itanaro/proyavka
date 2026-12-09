@@ -111,6 +111,36 @@ const steps = [
       check(r.back, 'Ctrl+Z не вернул слои и обтравленную коррекцию');
   }},
 
+  { name: 'Ctrl+E и «Слить видимые» на любой коррекции: впекается в слой ниже — и из группы, и через другую коррекцию', run: async page => {
+      const r = await page.evaluate(() => {
+        const set = { curves: a => { a.rgb = [{input:0,output:0},{input:128,output:200},{input:255,output:255}]; }, levels: a => { a.rgb.midtoneInput = 2; },
+          hue: a => { a.master.saturation = -100; }, balance: a => { a.midtones.cyanRed = 100; }, gmap: () => {}, selc: a => { a.reds.c = 100; } };
+        const out = [];
+        for (const t of Object.keys(set)) for (const mode of ['plain', 'group', 'chain']) {
+          const n0 = doc.layers.length;
+          const P = newLayer('Рабочий'); P.ctx.fillStyle = '#c04020'; P.ctx.fillRect(0, 0, 400, 400); insertLayer(P, doc.layers.length);
+          let B = null; if (mode === 'chain') { B = newAdj('curves', 'Между'); insertLayer(B, doc.layers.length); }
+          const A = newAdj(t); set[t](A.adj); insertLayer(A, doc.layers.length);
+          if (mode === 'group') { doc.pick = null; doc.active = doc.layers.indexOf(A); makeGroup(); }
+          doc.pick = null; doc.active = doc.layers.indexOf(A); mergeDown();
+          const px = [...P.ctx.getImageData(10, 10, 1, 1).data], gone = !doc.layers.includes(A), act = AL() === P, keepB = !B || doc.layers.includes(B);
+          undo(); const back = doc.layers.includes(A) && P.ctx.getImageData(10, 10, 1, 1).data[0] === 192;
+          doc.layers.length = n0; doc.active = n0 - 1; doc.pick = null; clearHistory(); layersChanged(); const clean = true; // 18 слияний во весь кадр — история не должна съесть память следующих шагов
+          out.push({ t, mode, ok: gone && act && keepB && back && clean && (px[0] !== 192 || px[1] !== 64 || px[2] !== 32), px, gone, act, keepB, back, clean });
+        }
+        // «Слить видимые»: один обычный слой + коррекция над ним — тоже сливаются (её скрин: «меньше двух»)
+        const n0 = doc.layers.length, vis0 = doc.layers.map(x => x.visible); doc.layers.forEach(x => x.visible = false);
+        const P = newLayer('Один'); P.ctx.fillStyle = '#c04020'; P.ctx.fillRect(0, 0, 400, 400); insertLayer(P, doc.layers.length);
+        const A = newAdj('hue'); A.adj.master.saturation = -100; insertLayer(A, doc.layers.length);
+        doc.active = doc.layers.indexOf(P); mergeVisible();
+        const M = AL(), px = [...M.ctx.getImageData(10, 10, 1, 1).data];
+        out.push({ t: 'mergeVisible', ok: !doc.layers.includes(A) && !isAdj(M) && px[0] === px[1] && px[1] === px[2], px });
+        undo(); doc.layers.length = n0; doc.layers.forEach((x, i) => x.visible = vis0[i]); doc.active = n0 - 1; clearHistory(); layersChanged();
+        return out; });
+      const bad = r.filter(x => !x.ok);
+      check(!bad.length, 'коррекция не впеклась: ' + JSON.stringify(bad));
+  }},
+
   { name: 'Ctrl+T: стрелки двигают слой на 1 px (Shift — на 10), на айпаде — кнопки', run: async (page, T) => {
       await page.evaluate(() => { const L = newLayer('Сдвиг'); L.ctx.fillStyle = '#0f0'; L.ctx.fillRect(100, 100, 50, 50); insertLayer(L, doc.active + 1); beginTransform(); });
       check(await page.evaluate(() => !!xf), 'трансформ не начался');

@@ -7435,14 +7435,11 @@ function mergeDown(){
   if (isGroup(AL())){ mergeGroup(); return; }
   const i=doc.active; if(i<1){ toast('Ниже нет слоя'); return; }
   const up=doc.layers[i], lo=doc.layers[i-1];
+  if (up.kind==='adj') return adjMergeDown(i);
   if (isGroup(lo)){ toast('Ниже группа — слить с ней нельзя'); return; }
   if (lo.kind==='adj'){ toast('Ниже корректирующий слой — слить с ним нельзя'); return; }
   if (lo.parent!==up.parent){ toast('Это нижний слой в группе — ниже слить не с чем'); return; }
   const before=grab(lo.canvas,{x:0,y:0,w:doc.w,h:doc.h});
-  if (up.kind==='adj'){ if (up.visible) adjComposite(lo.ctx, up, {}); // the correction is baked into the layer below
-    const px=pxEntry(lo.canvas,0,0,doc.w,doc.h,before); doc.layers.splice(i,1); doc.active=i-1; doc.editMask=false;
-    pushHist(compound(px,{undo(){doc.layers.splice(i,0,up);doc.active=i;},redo(){doc.layers.splice(i,1);doc.active=i-1;}}));
-    lo.dirty=true; thumbSoon(lo); layersChanged(); requestRender(); toast('Коррекция впечатана в слой',1400); return; }
   const lm=lo.mask; // №166: the lower layer's mask is applied on the way (as Photoshop does) — no «apply it first»; a switched-off mask just goes
   if (lm){ if (lm.enabled){ lo.ctx.save(); lo.ctx.globalCompositeOperation='destination-in'; lo.ctx.drawImage(lm.canvas,0,0); lo.ctx.restore(); } lo.mask=null; }
   let src=up.canvas;
@@ -7453,6 +7450,23 @@ function mergeDown(){
   doc.layers.splice(i,1); doc.active=i-1; doc.editMask=false;
   pushHist(compound(px,{undo(){doc.layers.splice(i,0,up);doc.active=i;if(lm)lo.mask=lm;},redo(){doc.layers.splice(i,1);doc.active=i-1;if(lm)lo.mask=null;}}));
   lo.dirty=true; thumbSoon(lo); layersChanged(); requestRender();
+}
+/* №207: Ctrl+E on an adjustment layer — the correction is baked into the nearest ordinary layer under it,
+   even when it is the bottom layer of a group (e.g. «✦ …» of «Правка словами») or other corrections lie between */
+function adjMergeDown(i){
+  const up=doc.layers[i]; let k=i-1, skipped=0;
+  for (; k>=0; k--){ const y=doc.layers[k];
+    if (isAdj(y)){ skipped++; continue; }
+    if (isGroup(y)){ toast('Ниже коррекции — группа «'+y.name+'»: выдели слой, в который слить, Ctrl+клик, и Ctrl+E',3200); return; }
+    break; }
+  if (k<0){ toast('Ниже нет обычного слоя — коррекцию некуда впечатать',2400); return; }
+  const lo=doc.layers[k], before=grab(lo.canvas,{x:0,y:0,w:doc.w,h:doc.h});
+  if (up.visible) adjComposite(lo.ctx, up, {}); // the correction is baked into that layer
+  const px=pxEntry(lo.canvas,0,0,doc.w,doc.h,before);
+  doc.layers.splice(i,1); doc.active=doc.layers.indexOf(lo); doc.editMask=false; doc.pick=null;
+  pushHist(compound(px,{undo(){doc.layers.splice(i,0,up);doc.active=i;},redo(){doc.layers.splice(i,1);doc.active=doc.layers.indexOf(lo);}}));
+  lo.dirty=true; thumbSoon(lo); layersChanged(); requestRender();
+  toast('«'+up.name+'» впечатана в «'+lo.name+'»'+(skipped?' · коррекции между ними остались как были':''),skipped?2600:1600);
 }
 function clearLayer(){
   if (isGroup(AL()) && !(doc.editMask && AL().mask)){ ungroup(); return; }
@@ -11740,7 +11754,7 @@ function selCutToLayer(){ // Ctrl+Shift+J: the selected part moves to a new laye
   ins(); pushHist(compound(e1,{undo:rem, redo:ins, bytes:doc.w*doc.h*4})); src.dirty=true; thumbSoon(src); layersChanged(); requestRender(); toast('Вырезано на новый слой',1200); }
 function mergeVisible(){ // Ctrl+Shift+E (Photoshop «Merge Visible»): every visible layer becomes one; hidden layers stay as they were
   const vis=doc.layers.filter(x=>!isGroup(x) && shown(x)), px=vis.filter(x=>x.kind!=='adj');
-  if (px.length<2){ toast('Видимых слоёв меньше двух — сливать нечего'); return; }
+  if (vis.length<2 || !px.length){ toast(px.length ? 'Видимых слоёв меньше двух — сливать нечего' : 'Среди видимых нет обычного слоя — коррекцию некуда впечатать',2200); return; } // №207: one picture + its correction is enough
   const a=AL(), nameL = !isGroup(a) && a.kind!=='adj' && shown(a) ? a : px[px.length-1], topIdx=doc.layers.indexOf(vis[vis.length-1]);
   const M=newLayer(nameL.name); M.ctx.drawImage(compositeRegion({x:0,y:0,w:doc.w,h:doc.h}, doc.w, doc.h),0,0);
   const n=vis.length, kept=doc.layers.filter(x=>!isGroup(x) && !shown(x)).length;
@@ -12022,7 +12036,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-09 · №206 F2 при открытой панели AI Edit'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-09 · №207 Слияние корректирующих слоёв'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
