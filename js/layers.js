@@ -724,7 +724,7 @@ $('#lyMerge').onclick=mergeDown;
   for (const ev of ['pointerup','pointerleave','pointercancel']) b.addEventListener(ev,stop);
   b.addEventListener('contextmenu',e=>{ if (fired||t) e.preventDefault(); });
   b._lpFired=()=>{ const f=fired; fired=false; return f; };
-  setTimeout(()=>{ b.title = IS_DESK ? 'Alt+клик — чёрная маска (скрыть всё / скрыть выделенное)' : 'Долгое нажатие — чёрная маска'; },0); }
+  setTimeout(function tt(){ if (typeof IS_DESK==='undefined') return void setTimeout(tt,50); b.title = IS_DESK ? 'Alt+клик — чёрная маска (скрыть всё / скрыть выделенное)' : 'Долгое нажатие — чёрная маска'; },0); }
 $('#lyMask').onclick=e=>{ if ($('#lyMask')._lpFired()) return; if(!AL().mask){ toggleMask(e.altKey); return; } if (!$('#lyCtx').hidden && $('#lyCtx .aih[data-mm]')){ $('#lyCtx').hidden=true; return; } openMaskMenu(0,0,e.currentTarget); };
 function openMaskMenu(x, y, anchor){ // №152: a compact menu at the mask (was a full-screen window); «Применить к слою» first
   const L=AL(); if (!L || !L.mask) return; const onMask=doc.editMask, g=isGroup(L), m=$('#lyCtx'); m.textContent='';

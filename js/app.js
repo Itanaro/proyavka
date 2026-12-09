@@ -1654,6 +1654,8 @@ async function storeReport(){
   try{ rows.push(['Документов в памяти', String((await libGet()).length)]); }catch(_){ rows.push(['Документов в памяти','нет доступа']); }
   try{ const tr=JSON.parse(localStorage.getItem('proyavka.trail')||'[]'); if(tr.length) rows.push(['Последние перезапуски', tr.slice(-5).join('\n')]); }catch(_){}
   for (const [k,t] of [['proyavka.errors','Последние ошибки'],['proyavka.boot','Этапы запуска']]){ try{ const a=JSON.parse(localStorage.getItem(k)||'[]'); if(a.length) rows.push([t, a.slice(-6).join('\n')]); }catch(_){} }
+  try{ const G=fglGet(); rows.push(['Фильтры на видеокарте', G ? (G.soft?'нет — видеокарта программная, считает процессор':'да')+(G.ren?' · '+G.ren:'') : 'нет — считает процессор']);
+       const a=JSON.parse(localStorage.getItem('proyavka.fspeed')||'[]'); if (a.length) rows.push(['Последние фильтры', a.join('\n')]); }catch(_){}
   rows.push(['Сейчас в памяти документа', '≈'+(doc?memMB():0)+' МБ']);
   dialog(`<h3>Проверка памяти</h3><p>Открой это окно, закрой Проявку, открой снова и загляни сюда ещё раз. Если счётчик открытий опять 1 — Safari стирает память этой страницы при закрытии.</p>
     <dl class="gest">${rows.map(r=>`<dt>${escapeHtml(r[0])}</dt><dd>${escapeHtml(r[1])}</dd>`).join('')}</dl>`, [['Закрыть',null,true]]);

@@ -889,7 +889,8 @@ function boxH(a,b,W,H,r){ if(r<1){ b.set(a); return; } const iarr=1/(2*r+1);
 function boxV(a,b,W,H,r){ if(r<1){ b.set(a); return; } const iarr=1/(2*r+1);
   for (let x=0;x<W;x++){ let acc=(r+1)*a[x]; for(let i=1;i<=r;i++) acc+=a[Math.min(i,H-1)*W+x];
     for (let y=0;y<H;y++){ b[y*W+x]=acc*iarr; acc+=a[Math.min(y+r+1,H-1)*W+x]-a[Math.max(y-r,0)*W+x]; } } }
-function gauss(f,W,H,sigma){ if(sigma<0.3) return f; const t=new Float32Array(f.length); for (const r of boxesForGauss(sigma)){ const ri=Math.round(r); boxH(f,t,W,H,ri); boxV(t,f,W,H,ri); } return f; }
+function gauss(f,W,H,sigma){ if(sigma<0.3) return f; if (W*H>=250000 && f instanceof Float32Array && typeof gaussGL==='function' && gaussGL(f,W,H,sigma)) return f; // №218 big ones on the video card
+  const t=new Float32Array(f.length); for (const r of boxesForGauss(sigma)){ const ri=Math.round(r); boxH(f,t,W,H,ri); boxV(t,f,W,H,ri); } return f; }
 function edt2d(g,W,H){ // g: 0 at features, big elsewhere -> squared distance
   const n=Math.max(W,H), f=new Float32Array(n), d=new Float32Array(n), v=new Int32Array(n), z=new Float32Array(n+1), INF=1e20;
   const pass=(len)=>{ let k=0; v[0]=0; z[0]=-INF; z[1]=INF;

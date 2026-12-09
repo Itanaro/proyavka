@@ -668,6 +668,134 @@ function noiseSepOn(f){ // the grain goes onto a 50 % grey layer in Overlay righ
 function noiseSepOff(f, quiet){ const T=f.temp; if (!T) return; const i=doc.layers.indexOf(T); if (i>=0) doc.layers.splice(i,1); doc.active=Math.max(0, doc.layers.indexOf(f.layer));
   f.temp=null; f.srcC=f.layC; if (NGL.owner===f) NGL.owner=null; if (!quiet && filt===f) filtPreview(); layersChanged(); requestRender(); }
 function noiseFree(){ const G=NGL; if (!G.gl) return; G.owner=null; if (G.canvas.width*G.canvas.height>4e6){ G.canvas.width=G.canvas.height=1; const gl=G.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,G.tSrc); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4)); } }
+/* ============ №218 Гаусс, Резкость, Софт-фокус и gauss() на видеокарте ============
+   The very same arithmetic as the processor path — three box passes (boxesForGauss: same radii, same clamp at the edges),
+   then the same per-pixel formulas — so the picture is the same (±1 level from rounding), only ~50–100× faster.
+   Float textures need EXT_color_buffer_float; without it (or on any error / lost context) everything quietly runs on the
+   processor as before. Big jobs go in bands (filtApply) so the video memory stays bounded; textures live only for one call
+   (a live preview keeps one set of its own size until the panel closes — fglFree). */
+const FGL={}, FGL_MIN=40000, GAUSS_GPU_MIN=250000; var FILT_GPU=true; // FILT_GPU=false — everything on the processor (tests compare both)
+function fglGet(){
+  if (FGL.failed) return null; if (FGL.gl) return FGL;
+  try{
+    const c=document.createElement('canvas'); c.width=c.height=1;
+    const gl=c.getContext('webgl2',{premultipliedAlpha:false, antialias:false, alpha:true, depth:false, stencil:false, preserveDrawingBuffer:false});
+    if (!gl) throw new Error('no webgl2');
+    if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('no float render targets');
+    const sh=(type,src)=>{ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    const VS=sh(gl.VERTEX_SHADER, `#version 300 es
+in vec2 p; void main(){ gl_Position=vec4(p,0.0,1.0); }`);
+    const HEAD=`#version 300 es
+precision highp float; precision highp int; precision highp sampler2D; precision highp usampler2D;
+out vec4 o;
+`;
+    const prog=src=>{ const pr=gl.createProgram(); gl.attachShader(pr,VS); gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,HEAD+src)); gl.bindAttribLocation(pr,0,'p'); gl.linkProgram(pr);
+      if (!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr)); const u={}; return {pr, u:n=>(n in u)?u[n]:(u[n]=gl.getUniformLocation(pr,n))}; };
+    const P={
+      // premultiplied channels like filtProcess: rgb·a/255, alpha 0..255
+      prep: prog(`uniform usampler2D src;
+void main(){ vec4 c=vec4(texelFetch(src,ivec2(gl_FragCoord.xy),0)); o=vec4(c.rgb*(c.a/255.0), c.a); }`),
+      // one box pass: the mean of 2r+1 neighbours along dir, the edge pixel repeated beyond the border (as boxH / boxV)
+      box: prog(`uniform sampler2D t; uniform int r; uniform ivec2 dir, size;
+void main(){ ivec2 q=ivec2(gl_FragCoord.xy), hi=size-1; vec4 s=vec4(0.0);
+  for (int i=-r;i<=r;i++) s+=texelFetch(t, clamp(q+dir*i, ivec2(0), hi), 0);
+  o=s/float(2*r+1); }`),
+      // the per-pixel part of filtProcess / softProcess; out: bytes as Uint8ClampedArray would round them (half to even)
+      fin: prog(`uniform usampler2D src, wt; uniform sampler2D bl; uniform int kind, hasW;
+uniform float amt, thr, am, gl, vg, vgEl, rsp, cx, cy, rx, ry, mr, mg, mb, sat, sa, tc; uniform vec3 geo;
+float B(float v){ return (clamp(roundEven(v),0.0,255.0)+0.25)/255.0; }
+void main(){ ivec2 q=ivec2(gl_FragCoord.xy); vec4 d=vec4(texelFetch(src,q,0)); float k = hasW==1 ? float(texelFetch(wt,q,0).r)/255.0 : 1.0;
+  if (k<0.004){ o=vec4(B(d.r),B(d.g),B(d.b),B(d.a)); return; }
+  vec4 b=texelFetch(bl,q,0);
+  if (kind==0){ float a=b.a, ia=a>0.5?255.0/a:0.0; vec4 n=d+(vec4(b.rgb*ia, a)-d)*k; o=vec4(B(n.r),B(n.g),B(n.b),B(n.a)); return; }
+  if (d.a==0.0){ o=vec4(B(d.r),B(d.g),B(d.b),0.0); return; }
+  float ia=255.0/d.a; vec3 ch=d.rgb*(d.a/255.0);
+  if (kind==1){ vec3 n=d.rgb; for (int c=0;c<3;c++){ float v=ch[c], df=v-b[c]; if (abs(df*ia)<thr) continue; float nv=clamp((v+amt*df)*ia,0.0,255.0); n[c]=d[c]+(nv-d[c])*k; }
+    o=vec4(B(n.r),B(n.g),B(n.b),B(d.a)); return; }
+  vec3 c=ch*ia;
+  if (b.a>0.5){ vec3 br=min(vec3(255.0), b.rgb*(255.0/b.a)); c+=(br-c)*am;
+    if (gl>0.0){ float lb=dot(br,vec3(0.299,0.587,0.114))/255.0, x=(lb-0.4)/0.6, h=lb<=0.4?0.0:lb>=1.0?1.0:x*x*(3.0-2.0*x), qq=h*gl/255.0; c=255.0-(255.0-c)*(1.0-br*qq); } }
+  if (vg>0.0){ float x=(geo.x+(gl_FragCoord.x)*geo.z-cx)/rx, y=(geo.y+(gl_FragCoord.y)*geo.z-cy)/ry, rr=sqrt(x*x+y*y);
+    float qv = vgEl>0.5 ? (rsp>0.001 && rr>1.0 ? min(1.0,(rr-1.0)/rsp) : 0.0) : min(1.0,rr*0.7071); c*=1.0-vg*qv*qv*(1.6-0.6*qv); }
+  if (tc>0.5){ float L0=dot(c,vec3(0.299,0.587,0.114)); c*=vec3(mr,mg,mb); float L1=dot(c,vec3(0.299,0.587,0.114)); if (L1>0.001) c*=L0/L1;
+    if (sa!=0.0) c=L0+(c-L0)*sat; }
+  vec3 n=d.rgb+(clamp(c,0.0,255.0)-d.rgb)*k; o=vec4(B(n.r),B(n.g),B(n.b),B(d.a)); }`),
+    };
+    const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT,1); gl.pixelStorei(gl.PACK_ALIGNMENT,1);
+    const fb=gl.createFramebuffer();
+    c.addEventListener('webglcontextlost', e=>{ e.preventDefault(); gpuNote('видеочасть сброшена (WebGL: фильтры)'); FGL.gl=null; FGL.set=null; });
+    let ren=''; try{ ren=String(gl.getParameter(gl.RENDERER)||''); const x=gl.getExtension('WEBGL_debug_renderer_info'); if (x) ren=String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL)||ren); }catch(_){}
+    // a software «video card» (SwiftShader, llvmpipe) is slower than the processor path for big radii — then the processor works (tests force it)
+    Object.assign(FGL,{gl, canvas:c, P, fb, max:gl.getParameter(gl.MAX_TEXTURE_SIZE), set:null, ren, soft:/swiftshader|llvmpipe|softpipe|software|basic render/i.test(ren)}); return FGL;
+  }catch(e){ console.warn('filters: no float WebGL2, processor path', e); FGL.failed=true; return null; }
+}
+function fglTex(G, ifmt, fmt, type, W, H, data){ const gl=G.gl, t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+  for (const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
+  gl.texImage2D(gl.TEXTURE_2D,0,ifmt,W,H,0,fmt,type,data||null); return t; }
+function fglFree(){ const G=FGL, s=G.set; G.set=null; if (!G.gl || !s) return; for (const k of ['A','Bt','src','wt','out']) if (s[k]) G.gl.deleteTexture(s[k]); }
+function fglSet(G, W, H, rgba, keep){ // working textures of this size: two float ping-pong targets (+ bytes in / out for the filters)
+  const gl=G.gl; let s=G.set;
+  if (s && (s.W!==W || s.H!==H || s.rgba!==rgba)){ fglFree(); s=null; }
+  if (!s){ const F = rgba ? gl.RGBA32F : gl.R32F, f = rgba ? gl.RGBA : gl.RED;
+    s={W, H, rgba, A:fglTex(G,F,f,gl.FLOAT,W,H), Bt:fglTex(G,F,f,gl.FLOAT,W,H)};
+    if (rgba){ s.src=fglTex(G,gl.RGBA8UI,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,W,H); s.wt=fglTex(G,gl.R8UI,gl.RED_INTEGER,gl.UNSIGNED_BYTE,W,H); s.out=fglTex(G,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,W,H); }
+    G.set=s; }
+  s.keep=keep; return s; }
+function fglDraw(G, P, target){ const gl=G.gl; gl.bindFramebuffer(gl.FRAMEBUFFER,G.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,target,0);
+  gl.useProgram(P.pr); gl.drawArrays(gl.TRIANGLES,0,3); }
+function fglBlur(G, s, sigma){ // s.A → three box passes (H then V each) → s.A
+  const gl=G.gl, P=G.P.box; gl.useProgram(P.pr); gl.uniform1i(P.u('t'),0); gl.uniform2i(P.u('size'),s.W,s.H); gl.viewport(0,0,s.W,s.H); gl.activeTexture(gl.TEXTURE0);
+  if (sigma<0.3) return;
+  for (const r of boxesForGauss(sigma)){ const ri=Math.round(r); if (ri<1) continue;
+    for (const [dx,dy,from,to] of [[1,0,s.A,s.Bt],[0,1,s.Bt,s.A]]){ gl.useProgram(P.pr); gl.uniform1i(P.u('r'),ri); gl.uniform2i(P.u('dir'),dx,dy); gl.bindTexture(gl.TEXTURE_2D,from); fglDraw(G,P,to); } } }
+function fglOk(G){ const gl=G.gl; if (gl.isContextLost()) { FGL.gl=null; FGL.set=null; return false; } return true; }
+// filtProcess on the video card: d (RGBA bytes) rewritten in place. false = not done, the caller does it on the processor.
+function filtGL(d, W, H, kind, t, sig, wts, geo, keep){
+  if (W*H<FGL_MIN || !FILT_GPU) return false;
+  const G=fglGet(); if (!G || W>G.max || H>G.max || (G.soft && FILT_GPU!=='force')) return false;
+  try{
+    const gl=G.gl, s=fglSet(G,W,H,true,keep);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,s.src); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,W,H,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,new Uint8Array(d.buffer,d.byteOffset,W*H*4));
+    if (wts){ const w8=new Uint8Array(W*H); for (let i=0;i<w8.length;i++) w8[i]=Math.round(wts[i]*255); gl.bindTexture(gl.TEXTURE_2D,s.wt); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,W,H,gl.RED_INTEGER,gl.UNSIGNED_BYTE,w8); }
+    gl.viewport(0,0,W,H);
+    const Pp=G.P.prep; gl.useProgram(Pp.pr); gl.uniform1i(Pp.u('src'),0); gl.bindTexture(gl.TEXTURE_2D,s.src); fglDraw(G,Pp,s.A);
+    fglBlur(G,s,sig);
+    const F=G.P.fin; gl.useProgram(F.pr);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,s.src); gl.uniform1i(F.u('src'),0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,s.A); gl.uniform1i(F.u('bl'),1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,s.wt); gl.uniform1i(F.u('wt'),2);
+    gl.uniform1i(F.u('hasW'), wts?1:0); gl.uniform1i(F.u('kind'), kind==='blur'?0:kind==='sharp'?1:2);
+    if (kind==='sharp'){ gl.uniform1f(F.u('amt'), t.amt*2.5); gl.uniform1f(F.u('thr'), t.thr*40); }
+    if (kind==='soft'){ const p=softParams(t); geo=geo||{ox:0,oy:0,s:1};
+      gl.uniform1f(F.u('am'),p.am); gl.uniform1f(F.u('gl'),p.gl); gl.uniform1f(F.u('vg'),p.vg); gl.uniform1f(F.u('vgEl'),p.el?1:0); gl.uniform1f(F.u('rsp'),p.rsp);
+      gl.uniform1f(F.u('cx'),p.cx); gl.uniform1f(F.u('cy'),p.cy); gl.uniform1f(F.u('rx'),p.rx); gl.uniform1f(F.u('ry'),p.ry);
+      gl.uniform1f(F.u('mr'),p.mr); gl.uniform1f(F.u('mg'),p.mg); gl.uniform1f(F.u('mb'),p.mb); gl.uniform1f(F.u('sat'),p.sat); gl.uniform1f(F.u('sa'),p.sa);
+      gl.uniform1f(F.u('tc'), (p.tk||p.tn||p.sa)?1:0); gl.uniform3f(F.u('geo'), geo.ox, geo.oy, geo.s); }
+    fglDraw(G,F,s.out); if (!fglOk(G)) return false;
+    gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(d.buffer,d.byteOffset,W*H*4));
+    gl.activeTexture(gl.TEXTURE0);
+    if (!keep) fglFree(); G.used=true; return true;
+  }catch(e){ console.warn('filters on the video card failed, processor path', e); fglFree(); return false; }
+}
+// gauss() for big single-channel arrays: same box passes on the video card; false = not done (the processor does it)
+function gaussGL(f, W, H, sigma){
+  if (W*H<GAUSS_GPU_MIN || !FILT_GPU) return false;
+  const G=fglGet(); if (!G || W>G.max || H>G.max || (G.soft && FILT_GPU!=='force')) return false;
+  try{
+    const gl=G.gl, keepSet=G.set && G.set.keep ? G.set : null; if (keepSet) G.set=null; // a live preview's textures stay as they are
+    const s=fglSet(G,W,H,false,false);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,s.A); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,W,H,gl.RED,gl.FLOAT,f);
+    fglBlur(G,s,sigma);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,G.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,s.A,0);
+    if (!fglOk(G)){ if (keepSet) G.set=keepSet; return false; }
+    if (gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT)===gl.RED && gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE)===gl.FLOAT) gl.readPixels(0,0,W,H,gl.RED,gl.FLOAT,f);
+    else { const rows=Math.max(1,Math.floor(4194304/W)), tmp=new Float32Array(W*rows*4);
+      for (let y=0;y<H;y+=rows){ const h=Math.min(rows,H-y); gl.readPixels(0,y,W,h,gl.RGBA,gl.FLOAT,tmp); const o=y*W; for (let i=0;i<W*h;i++) f[o+i]=tmp[i*4]; } }
+    fglFree(); if (keepSet) G.set=keepSet; return true;
+  }catch(e){ console.warn('gauss on the video card failed, processor path', e); fglFree(); return false; }
+}
 /* ============ layer filters: Gaussian blur and unsharp mask on the whole layer (or the selection on it) ============ */
 let filt=null, filtRaf=0;
 const FILT_DEF={blur:{r:0.25}, sharp:{amt:0.5, r:0.2, thr:0}, lens:{r:0.35, bright:0.45, thr:0.7, blades:0, grain:0, cat:0}, noise:{amt:noiseT(10), dist:'g', mono:false, size:0, seed:1, sep:false},
@@ -675,7 +803,8 @@ const FILT_DEF={blur:{r:0.25}, sharp:{amt:0.5, r:0.2, thr:0}, lens:{r:0.35, brig
 const SOFT_KEYS=['amt','r','glow','temp','tint','sat','vig'];
 const lensPx = r => 1+r*r*0.035*Math.max(doc.w,doc.h);
 const filtSigma = (kind,t) => kind==='blur' ? 0.3+t.r*t.r*60 : kind==='soft' ? 1+t.r*t.r*150 : 0.4+t.r*4;        // px at full size
-function filtProcess(d, W, H, kind, t, sig, wts, geo){ // RGBA bytes in place; wts: per-pixel blend (selection), null = 1
+function filtProcess(d, W, H, kind, t, sig, wts, geo, keep){ // RGBA bytes in place; wts: per-pixel blend (selection), null = 1
+  if (filtGL(d, W, H, kind, t, sig, wts, geo, keep)) return; // №218 the video card; the same picture
   const N=W*H, ch=[0,1,2,3].map(()=>new Float32Array(N));
   for (let i=0;i<N;i++){ const a=d[i*4+3]/255; ch[0][i]=d[i*4]*a; ch[1][i]=d[i*4+1]*a; ch[2][i]=d[i*4+2]*a; ch[3][i]=d[i*4+3]; }
   if (kind==='blur'){ const bl=ch.map(f=>gauss(Float32Array.from(f),W,H,sig));
@@ -692,8 +821,8 @@ function filtProcess(d, W, H, kind, t, sig, wts, geo){ // RGBA bytes in place; w
    Температура / Оттенок / Насыщенность — colour of the result, brightness kept (like «Фотофильтр» with «Сохранить свечение»).
    Виньетка — a very soft darkening of the frame's edges around the document centre (her huge 5 % black brush, blurred again):
    no visible ring, it starts right from the centre and reaches at most −50 % in the corners. geo maps the piece to document pixels. */
-function softProcess(d,N,ch,W,H,t,sig,wts,geo){
-  const bl=ch.map(f=>gauss(Float32Array.from(f),W,H,sig)), am=t.amt*0.8, gl=t.glow*1.1,
+function softParams(t){ // №218 shared by the processor and the video card
+  const am=t.amt*0.8, gl=t.glow*1.1,
     tk=(t.temp-0.5)*2, tn=(t.tint-0.5)*2, sa=(t.sat-0.5)*2,
     mr=(1+0.2*tk)*(1+0.05*tn), mg=(1+0.03*tk)*(1-0.12*tn), mb=(1-0.24*tk)*(1+0.05*tn), sat=sa>=0 ? 1+sa*0.8 : 1+sa,
     vg=(t.vig||0)*0.5, ve=t.ve, el=!!(ve && ve.a>0.005 && ve.b>0.005), cx=el?ve.cx*doc.w:doc.w/2, cy=el?ve.cy*doc.h:doc.h/2,
@@ -701,6 +830,9 @@ function softProcess(d,N,ch,W,H,t,sig,wts,geo){
   // №194 with the ellipse: inside it nothing darkens; outside the darkening starts from zero with zero slope (no seam) and is fullest in the farthest corner
   let rmax=1; if (el) for (const [X,Y] of [[0,0],[doc.w,0],[0,doc.h],[doc.w,doc.h]]) rmax=Math.max(rmax, Math.hypot((X-cx)/rx,(Y-cy)/ry));
   const rsp=rmax-1;
+  return {am, gl, tk, tn, sa, mr, mg, mb, sat, vg, el, cx, cy, rx, ry, rsp}; }
+function softProcess(d,N,ch,W,H,t,sig,wts,geo){
+  const bl=ch.map(f=>gauss(Float32Array.from(f),W,H,sig)), {am, gl, tk, tn, sa, mr, mg, mb, sat, vg, el, cx, cy, rx, ry, rsp}=softParams(t);
   geo=geo||{ox:0, oy:0, s:1};
   for (let i=0;i<N;i++){ const k=wts?wts[i]:1, a=d[i*4+3]; if (k<0.004 || !a) continue; const j=i*4, ia=255/a, ba=bl[3][i];
     let r=ch[0][i]*ia, g=ch[1][i]*ia, b=ch[2][i]*ia;
@@ -758,7 +890,7 @@ function filtOpen(kind){
     if (useSel){ filt.maskC=mk(box.w,box.h); ctx2(filt.maskC).drawImage(sel.mask,-box.x,-box.y); }
     filtBuild(); $('#filtbar').hidden=false; filtPreview(); updateSelBar(); return; }
   if (kind==='soft') try{ const o=JSON.parse(localStorage.getItem('proyavka.soft')||'null'); if (o){ for (const k of SOFT_KEYS) if (typeof o[k]==='number') filt.t[k]=o[k]; if (o.ve && typeof o.ve.a==='number') filt.t.ve=Object.assign({}, filt.t.ve, o.ve); } }catch(_){}
-  const pk=Math.min(1,1200/Math.max(box.w,box.h)); filt.pk=pk; filt.pw=Math.max(1,Math.round(box.w*pk)); filt.ph=Math.max(1,Math.round(box.h*pk));
+  const G=FILT_GPU && fglGet(), gpu=G && !G.soft, pk=Math.min(1,(gpu && IS_DESK ? 2048 : 1200)/Math.max(box.w,box.h)); filt.pk=pk; /* №218 on the PC's video card the live preview is sharper */ filt.pw=Math.max(1,Math.round(box.w*pk)); filt.ph=Math.max(1,Math.round(box.h*pk));
   const pc=mk(filt.pw,filt.ph), px=ctx2(pc,{willReadFrequently:true}); px.imageSmoothingQuality='high'; px.drawImage(L.canvas,box.x,box.y,box.w,box.h,0,0,filt.pw,filt.ph);
   filt.src=px.getImageData(0,0,filt.pw,filt.ph);
   if (useSel){ const m=mk(filt.pw,filt.ph), mx=ctx2(m,{willReadFrequently:true}); mx.drawImage(sel.mask,box.x,box.y,box.w,box.h,0,0,filt.pw,filt.ph); const md=mx.getImageData(0,0,filt.pw,filt.ph).data; filt.pw8=new Float32Array(filt.pw*filt.ph); for (let i=0;i<filt.pw8.length;i++) filt.pw8[i]=md[i*4+3]/255; }
@@ -892,12 +1024,19 @@ function filtPreview(){ filtRaf=0; const f=filt; if(!f) return;
     const px=ctx2(f.prev); px.clearRect(0,0,f.pw,f.ph);
     if (f.maskC){ px.drawImage(f.srcC,0,0); blendByMask(f.prev,out,f.maskC); } else px.drawImage(out,0,0);
     requestRender(); return; }
-  const d=new Uint8ClampedArray(f.src.data); filtProcess(d,f.pw,f.ph,f.kind,f.t,filtSigma(f.kind,f.t)*f.pk,f.pw8||null,{ox:f.box.x, oy:f.box.y, s:f.box.w/f.pw});
+  const d=new Uint8ClampedArray(f.src.data); filtProcess(d,f.pw,f.ph,f.kind,f.t,filtSigma(f.kind,f.t)*f.pk,f.pw8||null,{ox:f.box.x, oy:f.box.y, s:f.box.w/f.pw}, true);
   if (!f.prev || f.prev.width!==f.pw || f.prev.height!==f.ph) f.prev=mk(f.pw,f.ph);
   ctx2(f.prev).putImageData(new ImageData(d,f.pw,f.ph),0,0); requestRender(); }
-function filtClose(force){ if (filt && filt.applying && !force) return; if (filt && filt.kind==='noise'){ if (filt.temp) noiseSepOff(filt, true); noiseFree(); } filt=null; $('#filtbar').hidden=true; updateSelBar(); requestRender(); updateCursor(); }
+function filtClose(force){ if (filt && filt.applying && !force) return; fglFree(); if (filt && filt.kind==='noise'){ if (filt.temp) noiseSepOff(filt, true); noiseFree(); } filt=null; $('#filtbar').hidden=true; updateSelBar(); requestRender(); updateCursor(); }
 function filtBusyNow(){ // №159: while a filter is being written into the layer (it goes in strips), undo / delete / cut wait — otherwise the undone step came back baked in
   if (typeof filt!=='undefined' && filt && filt.applying){ toast('Подожди секунду — фильтр ещё применяется',1400); return true; } return false; }
+// №218 how long the last filters took (and on what) — «Файл → Проверка памяти» shows it
+function filtSpeedNote(kind, w, h, ms, gpu){ try{ const a=JSON.parse(localStorage.getItem('proyavka.fspeed')||'[]');
+  a.push((kind==='blur'?'Гаусс':kind==='sharp'?'Резкость':kind==='soft'?'Софт-фокус':kind)+' '+w+'×'+h+' — '+(ms/1000).toFixed(2)+' с, '+(gpu?'видеокарта':'процессор'));
+  while (a.length>6) a.shift(); localStorage.setItem('proyavka.fspeed', JSON.stringify(a)); }catch(_){} }
+// №218 rows per strip: 256 on the processor; on the video card as many as fit ~128 MB per float texture (iPad ~48 MB) — 1–4 strips for a 4K frame
+function filtBand(W, mg, h){ const G=FILT_GPU && fglGet(); if (!G || (G.soft && FILT_GPU!=='force')) return 256;
+  const px=(IS_DESK?128e6:48e6)/16; return Math.max(256, Math.min(h, Math.floor(px/W)-2*mg, G.max-2*mg)); }
 async function filtApply(){
   const f=filt; if(!f || f.applying) return; f.applying=true; const D=doc; $('#filtbar').querySelectorAll('button,input').forEach(b=>b.disabled=true);
   busyChip(true, f.kind==='sharp'?'Добавляю резкость…':f.kind==='noise'?'Добавляю шум…':f.kind==='soft'?'Софт-фокус…':'Размываю слой…'); await nextFrame();
@@ -925,7 +1064,8 @@ async function filtApply(){
     }catch(e){ console.error(e); toast('Не получилось: '+(e.message==='webgl'?'нужен WebGL2':'не хватило памяти')); }
     busyChip(false); filtClose(true); return; }
   try{
-    const L=f.layer, r=f.box, sig=filtSigma(f.kind,f.t), mg=Math.ceil(sig*3)+2, BAND=256, before=grab(L.canvas,r), lx=ctx2(L.canvas,{willReadFrequently:true});
+    const t0=performance.now(); FGL.used=false;
+    const L=f.layer, r=f.box, sig=filtSigma(f.kind,f.t), mg=Math.ceil(sig*3)+2, BAND=filtBand(r.w+2*mg, mg, r.h), before=grab(L.canvas,r), lx=ctx2(L.canvas,{willReadFrequently:true});
     const work=mk(r.w,r.h), wx=ctx2(work); wx.drawImage(L.canvas,-r.x,-r.y);
     for (let y0=0; y0<r.h; y0+=BAND){ const y1=Math.min(r.h,y0+BAND), a=Math.max(0,r.y+y0-mg), b=Math.min(doc.h,r.y+y1+mg), x0=Math.max(0,r.x-mg), x1=Math.min(doc.w,r.x+r.w+mg), W=x1-x0, H=b-a;
       const id=lx.getImageData(x0,a,W,H); let w=null;
@@ -936,6 +1076,7 @@ async function filtApply(){
       if (doc!==D || filt!==f) throw new Error('gone'); }
     L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(work,r.x,r.y);
     pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); markDirty();
+    filtSpeedNote(f.kind, r.w, r.h, performance.now()-t0, FGL.used);
     if (f.kind==='soft') try{ const o={ve:f.t.ve}; for (const k of SOFT_KEYS) o[k]=f.t[k]; localStorage.setItem('proyavka.soft', JSON.stringify(o)); }catch(_){}
   }catch(e){ if (e.message==='gone'){ busyChip(false); return; } console.error(e); toast('Не хватило памяти — попробуй с выделением'); }
   busyChip(false); filtClose(true);

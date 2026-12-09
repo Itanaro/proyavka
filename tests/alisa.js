@@ -291,6 +291,28 @@ const steps = [
         return bad; }, [TOL]);
       check(!res.length, `упало ${res.length} из 8: ` + res.join(' ‖ '));
   }},
+  { name: 'Фильтры на видеокарте (№218): Гаусс, Резкость, Софт-фокус (с выделением и без) и общее размытие — картинка как на процессоре, ±1 уровень', run: async page => {
+      const res = await page.evaluate(async () => { const bad = [];
+        if (!fglGet()) return ['WebGL2 с float-текстурами недоступна — видеокарта не проверена'];
+        __A.build(3); const L = doc.layers.find(x => !isGroup(x) && x.kind !== 'adj' && shown(x)); doc.active = doc.layers.indexOf(L); doc.pick = null; layersChanged();
+        const px = () => ctx2(L.canvas, { willReadFrequently: true }).getImageData(0, 0, doc.w, doc.h).data;
+        const cases = [['blur', { r: 0.3 }], ['sharp', { amt: 0.9, r: 0.5, thr: 0.1 }], ['soft', { amt: 0.7, r: 0.4, glow: 0.8, temp: 0.75, tint: 0.4, sat: 0.3, vig: 0.6 }]];
+        for (const withSel of [false, true]) for (const [kind, t] of cases) {
+          if (withSel) { const m = mk(doc.w, doc.h), x = ctx2(m), g = x.createRadialGradient(150, 200, 20, 150, 200, 160); g.addColorStop(0, '#fff'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, doc.w, doc.h); sel = { mask: m, polys: [], inverted: false, box: { x: 0, y: 0, w: doc.w, h: doc.h } }; } else sel = null;
+          const got = [];
+          for (const mode of [false, 'force']) { FILT_GPU = mode; filtOpen(kind); Object.assign(filt.t, t); await filtApply(); got.push(px()); undo(); }
+          FILT_GPU = true; sel = null;
+          let max = 0, ch = 0; for (let i = 0; i < got[0].length; i++) { const d = Math.abs(got[0][i] - got[1][i]); if (d > max) max = d; }
+          if (!FGL.used) bad.push(kind + ': видеокарта не включилась');
+          if (max > 1) bad.push(`${kind}${withSel ? ' в выделении' : ''}: расхождение до ${max} уровней`);
+        }
+        let seed = 5; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+        const f = new Float32Array(700 * 500); for (let i = 0; i < f.length; i++) f[i] = rnd() * 255;
+        for (const sg of [2, 30]) { FILT_GPU = false; const a = gauss(Float32Array.from(f), 700, 500, sg); FILT_GPU = 'force'; const g = Float32Array.from(f), u = gaussGL(g, 700, 500, sg); FILT_GPU = true;
+          let max = 0; for (let i = 0; i < f.length; i++) max = Math.max(max, Math.abs(a[i] - g[i])); if (!u || max > 0.01) bad.push(`размытие σ${sg}: ${u ? 'расхождение ' + max : 'видеокарта не включилась'}`); }
+        return bad; });
+      check(!res.length, res.join(' ‖ '));
+  }},
 ];
 
 module.exports = steps;
