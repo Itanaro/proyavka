@@ -225,6 +225,21 @@ const steps = [
       check(await page.evaluate(() => !doc.layers.some(isAdj)), 'отмена не убрала корректирующий слой');
   }},
 
+  { name: 'Все коррекции без «Готово»: значки внизу, клик мимо окна закрывает, правка остаётся', run: async page => {
+      for (const t of ['levels', 'hue', 'balance', 'gmap', 'selc']) {
+        const r = await page.evaluate(t => { addAdj(t); const b = $('#adjbar'), L = AL();
+          const o = { open: !b.hidden, noOk: ![...b.querySelectorAll('button')].some(x => x.textContent.trim() === 'Готово'), icons: b.querySelectorAll('.cvfoot .cvib').length };
+          if (t === 'hue') L.adj.master.saturation = 40; else if (t === 'levels') L.adj.rgb.midtoneInput = 1.5; else if (t === 'balance') L.adj.midtones.cyanRed = 30; else if (t === 'selc') L.adj.reds.c = 20; else L.adj.reverse = true;
+          adjChanged(L); const tg = document.getElementById('lyList') || document.body; for (const n of ['pointerdown', 'pointerup']) tg.dispatchEvent(new PointerEvent(n, { bubbles: true, pointerId: 12 }));
+          return o; }, t);
+        await page.waitForTimeout(40);
+        const c = await page.evaluate(() => ({ closed: !adjEdit && $('#adjbar').hidden, kept: JSON.stringify(AL().adj) !== JSON.stringify(adjDefaults(adjType(AL()))) }));
+        check(r.open && r.noOk && r.icons === 3 && c.closed && c.kept, t + ': ' + JSON.stringify([r, c]));
+        await page.evaluate(() => { undo(); undo(); });
+      }
+      check(await page.evaluate(() => !doc.layers.some(isAdj)), 'отмены не убрали корректирующие слои');
+  }},
+
   { name: 'Резкость · экшен: копия слоя → Цветовой контраст 1 px → Перекрытие → группа «Резкость», одна отмена', run: async page => {
       const r = await page.evaluate(async () => {
         const X = newLayer('Источник'); X.ctx.fillStyle = '#c03050'; X.ctx.fillRect(0, 0, doc.w, doc.h); X.ctx.fillStyle = '#fff'; X.ctx.fillRect(200, 200, 300, 300);

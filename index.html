@@ -5875,7 +5875,7 @@ const CH_LABELS=[['rgb','RGB'],['red','К'],['green','З'],['blue','С']];
 const CH_COL={rgb:'#e6e7ea', red:'#ff6b6b', green:'#5fd38a', blue:'#5aa2ff'};
 const CB_COL={cyan:['Голубой','#37c8e0'], red:['Красный','#ff5c5c'], magenta:['Пурпурный','#e054d6'], green:['Зелёный','#4fcf7c'], yellow:['Жёлтый','#ffd23f'], blue:['Синий','#4f86ff']}; // №172
 function adjBuild(){
-  const e=adjEdit, L=e.L, t=adjType(L), box=$('#adjbar'); box.textContent=''; e.redraw=null; box.classList.remove('cvwin');
+  const e=adjEdit, L=e.L, t=adjType(L), box=$('#adjbar'); box.textContent=''; e.redraw=null; box.classList.add('cvwin'); // №214: every kind like Curves
   const head=document.createElement('div'); head.className='eh'; head.innerHTML='<b></b> <span></span>'; head.firstChild.textContent=ADJ_NAMES[t]; head.lastChild.textContent='слой «'+L.name+'»';
   box.append(head);
   const segOf=(opts,get,set)=>{ const s=document.createElement('div'); s.className='seg'; for (const [k,l] of opts){ const b=document.createElement('button'); b.textContent=l; b.className=get()===k?'on':''; b.onclick=()=>{ set(k); adjBuild(); }; s.append(b); } return s; };
@@ -5884,7 +5884,7 @@ function adjBuild(){
     hslider(r.children[1], {min, max, get, set:x=>{ set(x); show(); adjChanged(L); if (e.redraw) e.redraw(); }}); box.append(r); return r; };
   if (t==='curves'){ curvesBuild(box, L); return; } // №211: its own look, like Photoshop's Properties panel
   else if (t==='levels'){
-    box.append(segOf(CH_LABELS, ()=>e.ch, k=>e.ch=k));
+    box.append(adjTabs(CH_LABELS.map(([k])=>[k,CV_NAMES[k],k==='rgb'?null:CH_COL[k]]), ()=>e.ch, k=>e.ch=k, k=>{ const v=L.adj[k]; return v.shadowInput!==0||v.highlightInput!==255||Math.abs(v.midtoneInput-1)>0.004||v.shadowOutput!==0||v.highlightOutput!==255; }));
     const cv=document.createElement('canvas'); cv.className='curve lv'; box.append(cv);
     const lv=()=>L.adj[e.ch], int=x=>String(Math.round(x));
     e.redraw=()=>drawLevels(cv);
@@ -5907,7 +5907,7 @@ function adjBuild(){
     row('Жёлтый',-100,100, ()=>C().y, x=>{ C().y=snap(x); }, sg); row('Чёрный',-100,100, ()=>C().k, x=>{ C().k=snap(x); }, sg);
     box.append(segOf([['relative','Относительно'],['absolute','Абсолютно']], ()=>L.adj.mode, k=>{ L.adj.mode=k; adjChanged(L); })); }
   else { const R=()=>L.adj[e.range], sg=x=>(x>0?'+':'')+Math.round(x), snap=x=>Math.abs(x)<2?0:Math.round(x);
-    box.append(segOf([['shadows','Тени'],['midtones','Средние'],['highlights','Света']], ()=>e.range, k=>e.range=k));
+    box.append(adjTabs([['shadows','Тени','#2a2c31'],['midtones','Средние','#8a8d94'],['highlights','Света','#f2f2f2']], ()=>e.range, k=>e.range=k, k=>{ const v=L.adj[k]; return !!(v.cyanRed||v.magentaGreen||v.yellowBlue); }));
     // №172: colours instead of words — the track runs from one colour to the other through grey, a dot at each end (name on hover)
     const cb=(r, a, b)=>{ r.classList.add('cb'); const lb=r.firstChild, hs=r.children[1]; lb.textContent=''; lb.title=a[0]+' ↔ '+b[0];
       const dot=c=>{ const i=document.createElement('i'); i.title=c[0]; i.style.background=c[1]; return i; };
@@ -5917,12 +5917,7 @@ function adjBuild(){
     cb(row('Жёлтый ↔ Синий',-100,100, ()=>R().yellowBlue, x=>{ R().yellowBlue=snap(x); }, sg), CB_COL.yellow, CB_COL.blue);
     const pl=document.createElement('button'); pl.className='chk'+(L.adj.preserveLuminosity?' on':''); pl.textContent='Сохранять яркость';
     pl.onclick=()=>{ L.adj.preserveLuminosity=!L.adj.preserveLuminosity; pl.classList.toggle('on',L.adj.preserveLuminosity); adjChanged(L); }; box.append(pl); }
-  const foot=document.createElement('div'); foot.className='eb';
-  const clipB=document.createElement('button'); clipB.className='chk'+(L.clip?' on':''); clipB.textContent='Только на слой ниже';
-  clipB.onclick=()=>{ L.clip=!L.clip; clipB.classList.toggle('on',L.clip); adjChanged(L); layersChanged(); if (L.clip && !clipBase(L)) toast('Ниже нет обычного слоя — эффект на всё'); };
-  const rs=document.createElement('button'); rs.textContent='Сброс'; rs.onclick=()=>{ L.adj=adjDefaults(t); adjChanged(L); adjBuild(); };
-  const ok=document.createElement('button'); ok.className='pri'; ok.textContent='Готово'; ok.onclick=adjClose;
-  const sp=document.createElement('span'); sp.style.flex='1'; foot.append(clipB, sp, rs, ok); box.append(foot);
+  adjFoot(box, L); // №214: the same bottom as Curves — icons, no «Готово»
 }
 
 const SELC_FAM=[['reds','Красные','#e5484d'],['yellows','Жёлтые','#f2c94c'],['greens','Зелёные','#46a758'],['cyans','Голубые','#3fc7d4'],['blues','Синие','#3e63dd'],['magentas','Пурпурные','#c94fc4'],['whites','Белые','#f4f4f4'],['neutrals','Нейтральные','#8a8d94'],['blacks','Чёрные','#111']];
@@ -5968,32 +5963,40 @@ function drawLevels(cv){ const e=adjEdit; if(!e) return; const dpr2=window.devic
 const CV_NAMES={rgb:'RGB', red:'Красный', green:'Зелёный', blue:'Синий'};
 const SVG_I=(d,w)=>'<svg viewBox="0 0 20 20" width="'+(w||18)+'" height="'+(w||18)+'" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';
 const curveFlat=P=>P.length===2 && P[0].input===0&&P[0].output===0&&P[1].input===255&&P[1].output===255;
-function curvesBuild(box, L){
-  const e=adjEdit; box.classList.add('cvwin');
-  const tabs=document.createElement('div'); tabs.className='cvtabs';
-  for (const [k] of CH_LABELS){ const b=document.createElement('button'); b.textContent=CV_NAMES[k]; b.dataset.ch=k; if (k===e.ch) b.className='on';
-    if (k!=='rgb'){ const i=document.createElement('i'); i.style.background=CH_COL[k]; b.prepend(i); }
-    if (!curveFlat(L.adj[k])) b.classList.add('used');
-    b.onclick=()=>{ if (e.ch===k) return; e.ch=k; e.pt=null; adjBuild(); }; tabs.append(b); }
-  box.append(tabs);
-  const cv=document.createElement('canvas'); cv.className='curve cvgraph'; box.append(cv);
-  const io=document.createElement('div'); io.className='cvio';
-  const fld=(lab)=>{ const w=document.createElement('label'); w.textContent=lab; const i=document.createElement('input'); i.type='number'; i.min=0; i.max=255; i.step=1; i.inputMode='numeric'; w.append(i); io.append(w); return i; };
-  const inI=fld('Вход:'), outI=fld('Выход:'); box.append(io);
+/* №214: the bottom of every adjustment window (was Curves only, №213): only on the layer below · hold to see without it · reset.
+   No «Готово» — a click anywhere outside closes the window. */
+function adjFoot(box, L, onReset){
+  const e=adjEdit, t=adjType(L);
   const foot=document.createElement('div'); foot.className='cvfoot';
   const ib=(svg,title,cls)=>{ const b=document.createElement('button'); b.className='cvib'+(cls?' '+cls:''); b.innerHTML=svg; b.title=title; b.setAttribute('aria-label',title); return b; };
   const clipB=ib(SVG_I('<rect x="7" y="11" width="10" height="6" rx="1.2"/><rect x="3" y="3" width="10" height="6" rx="1.2"/><path d="M5 9v4.5h3.5M6.6 11.9 8.5 13.5 6.6 15.1"/>'), 'Только на слой ниже (обтравочная маска, Ctrl+Alt+G)', L.clip?'on':'');
   clipB.onclick=()=>{ L.clip=!L.clip; clipB.classList.toggle('on',L.clip); adjChanged(L); layersChanged(); if (L.clip && !clipBase(L)) toast('Ниже нет обычного слоя — эффект на всё'); };
-  const peekB=ib(SVG_I('<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/>'), 'Удерживай — показать без кривой');
+  const peekB=ib(SVG_I('<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/>'), 'Удерживай — показать без коррекции');
   const peek=on=>{ if (!adjEdit || adjEdit.L!==L) return; if (on){ if (e.peek) return; e.peek=true; e.peekVis=L.visible; L.visible=false; } else { if (!e.peek) return; e.peek=false; L.visible=e.peekVis; } peekB.classList.toggle('on',on); requestRender(); };
   e.unpeek=()=>peek(false);
   peekB.addEventListener('pointerdown', ev=>{ ev.preventDefault(); try{ peekB.setPointerCapture(ev.pointerId); }catch(_){} peek(true); });
   for (const n of ['pointerup','pointercancel','lostpointercapture']) peekB.addEventListener(n, ()=>peek(false));
-  const rs=ib(SVG_I('<path d="M4 10a6 6 0 1 0 1.8-4.3"/><path d="M4 3.5v3.2h3.2"/>'), 'Сбросить кривые (все каналы)');
-  rs.onclick=()=>{ L.adj=adjDefaults('curves'); e.pt=null; adjChanged(L); adjBuild(); };
+  const rs=ib(SVG_I('<path d="M4 10a6 6 0 1 0 1.8-4.3"/><path d="M4 3.5v3.2h3.2"/>'), 'Сбросить «'+ADJ_NAMES[t]+'»');
+  rs.onclick=()=>{ L.adj=adjDefaults(t); if (onReset) onReset(); adjChanged(L); adjBuild(); };
   const sp=document.createElement('span'); sp.style.flex='1';
   const hint=document.createElement('span'); hint.className='cvhint'; hint.textContent=IS_DESK?'щелчок мимо окна — закрыть':'нажми мимо окна — закрыть';
-  foot.append(clipB, peekB, sp, hint, rs); box.append(foot);
+  foot.append(clipB, peekB, sp, hint, rs); box.append(foot); }
+/* №214: quiet tabs (channels, ranges) — a dot of colour, lit when that one is changed */
+function adjTabs(opts, get, set, used){
+  const tabs=document.createElement('div'); tabs.className='cvtabs';
+  for (const [k,l,c] of opts){ const b=document.createElement('button'); b.textContent=l; b.dataset.k=k; if (k===get()) b.className='on';
+    if (c){ const i=document.createElement('i'); i.style.background=c; b.prepend(i); }
+    if (used && used(k)) b.classList.add('used');
+    b.onclick=()=>{ if (get()===k) return; set(k); adjBuild(); }; tabs.append(b); }
+  return tabs; }
+function curvesBuild(box, L){
+  const e=adjEdit; box.classList.add('cvwin');
+  box.append(adjTabs(CH_LABELS.map(([k])=>[k,CV_NAMES[k],k==='rgb'?null:CH_COL[k]]), ()=>e.ch, k=>{ e.ch=k; e.pt=null; }, k=>k!=='rgb' && !curveFlat(L.adj[k])));
+  const cv=document.createElement('canvas'); cv.className='curve cvgraph'; box.append(cv);
+  const io=document.createElement('div'); io.className='cvio';
+  const fld=(lab)=>{ const w=document.createElement('label'); w.textContent=lab; const i=document.createElement('input'); i.type='number'; i.min=0; i.max=255; i.step=1; i.inputMode='numeric'; w.append(i); io.append(w); return i; };
+  const inI=fld('Вход:'), outI=fld('Выход:'); box.append(io);
+  adjFoot(box, L, ()=>{ e.pt=null; });
   curveEditor(cv, {inI, outI});
 }
 function curveEditor(cv, io){
@@ -6048,10 +6051,11 @@ function curveEditor(cv, io){
     inp.addEventListener('keydown', ev=>{ ev.stopPropagation(); if (ev.key==='Enter' || ev.key==='Escape'){ ev.preventDefault(); inp.blur(); } }); }
   requestAnimationFrame(draw);
 }
-function curvesTabsMark(){ const e=adjEdit; if (!e || adjType(e.L)!=='curves') return; for (const b of document.querySelectorAll('#adjbar .cvtabs button')) b.classList.toggle('used', b.dataset.ch!=='rgb' && !curveFlat(e.L.adj[b.dataset.ch])); }
-function curvesKey(ev){ const e=adjEdit; if (!e || adjType(e.L)!=='curves' || $('#adjbar').hidden) return false;
+function curvesTabsMark(){ const e=adjEdit; if (!e || adjType(e.L)!=='curves') return; for (const b of document.querySelectorAll('#adjbar .cvtabs button')) b.classList.toggle('used', b.dataset.k!=='rgb' && !curveFlat(e.L.adj[b.dataset.k])); }
+function curvesKey(ev){ const e=adjEdit; if (!e || $('#adjbar').hidden) return false;
   const t=ev.target; if (t && t.closest && t.closest('input,textarea,select,[contenteditable]')) return false;
   if (ev.key==='Escape' || ev.key==='Enter'){ adjClose(); return true; }
+  if (adjType(e.L)!=='curves') return false;
   const P=e.L.adj[e.ch], p=e.pt, i=P.indexOf(p); if (i<0 || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
   if ((ev.key==='Delete' || ev.key==='Backspace')){ if (i>0 && i<P.length-1){ P.splice(i,1); e.pt=null; adjChanged(e.L); curvesTabsMark(); if (e.redraw) e.redraw(); } return true; }
   const st=ev.shiftKey?10:1, mv={ArrowLeft:[-st,0], ArrowRight:[st,0], ArrowUp:[0,st], ArrowDown:[0,-st]}[ev.key]; if (!mv) return false;
@@ -6062,7 +6066,7 @@ document.addEventListener('keydown', ev=>{ if (curvesKey(ev)){ ev.preventDefault
    that follows goes on as usual; elsewhere — right after the click, so a click on a layer row / menu still lands where it was meant
    (a click on another adjustment layer opens that one instead; on this one — keeps the window). */
 (function(){ let pend=null;
-  document.addEventListener('pointerdown', ev=>{ pend=null; const e=adjEdit; if (!e || adjType(e.L)!=='curves' || $('#adjbar').hidden) return;
+  document.addEventListener('pointerdown', ev=>{ pend=null; const e=adjEdit; if (!e || $('#adjbar').hidden) return; // №214: every adjustment kind
     const t=ev.target; if (!t || !t.closest || t.closest('#adjbar')) return;
     if (t.closest('#ovl')){ adjClose(); return; }
     pend=e; }, true);
@@ -12117,7 +12121,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-09 · №213 «Кривые» как панель Свойств Фотошопа, без «Готово»'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-09 · №214 все коррекции как «Кривые», без «Готово»'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
