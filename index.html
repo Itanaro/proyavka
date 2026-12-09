@@ -1552,7 +1552,7 @@ function composeTree(ctx, leaf, opt={}, P=opt.P||null, depth=0){
       // а результат смешивается с подложкой на opacity × маска (было: считалась отдельно — «Перекрытие» внутри ложилось на пустоту, серой пеленой)
       tx.drawImage(ctx.canvas,0,0); tx.setTransform(ctx.getTransform()); composeTree(tx, leaf, opt, L, depth+1); tx.setTransform(1,0,0,1,0,0);
       let k=null; if (gm){ k=mk(cw,ch); const kx=ctx2(k); kx.fillStyle='#fff'; kx.fillRect(0,0,cw,ch); kx.globalCompositeOperation='destination-in'; (opt.map||mapIdentity)(kx, L.mask.canvas, L);
-        tx.save(); tx.globalCompositeOperation='destination-in'; tx.drawImage(k,0,0); tx.restore(); }
+        tx.save(); tx.globalAlpha=1; tx.globalCompositeOperation='destination-in'; tx.drawImage(k,0,0); tx.restore(); } // №216: leaves of flatten / compositeRegion leave their opacity on tx — it must not weaken the group mask (export and «Слить видимые» lost opacity)
       ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=L.opacity; ctx.globalCompositeOperation='destination-out'; // подложка × (1 − k)
       if (k) ctx.drawImage(k,0,0); else { ctx.fillStyle='#000'; ctx.fillRect(0,0,cw,ch); }
       ctx.globalCompositeOperation='lighter'; ctx.drawImage(t,0,0); ctx.restore(); continue; } // + результат × k
@@ -12128,7 +12128,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-09 · №215 «Глубина» переехала с левой панели в «Фильтр»'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-09 · №216 автотест «как у Алисы»; сквозная группа с маской не светлеет при экспорте'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

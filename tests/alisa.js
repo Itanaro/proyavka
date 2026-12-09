@@ -1,0 +1,307 @@
+// «Как у Алисы»: её обычный рабочий день в Проявке — и проверка, что КАРТИНКА остаётся той же.
+// smoke.js проверяет, что функции срабатывают; здесь — что после слияний, отмены и экспорта
+// сведённое изображение (то, что уходит в PSD/JPEG) не поменялось там, где не должно.
+//
+//   python3 tests/run.py --alisa            — только этот набор (все экраны, ~1 мин на экран)
+//   python3 tests/run.py --alisa pc1920     — один экран
+//   PROYAVKA_FUZZ=200 python3 tests/run.py --alisa pc1920   — больше случайных стопок слоёв
+//
+// Две части:
+// 1. «Сценарий» — по шагам, как она работает: фон, персонаж кистью, чёрная маска и рисование по ней,
+//    все шесть коррекций (одна обтравлена), группа, Ctrl+T, выделение, слияния, экспорт JPEG, PSD.
+//    После каждого шага запоминается картинка; в конце Ctrl+Z до самого начала и Ctrl+Shift+Z обратно —
+//    на каждом шаге картинка должна совпасть пиксель в пиксель.
+// 2. «Слияния на случайных стопках» — генератор собирает стопки слоёв (маски, обтравка, режимы наложения,
+//    непрозрачность, группы, все виды коррекций) и проверяет каждое слияние, которое по смыслу
+//    НЕ должно менять картинку: Ctrl+E, «Объединить выделенные», «Слить видимые», «Слить группу».
+//    Упавший случай печатается с номером (seed) и составом стопки — его можно повторить.
+const { chromium, PROFILES, runSteps, report, penDrag, until, check } = require('./lib');
+
+const W = 300, H = 400;                        // маленький документ 3:4 — сотня слияний за секунды
+const FUZZ = +process.env.PROYAVKA_FUZZ || 40; // сколько случайных стопок
+const TOL = 6;                                 // слияние: допуск на округление, уровней из 255
+const TOL_SHARE = 0.002;                       // …и не больше 0,2 % пикселей сверх допуска
+
+// Помощники внутри страницы: снимок сведённой картинки, сравнение, рисование, генератор стопок.
+const HELPERS = () => {
+  if (window.__A) return;
+  let seed = 1;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const R = (a, b) => a + (b - a) * rnd(), I = (a, b) => Math.floor(R(a, b + 1)), pick = a => a[Math.floor(rnd() * a.length)];
+  const col = (a = 1) => `rgba(${I(0, 255)},${I(0, 255)},${I(0, 255)},${a})`;
+  const snap = () => ctx2(flatten(1, true), { willReadFrequently: true }).getImageData(0, 0, doc.w, doc.h).data;
+  const diff = (a, b, tol = 0) => { let max = 0, bad = 0, at = -1;
+    for (let i = 0; i < a.length; i += 4) { const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+      if (d > max) { max = d; at = i / 4; } if (d > tol) bad++; }
+    return { max, bad, share: bad / (a.length / 4), at: at < 0 ? null : [at % doc.w, Math.floor(at / doc.w)] }; };
+  // картинки
+  const paintBg = L => { const x = L.ctx, w = doc.w, h = doc.h; // цветовой круг по горизонтали, свет по вертикали — все оттенки и тона
+    for (let i = 0; i < w; i++) { x.fillStyle = `hsl(${i / w * 360},${I(50, 90)}%,50%)`; x.fillRect(i, 0, 1, h); }
+    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(255,255,255,.85)'); g.addColorStop(.5, 'rgba(128,128,128,0)'); g.addColorStop(1, 'rgba(0,0,0,.9)');
+    x.fillStyle = g; x.fillRect(0, 0, w, h); };
+  const paintOpaque = L => { const x = L.ctx, g = x.createLinearGradient(0, 0, doc.w, doc.h); g.addColorStop(0, col()); g.addColorStop(1, col()); x.fillStyle = g; x.fillRect(0, 0, doc.w, doc.h);
+    for (let k = 0; k < 4; k++) { x.fillStyle = col(); x.fillRect(I(0, doc.w), I(0, doc.h), I(20, 120), I(20, 160)); } };
+  const paintBlobs = L => { const x = L.ctx; for (let k = I(2, 5); k > 0; k--) {
+      const cx = I(0, doc.w), cy = I(0, doc.h), r = I(25, 130);
+      if (rnd() < .5) { const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, col(R(.5, 1))); g.addColorStop(1, col(0)); x.fillStyle = g; }
+      else x.fillStyle = col(R(.35, 1));
+      x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); } };
+  const paintMask = (L, black) => { const m = newMask(L, false, black); L.mask = m; const x = m.ctx;
+    for (let k = I(1, 3); k > 0; k--) { const cx = I(0, doc.w), cy = I(0, doc.h), r = I(40, 140), g = x.createRadialGradient(cx, cy, r * .3, cx, cy, r);
+      if (black) { g.addColorStop(0, '#fff'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.globalCompositeOperation = 'source-over'; }
+      else { g.addColorStop(0, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.globalCompositeOperation = 'destination-out'; }
+      x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); }
+    x.globalCompositeOperation = 'source-over'; };
+  // коррекции: все шесть видов, параметры — заметные, но не крайние
+  const ADJ = {
+    curves: a => { a.rgb = [{ input: 0, output: I(0, 30) }, { input: I(90, 160), output: I(70, 190) }, { input: 255, output: I(215, 255) }];
+      if (rnd() < .5) a.red = [{ input: 0, output: 0 }, { input: 128, output: I(95, 165) }, { input: 255, output: 255 }]; },
+    levels: a => { Object.assign(a.rgb, { shadowInput: I(0, 40), highlightInput: I(205, 255), midtoneInput: +R(.6, 1.8).toFixed(2) });
+      if (rnd() < .5) a.blue.midtoneInput = +R(.7, 1.4).toFixed(2); },
+    hue: a => { Object.assign(a.master, { hue: I(-60, 60), saturation: I(-60, 60), lightness: I(-25, 25) }); },
+    balance: a => { for (const k of ['shadows', 'midtones', 'highlights']) if (rnd() < .7) a[k] = { cyanRed: I(-60, 60), magentaGreen: I(-60, 60), yellowBlue: I(-60, 60) };
+      a.preserveLuminosity = rnd() < .7; },
+    gmap: a => { a.colorStops = [{ location: 0, midpoint: .5, color: { r: I(0, 90), g: I(0, 90), b: I(0, 90) } }, { location: 1, midpoint: .5, color: { r: I(160, 255), g: I(160, 255), b: I(160, 255) } }]; },
+    selc: a => { for (const k of ['reds', 'yellows', 'greens', 'blues', 'neutrals']) if (rnd() < .6) a[k] = { c: I(-60, 60), m: I(-60, 60), y: I(-60, 60), k: I(-30, 30) };
+      a.mode = rnd() < .5 ? 'relative' : 'absolute'; },
+  };
+  const BL = ['multiply', 'screen', 'overlay', 'soft-light', 'color-dodge', 'linear-burn', 'linear-light', 'difference', 'hue', 'color', 'luminosity'];
+  const blend = p => rnd() < p ? pick(BL) : 'source-over';
+  // одна случайная стопка: фон, затем 3–6 элементов (слой / непрозрачный слой / коррекция / группа)
+  function build(s) {
+    seed = s * 7919 + 13;
+    doc.layers.length = 0; doc.pick = null; doc.editMask = false; sel = null; // тот же документ, новая стопка (без новых вкладок)
+    const bg = newLayer('Фон'); paintBg(bg); bg.parent = null; doc.layers.push(bg);
+    const out = [];
+    const leaf = (P, canClip) => {
+      const t = rnd();
+      if (t < .4) { const L = newLayer('Слой'); paintBlobs(L); L.opacity = rnd() < .7 ? 1 : +R(.4, .9).toFixed(2); L.blend = blend(.3);
+        if (rnd() < .3) paintMask(L, rnd() < .5); if (canClip && rnd() < .25) L.clip = true; return L; }
+      if (t < .5 && !P) { const L = newLayer('Непрозрачный'); paintOpaque(L); L.opaque = true; return L; }
+      const k = pick(Object.keys(ADJ)), A = newAdj(k); ADJ[k](A.adj); A.opacity = rnd() < .7 ? 1 : +R(.4, .9).toFixed(2); A.blend = blend(.2);
+      if (rnd() < .3) paintMask(A, rnd() < .5); if (canClip && rnd() < .25) A.clip = true; return A; };
+    const push = (L, P) => { L.parent = P; doc.layers.push(L); out.push(L); };
+    for (let n = I(3, 6); n > 0; n--) {
+      if (rnd() < .25) { const G = newGroup('Группа'); G.blend = rnd() < .6 ? 'pass' : pick(['source-over', 'multiply', 'screen', 'overlay']);
+        G.opacity = rnd() < .6 ? 1 : +R(.5, .9).toFixed(2); if (rnd() < .2) paintMask(G, false);
+        for (let m = I(2, 3), first = true; m > 0; m--, first = false) push(leaf(G, !first), G);
+        G.parent = null; doc.layers.push(G); out.push(G); }
+      else push(leaf(null, true), null);
+    }
+    for (const L of doc.layers) if (L.clip && !clipBase(L)) L.clip = false;
+    doc.active = doc.layers.length - 1; doc.pick = null; clearHistory(); layersChanged();
+    return describe();
+  }
+  const describe = () => doc.layers.map(L => { const d = isGroup(L) ? 'группа' : isAdj(L) ? adjType(L) : (L.opaque ? 'непрозр.' : 'слой');
+    return '  '.repeat(depthOf(L)) + d + (L.blend !== 'source-over' && L.blend !== 'pass' ? ' ' + L.blend : '') + (isGroup(L) && L.blend === 'pass' ? ' сквозная' : '')
+      + (L.opacity < 1 ? ' ' + Math.round(L.opacity * 100) + '%' : '') + (L.mask ? ' +маска' : '') + (L.clip ? ' ↓обтр.' : ''); }).reverse().join(' | ');
+  // слой, полностью закрывающий всё под ним: непрозрачный, обычный, 100 %, без маски, не обтравлен, на верхнем уровне
+  const solid = L => !!L && !isGroup(L) && !isAdj(L) && (L.opaque || L.name === 'Фон') && L.blend === 'source-over' && L.opacity === 1 && !L.mask && !L.clip && !L.parent;
+  // слияние набора слоёв не должно менять форму обтравки у тех, кто вне набора (их основа — внутри набора)
+  const clipSafe = set => { const all = new Set(); for (const X of set) { all.add(X); if (isGroup(X)) for (const y of doc.layers) if (isDesc(y, X)) all.add(y); }
+    return !doc.layers.some(y => !all.has(y) && y.clip && all.has(clipBase(y))); };
+  // слияния, которые по смыслу не меняют картинку (как в Фотошопе), — для текущей стопки
+  function ops() {
+    const out = [], Ls = doc.layers;
+    out.push({ name: 'Слить видимые', run: () => mergeVisible() });
+    // «Объединить выделенные» снизу: фон + следующие элементы верхнего уровня
+    const top = Ls.filter(L => !L.parent);
+    for (let j = 1; j < top.length; j++) if (clipSafe(top.slice(0, j + 1))) { const set = top.slice(0, j + 1);
+      out.push({ name: `Объединить выделенные (снизу ${j + 1})`, run: () => { doc.pick = new Set(set); doc.active = Ls.indexOf(set[set.length - 1]); mergeDown(); } }); break; }
+    Ls.forEach((L, i) => { const lo = Ls[i - 1];
+      if (!isGroup(L) && !isAdj(L) && L.parent === null && solid(lo) && clipSafe([L, lo]))
+        out.push({ name: `Ctrl+E слоя «${L.name}» в непрозрачный`, run: () => { doc.pick = null; doc.active = Ls.indexOf(L); mergeDown(); } });
+      if (isAdj(L) && L.parent === null && solid(lo) && clipSafe([L, lo]))
+        out.push({ name: `Ctrl+E коррекции «${adjType(L)}» в слой`, run: () => { doc.pick = null; doc.active = Ls.indexOf(L); mergeDown(); } });
+      if (isGroup(L) && L.blend !== 'pass' && !L.clip && clipSafe([L]))
+        out.push({ name: 'Слить группу', run: () => { doc.pick = null; doc.active = Ls.indexOf(L); mergeDown(); } });
+    });
+    return out;
+  }
+  window.__A = { snap, diff, build, ops, describe, paintBg, paintBlobs, setSeed: s => { seed = s; } };
+};
+
+const steps = [
+  { name: 'Запуск', always: true, run: async page => {
+      await page.evaluate(([w, h]) => createDoc(w, h, 'Тест'), [W, H]);
+      await page.evaluate(HELPERS);
+      check(await page.evaluate(() => !!window.__A && doc.w > 0), 'помощники теста не загрузились');
+  }},
+
+  // ———————————————————— 1. Сценарий ————————————————————
+  { name: 'Сценарий Алисы: фон → персонаж → чёрная маска → коррекции → группа → Ctrl+T → слияния; история туда и обратно пиксель в пиксель', run: async (page, T) => {
+      const desk = T.profile.desk;
+      const shots = [];                         // [название шага, снимок] — для проверки истории
+      const mark = async name => { await page.evaluate(n => { (window.__shots = window.__shots || []).push([n, __A.snap(), undoStack.length]); }, name); shots.push(name); };
+      await page.evaluate(([w, h]) => { createDoc(w, h, 'Сценарий'); window.__shots = []; const bg = doc.layers[0]; __A.paintBg(bg); bg.dirty = true; clearHistory(); layersChanged(); }, [W, H]);
+      await mark('начало');
+
+      // персонаж: настоящая кисть пером по своему слою
+      await page.evaluate(() => { doc.active = 1; AL().name = 'Персонаж'; setTool('brush'); setColor('#d04030'); S.size = 40; layersChanged(); });
+      await penDrag(page, [[80, 120], [220, 160], [150, 300], [90, 330]]);
+      check(await page.evaluate(() => AL().ctx.getImageData(150, 300, 1, 1).data[3] > 0), 'мазок кистью не лёг на «Персонаж»');
+      await mark('мазок кистью');
+
+      // чёрная маска (Alt+клик по «+ Маска»): персонаж исчез; белой кистью по маске — проявился кусок
+      await page.evaluate(() => toggleMask(true));
+      const hid = await page.evaluate(() => __A.diff(__A.snap(), window.__shots[0][1]).max);
+      check(hid === 0, 'чёрная маска не скрыла слой целиком (отличие от фона: ' + hid + ')');
+      await mark('чёрная маска');
+      await page.evaluate(() => { setTool('brush'); setColor('#ffffff'); S.size = 60; doc.editMask = true; });
+      await penDrag(page, [[100, 130], [200, 165]]);
+      const shown = await page.evaluate(() => { const L = AL(); return { m: L.mask.ctx.getImageData(150, 148, 1, 1).data[3], px: L.ctx.getImageData(150, 148, 1, 1).data[3] }; });
+      check(shown.m > 0, 'белая кисть по маске не проявила слой (маска ' + shown.m + ')');
+      check(await page.evaluate(() => __A.diff(__A.snap(), window.__shots[0][1]).max > 0), 'проявленный кусок не виден на картинке');
+      await mark('кисть по маске');
+
+      // шесть коррекций через addAdj (как из меню), с изменёнными настройками; «Кривые» обтравлены по персонажу
+      await page.evaluate(() => { doc.editMask = false; });
+      const kinds = ['curves', 'levels', 'hue', 'balance', 'gmap', 'selc'];
+      for (const k of kinds) {
+        await page.evaluate(k => { doc.active = doc.layers.length - 1; addAdj(k); const L = AL(), a = L.adj;
+          if (k === 'curves') a.rgb = [{ input: 0, output: 0 }, { input: 120, output: 170 }, { input: 255, output: 255 }];
+          if (k === 'levels') a.rgb.midtoneInput = 1.3;
+          if (k === 'hue') a.master.saturation = -40;
+          if (k === 'balance') a.midtones.cyanRed = 35;
+          if (k === 'gmap') { L.opacity = .3; L.blend = 'soft-light'; }
+          if (k === 'selc') a.reds.y = -40;
+          adjChanged(L); adjClose(); }, k);
+        await mark('коррекция ' + k);
+      }
+      // «Кривые» — обтравить по «Персонажу»: перетащить их прямо над ним
+      await page.evaluate(() => { const C = doc.layers.find(L => isAdj(L) && adjType(L) === 'curves'), P = doc.layers.find(L => L.name === 'Персонаж');
+        structEdit(() => { doc.layers.splice(doc.layers.indexOf(C), 1); doc.layers.splice(doc.layers.indexOf(P) + 1, 0, C); doc.active = doc.layers.indexOf(C); }); toggleClip(C); });
+      check(await page.evaluate(() => { const C = doc.layers.find(L => isAdj(L) && adjType(L) === 'curves'); return C.clip && clipBase(C) && clipBase(C).name === 'Персонаж'; }), '«Кривые» не обтравились по «Персонажу»');
+      await mark('обтравка кривых');
+
+      // персонаж + его кривые → в группу, группе 80 %
+      await page.evaluate(() => { const P = doc.layers.find(L => L.name === 'Персонаж'), C = doc.layers.find(L => isAdj(L) && adjType(L) === 'curves');
+        doc.pick = new Set([P, C]); doc.active = doc.layers.indexOf(C); makeGroup(); const G = doc.layers.find(isGroup);
+        const o = G.opacity; G.opacity = .8; pushHist({ undo() { G.opacity = o; }, redo() { G.opacity = .8; } }); layersChanged(); });
+      check(await page.evaluate(() => { const G = doc.layers.find(isGroup); return !!G && doc.layers.filter(L => L.parent === G).length === 2; }), 'группа не собралась из двух слоёв');
+      await mark('группа 80 %');
+
+      // Ctrl+T персонажа: сдвиг на 15 px вправо и 10 вниз — пиксели переехали
+      await page.evaluate(() => { doc.pick = null; doc.active = doc.layers.findIndex(L => L.name === 'Персонаж'); layersChanged(); });
+      const before = await page.evaluate(() => [...AL().ctx.getImageData(150, 300, 1, 1).data]);
+      if (desk) { await page.keyboard.press('Control+KeyT'); await page.waitForTimeout(100); }
+      else await page.evaluate(() => beginTransform());
+      check(await page.evaluate(() => !!xf), 'Ctrl+T не начал трансформ');
+      await page.evaluate(() => { xf.cx += 15; xf.cy += 10; xfApply(); });
+      const moved = await page.evaluate(() => [...AL().ctx.getImageData(165, 310, 1, 1).data]);
+      check(!(await page.evaluate(() => !!xf)), 'трансформ не применился');
+      check(Math.abs(moved[0] - before[0]) < 8 && Math.abs(moved[3] - before[3]) < 8, 'после Ctrl+T мазок не на новом месте: ' + JSON.stringify([before, moved]));
+      await mark('Ctrl+T');
+
+      // выделение: прямоугольник, потом Alt вычитает всё — выделение снимается само; картинка не трогается
+      await page.evaluate(() => { setTool('rect'); S.selMode = 'new'; applySelPoly([[20, 20], [120, 20], [120, 120], [20, 120]]); S.selMode = 'sub'; applySelPoly([[0, 0], [200, 0], [200, 200], [0, 200]]); S.selMode = 'new'; });
+      check(await page.evaluate(() => !sel), 'пустое выделение не снялось само');
+      check(await page.evaluate(() => __A.diff(__A.snap(), window.__shots[window.__shots.length - 1][1]).max === 0), 'выделение изменило картинку');
+      await page.evaluate(() => setTool('brush'));
+
+      // слияния. Что по смыслу не меняет картинку — сравнивается со снимком до слияния
+      // edges: обтравленная коррекция внутри сквозной группы на полупрозрачном крае мазка после слияния считается
+      // по самому слою, а не по тому, что под ним, — так и в Фотошопе; край (альфа слоя 3…252) не сравниваем
+      const same = async (what, edges) => { const d = await page.evaluate(([tol, edges]) => { const a = __A.snap(), b = window.__shots[window.__shots.length - 1][1];
+          if (edges) { const al = AL().ctx.getImageData(0, 0, doc.w, doc.h).data; for (let i = 3; i < al.length; i += 4) if (al[i] > 2 && al[i] < 253) for (let k = 1; k < 4; k++) a[i - k] = b[i - k]; }
+          return __A.diff(a, b, tol); }, [TOL, !!edges]);
+        check(d.share <= TOL_SHARE, `${what} изменило картинку: ${Math.round(d.share * 1000) / 10} % пикселей, до ${d.max} уровней (точка ${d.at})`); };
+      const ctrlE = async () => { if (desk) { await page.keyboard.press('Control+KeyE'); await page.waitForTimeout(150); } else await page.evaluate(() => mergeDown()); };
+      // а) Ctrl+E на группе (сквозная, 80 %, внутри обтравленные кривые) → один слой «Персонаж»
+      await page.evaluate(() => { doc.pick = null; doc.active = doc.layers.findIndex(isGroup); layersChanged(); });
+      await ctrlE();
+      check(await page.evaluate(() => !doc.layers.some(isGroup) && !doc.layers.some(L => isAdj(L) && adjType(L) === 'curves')), 'группа с кривыми не слилась в слой');
+      await same('«Слить группу»', true);
+      await mark('слить группу');
+      // б) Ctrl+E на «Уровнях» — впекаются в персонажа (фон из-под них выходит — так и в Фотошопе, тут без сравнения)
+      await page.evaluate(() => { doc.active = doc.layers.findIndex(L => isAdj(L) && adjType(L) === 'levels'); layersChanged(); });
+      await ctrlE();
+      check(await page.evaluate(() => !doc.layers.some(L => isAdj(L) && adjType(L) === 'levels') && AL().name !== 'Фон' && !isAdj(AL())), 'Ctrl+E не впёк «Уровни» в слой ниже');
+      await mark('Ctrl+E уровней');
+      // в) Ctrl+клик снизу вверх: фон, персонаж, «Цветовой тон», «Баланс» → Ctrl+E — картинка та же
+      await page.evaluate(() => { const set = doc.layers.slice(0, 4); doc.pick = new Set(set); doc.active = 3; layersChanged(); });
+      check(await page.evaluate(() => doc.layers.slice(2, 4).every(isAdj)), 'порядок слоёв не тот, что ждёт сценарий');
+      await ctrlE();
+      check(await page.evaluate(() => doc.layers.length === 3 && !isAdj(doc.layers[0])), '«Объединить выделенные» дало слоёв: ' + await page.evaluate(() => doc.layers.length));
+      await same('«Объединить выделенные» (с коррекциями)');
+      await mark('объединить выделенные');
+      // г) Ctrl+Shift+E — «Слить видимые»: один слой, картинка та же
+      if (desk) { await page.keyboard.press('Control+Shift+KeyE'); await page.waitForTimeout(150); } else await page.evaluate(() => mergeVisible());
+      check(await page.evaluate(() => doc.layers.length === 1 && !isAdj(doc.layers[0])), '«Слить видимые» оставило слоёв: ' + await page.evaluate(() => doc.layers.length));
+      await same('«Слить видимые»');
+      await mark('слить видимые');
+
+      // история: Ctrl+Z до самого начала — на каждом шаге та же картинка, что была; и обратно
+      const hist = await page.evaluate(() => { const S0 = window.__shots, bad = [];
+        for (let k = S0.length - 2; k >= 0; k--) { while (undoStack.length > S0[k][2]) undo(); const d = __A.diff(__A.snap(), S0[k][1]); if (d.max > 0) bad.push('Ctrl+Z до «' + S0[k][0] + '»: отличие до ' + d.max + ' уровней, ' + d.bad + ' пикс.'); }
+        for (let k = 1; k < S0.length; k++) { while (undoStack.length < S0[k][2] && redoStack.length) redo(); const d = __A.diff(__A.snap(), S0[k][1]); if (d.max > 0) bad.push('возврат до «' + S0[k][0] + '»: отличие до ' + d.max + ' уровней, ' + d.bad + ' пикс.'); }
+        return bad; });
+      check(!hist.length, 'история не возвращает картинку: ' + hist.slice(0, 4).join('; '));
+  }},
+
+  { name: 'Сценарий Алисы: экспорт JPEG — свой кодировщик 4:4:4, картинка та же', run: async page => {
+      const r = await page.evaluate(async () => {
+        const c = flatten(1, true), ref = ctx2(c).getImageData(0, 0, c.width, c.height).data;
+        const blob = await jpegBlob(c), u8 = new Uint8Array(await blob.arrayBuffer());
+        let sof = null; for (let i = 2; i < u8.length - 10; i++) if (u8[i] === 0xFF && (u8[i + 1] === 0xC0 || u8[i + 1] === 0xC2)) { const n = u8[i + 9], f = []; for (let k = 0; k < n; k++) f.push(u8[i + 11 + k * 3]); sof = { n, f }; break; }
+        const bm = await createImageBitmap(blob), d = mk(bm.width, bm.height); ctx2(d).drawImage(bm, 0, 0);
+        const got = ctx2(d).getImageData(0, 0, bm.width, bm.height).data; let max = 0, sum = 0;
+        for (let i = 0; i < ref.length; i += 4) for (let k = 0; k < 3; k++) { const e = Math.abs(ref[i + k] - got[i + k]); sum += e; if (e > max) max = e; }
+        return { soi: u8[0] === 0xFF && u8[1] === 0xD8, sof, w: bm.width, h: bm.height, cw: c.width, ch: c.height, mean: sum / (ref.length / 4 * 3), max }; });
+      check(r.soi, 'файл — не JPEG');
+      check(r.sof && r.sof.n === 3 && r.sof.f.every(v => v === 0x11), 'цвет прорежен (не 4:4:4 — значит, сработал браузерный toBlob): ' + JSON.stringify(r.sof));
+      check(r.w === r.cw && r.h === r.ch, `размер JPEG ${r.w}×${r.h} вместо ${r.cw}×${r.ch}`);
+      check(r.mean < 1.5 && r.max < 40, `JPEG заметно отличается от картинки: в среднем ${r.mean.toFixed(2)}, до ${r.max} уровней`);
+  }},
+
+  // ———————————————————— 2. Случайные стопки ————————————————————
+  { name: `Слияния на ${FUZZ} случайных стопках слоёв: картинка та же, Ctrl+Z и возврат — пиксель в пиксель`, run: async page => {
+      const res = await page.evaluate(([N, TOL, SHARE]) => { const bad = []; let cases = 0;
+        for (let s = 1; s <= N; s++) {
+          const desc = __A.build(s), list = __A.ops().map(o => o.name);
+          for (let oi = 0; oi < list.length; oi++) {
+            __A.build(s); const op = __A.ops().find(o => o.name === list[oi]); if (!op) continue;
+            const a = __A.snap(), h0 = undoStack.length; cases++;
+            try { op.run(); } catch (e) { bad.push(`№${s} ${op.name}: ошибка ${e.message} · ${desc}`); continue; }
+            if (undoStack.length === h0) { bad.push(`№${s} ${op.name}: ничего не сделано · ${desc}`); continue; }
+            const b = __A.snap(), d = __A.diff(a, b, TOL);
+            if (d.share > SHARE) bad.push(`№${s} ${op.name}: картинка изменилась — ${Math.round(d.share * 1000) / 10} % пикс., до ${d.max} уровней (точка ${d.at}) · ${desc}`);
+            undo(); const u = __A.diff(a, __A.snap());
+            if (u.max) bad.push(`№${s} ${op.name}: Ctrl+Z вернул не то — до ${u.max} уровней · ${desc}`);
+            redo(); const r = __A.diff(b, __A.snap());
+            if (r.max) bad.push(`№${s} ${op.name}: возврат дал другое — до ${r.max} уровней · ${desc}`);
+          }
+        }
+        clearHistory(); return { bad, cases }; }, [FUZZ, TOL, TOL_SHARE]);
+      console.log(`      (проверено слияний: ${res.cases})`);
+      check(res.cases >= FUZZ, 'слишком мало случаев: ' + res.cases);
+      check(!res.bad.length, `упало ${res.bad.length} из ${res.cases}: ` + res.bad.slice(0, 8).join(' ‖ '));
+  }},
+
+  { name: 'PSD туда и обратно на 8 случайных стопках: после открытия картинка та же', run: async page => {
+      const res = await page.evaluate(async ([TOL]) => { const bad = [];
+        for (let s = 101; s <= 108; s++) {
+          const desc = __A.build(s), a = __A.snap(), buf = psdBuffer();
+          await openPsd(new File([buf], 'проверка-' + s + '.psd'));
+          document.querySelectorAll('.scrim').forEach(x => x.remove());          // окно профиля, если вдруг спросит
+          const d = __A.diff(a, __A.snap(), TOL);
+          if (d.share > 0.002) bad.push(`№${s}: после PSD ${Math.round(d.share * 1000) / 10} % пикс. другие, до ${d.max} уровней (точка ${d.at}) · ${desc}`);
+          // следующая стопка строится в этом же (открытом из PSD) документе — вкладки маленькие, 300×400
+        }
+        return bad; }, [TOL]);
+      check(!res.length, `упало ${res.length} из 8: ` + res.join(' ‖ '));
+  }},
+];
+
+module.exports = steps;
+
+if (require.main === module) (async () => {
+  const args = process.argv.slice(2);
+  let only = null; const oi = args.indexOf('--only'); if (oi >= 0) { only = (args[oi + 1] || '').toLowerCase(); args.splice(oi, 2); }
+  const names = args.length ? args.filter(a => PROFILES[a]) : Object.keys(PROFILES);
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const all = [];
+  for (const n of names) all.push(await runSteps(browser, n, steps, only));
+  await browser.close();
+  process.exit(report(all) ? 1 : 0);
+})();

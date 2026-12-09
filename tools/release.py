@@ -7,6 +7,9 @@
 2. version.json              → то же самое
 Перед этим проверяет, что в docs/log/ есть «## №110», в шапке docs/STATE.md — «№110»,
 в docs/HISTORY.md — строка «- №110». Если чего-то нет — ничего не меняет и говорит, что дописать.
+Потом прогоняет автотест «как у Алисы» (tests/run.py --alisa на ПК 1920 и iPad альбом, ~2 мин):
+красное — версия не ставится. Полный прогон (tests/run.py, все экраны) — по-прежнему перед выпуском, сам.
+Только в крайнем случае (тестов нет на этой машине): PROYAVKA_SKIP_TESTS=1 — и сказать об этом пользователю.
 В конце запускает tools/check.py.
 Коммит и push делаешь сам после этого: git add -A && git commit -m "№110: …" && git push
 """
@@ -40,6 +43,17 @@ if missing:
     for m in missing:
         print('  -', m)
     sys.exit(1)
+
+# №216: автотест «как у Алисы» — перед каждым выпуском; красное — не выпускаем
+if os.environ.get('PROYAVKA_SKIP_TESTS') == '1':
+    print('⚠ Автотест пропущен (PROYAVKA_SKIP_TESTS=1) — скажи об этом пользователю.\n')
+else:
+    print('Автотест «как у Алисы» (ПК 1920 и iPad альбом)…')
+    t = subprocess.run([sys.executable, 'tests/run.py', '--alisa', 'pc1920', 'ipadL'], capture_output=True, text=True)
+    tail = [l for l in t.stdout.splitlines() if l.strip().startswith(('✓', '✗', '→', '■'))]
+    if t.returncode != 0:
+        print('\n'.join(tail)); print(f'\nВерсия №{N} не выпущена: автотест красный. Почини и запусти снова.'); sys.exit(1)
+    print(tail[-1] if tail else 'зелёный', '\n')
 
 html = re.sub(r"const APP_VERSION='[^']*'", lambda m: f"const APP_VERSION='{ver}'", html, count=1)
 open('index.html', 'w', encoding='utf-8').write(html)

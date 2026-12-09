@@ -81,6 +81,7 @@ function check(cond, msg) { if (!cond) throw new Error(msg); }
 
 // прогон шагов на одном экране
 async function runSteps(browser, name, steps, only) {
+  fs.mkdirSync(OUT, { recursive: true });
   const T = await openProfile(browser, name);
   const res = { profile: name, title: T.profile.title, steps: [] };
   try { await waitReady(T.page); }
