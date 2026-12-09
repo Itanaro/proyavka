@@ -1814,6 +1814,14 @@ const steps = [
       check(r.desk ? r.t === 'brush' : r.t === 'picker', (r.desk ? 'ПК' : 'айпад') + ': после удержания пера инструмент — ' + r.t);
   }},
 
+  { name: 'Правая панель: «Выделить объект» вместо «Удалить фон», «Удалить фон» осталось в меню ИИ (№210)', run: async page => {
+      const r = await page.evaluate(() => { const rail = document.getElementById('airail'), b = rail.querySelector('[data-ai="subject"]');
+        const old = selectSubject; let called = 0; selectSubject = () => { called++; }; if (b) b.click(); selectSubject = old;
+        return { btn: !!b, noRmbg: !rail.querySelector('[data-ai="rmbg"]'), menu: !!document.querySelector('#aimenu [data-a="rmbg"]'), called }; });
+      check(r.btn, 'на правой панели нет кнопки «Выделить объект»'); check(r.noRmbg, 'на правой панели осталась «Удалить фон»');
+      check(r.menu, '«Удалить фон» пропало из меню ИИ'); check(r.called === 1, 'кнопка не запускает «Выделить объект»');
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });
