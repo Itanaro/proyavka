@@ -3291,14 +3291,34 @@ function lampTint(col){ const T=dep.tint||(dep.tint={}); if (T[col]) return T[co
 /* №195 «План»: a lamp lights only the foreground, the middle ground or the background — split of the depth map by its thirds
    (percentiles, so it works whatever the depth range of the shot), with a soft seam */
 function planCuts(){ const m=depthMap; if (m._cuts) return m._cuts; const a=Float32Array.from(m.near).sort(); return m._cuts=[a[Math.floor(a.length*0.4)], a[Math.floor(a.length*0.72)]]; }
-function planW(plan, v){ if (!plan || plan==='all') return 1; const [lo,hi]=planCuts(), s=0.035;
+function planW(plan, v, s=0.035){ if (!plan || plan==='all') return 1; const [lo,hi]=planCuts();
   const front=smooth01(hi-s,hi+s,v), back=1-smooth01(lo-s,lo+s,v);
   return plan==='front' ? front : plan==='back' ? back : Math.max(0,1-front-back); }
-function planMask(plan){ const m=depthMap, K=(m._pm||(m._pm={})); if (K[plan]) return K[plan]; const n=new Float32Array(m.near.length); for (let i=0;i<n.length;i++) n[i]=planW(plan,m.near[i]); gauss(n,m.w,m.h,1.2);
+/* №205 the plan light without a halo: (1) a narrow seam; (2) the edge is snapped to the picture itself with a guided filter
+   (luminance), so it follows hair and cloth, not the blurry depth; (3) the silhouette band — where depth jumps (hair, shoulder
+   against the wall) the depth map is smeared, its normals are steep and the lamp lit them as a bright rim — there the lamp
+   lights the wall as a flat surface (planBand, used in lampLight) */
+function planMask(plan){ const m=depthMap, K=(m._pm||(m._pm={})); if (K[plan]) return K[plan];
+  const W=m.w, H=m.h, N=W*H, z=m.near, r=Math.max(2,Math.round(Math.max(W,H)/256)), p=new Float32Array(N);
+  for (let i=0;i<N;i++) p[i]=planW(plan,z[i],0.012);
+  const I=m._lum || (m._lum=(()=>{ const c=mk(W,H), x=ctx2(c,{willReadFrequently:true}); x.fillStyle='#fff'; x.fillRect(0,0,W,H); x.imageSmoothingQuality='high'; x.drawImage((dep&&dep.lightAlb)||flatten(Math.min(1,W/doc.w*2),true),0,0,W,H);
+    const d=x.getImageData(0,0,W,H).data, L=new Float32Array(N); for (let i=0;i<N;i++) L[i]=(d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11)/255; return L; })());
+  const R=r+1, eps=0.002, mI=boxMean(I,W,H,R), mP=boxMean(p,W,H,R), II=new Float32Array(N), IP=new Float32Array(N);
+  for (let i=0;i<N;i++){ II[i]=I[i]*I[i]; IP[i]=I[i]*p[i]; }
+  const mII=boxMean(II,W,H,R), mIP=boxMean(IP,W,H,R), A=new Float32Array(N), B=new Float32Array(N);
+  for (let i=0;i<N;i++){ const a=(mIP[i]-mI[i]*mP[i])/(mII[i]-mI[i]*mI[i]+eps); A[i]=a; B[i]=mP[i]-a*mI[i]; }
+  const mA=boxMean(A,W,H,R), mB=boxMean(B,W,H,R), n=new Float32Array(N); for (let i=0;i<N;i++) n[i]=clamp(mA[i]*I[i]+mB[i],0,1);
   return K[plan]=depthMaskFrom(m,(v,i)=>n[i]); }
+function planBand(){ const m=depthMap; if (m._band) return m._band; const W=m.w, H=m.h, N=W*H, nr=lightNormals(), n=new Float32Array(N);
+  for (let i=0;i<N;i++) n[i]=smooth01(0.001,0.0035,Math.hypot(nr.gx[i],nr.gy[i])); // steep depth = a silhouette, not a real surface
+  gauss(n,W,H,Math.max(1.5,Math.max(W,H)/400)); return m._band=depthMaskFrom(m,(v,i)=>Math.min(1,n[i]*1.6)); }
 function lampLight(o){ const p=Object.assign({}, dep.t, o), g=lightGL(p); let b;
   if (!g){ const lm=lightMap(p); b=depthMaskFrom(depthMap,(v,i)=>lm[i]); }
   else { b=mk(Math.max(1,g.width>>1),Math.max(1,g.height>>1)); const bx=ctx2(b); bx.imageSmoothingQuality='high'; bx.drawImage(g,0,0,b.width,b.height); } // half size: melts the sampling grain of soft shadows
+  if (o.lplan && o.lplan!=='all'){ // the silhouette band: light as if the surface were flat (no rim from smeared depth)
+    const g2=lightGL(Object.assign({}, p, {lrel:0})); let f; if (g2){ f=mk(b.width,b.height); const fx=ctx2(f); fx.imageSmoothingQuality='high'; fx.drawImage(g2,0,0,f.width,f.height); } else { const lm=lightMap(Object.assign({}, p, {lrel:0})); f=depthMaskFrom(depthMap,(v,i)=>lm[i]); }
+    const band=planBand(), fx=ctx2(f), bx0=ctx2(b); fx.globalCompositeOperation='destination-in'; fx.drawImage(band,0,0,f.width,f.height);
+    bx0.globalCompositeOperation='destination-out'; bx0.drawImage(band,0,0,b.width,b.height); bx0.globalCompositeOperation='lighter'; bx0.drawImage(f,0,0,b.width,b.height); bx0.globalCompositeOperation='source-over'; }
   if (o.lplan && o.lplan!=='all'){ const bx=ctx2(b); bx.globalCompositeOperation='destination-in'; bx.imageSmoothingQuality='high'; bx.drawImage(planMask(o.lplan),0,0,b.width,b.height); bx.globalCompositeOperation='source-over'; }
   return b; } // half size: melts the sampling grain of soft shadows
 function lightUpdate(){ const t=dep.t; lampSave(); const ls=(t.lamps||[]).filter(o=>o && o.lx!=null); if (!ls.length) return;
@@ -11995,7 +12015,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-08 · №204 Свет: новая панель, релайт на Banana 3'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-09 · №205 Свет: без каймы по краю планов'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
