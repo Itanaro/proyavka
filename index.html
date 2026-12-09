@@ -10505,6 +10505,13 @@ function aeTheme(){ try{
   r.setProperty('--ae-ink', light ? '#ffffff' : v('--accent-ink')); r.setProperty('--ae-field', v('--field')); r.setProperty('--ae-opt', v('--panel-2')); r.colorScheme = light ? 'light' : 'dark';
 }catch(e){} }
 $('#aeFrame') && $('#aeFrame').addEventListener('load', aeTheme);
+/* №206: the panel is a frame — while it has the focus (a click in it, its prompt field), keys go to the frame, not to the editor,
+   so F2 / Shift+F2 (SD-ретушь), F3 (резкость) and F4 (правка словами) did nothing. They are handed to the editor as they are. */
+function aeKeys(){ let d=null; try{ d=$('#aeFrame').contentDocument; }catch(e){} if (!d) return;
+  d.addEventListener('keydown', e=>{ const C=e.code||''; if (!/^F[234]$/.test(C) || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); e.stopPropagation();
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:e.key, code:C, shiftKey:e.shiftKey, repeat:e.repeat, bubbles:true, cancelable:true})); }, true); }
+$('#aeFrame') && $('#aeFrame').addEventListener('load', aeKeys);
 function appearanceDialog(){
   const cur=themeNow(), pc=(lsGet('proyavka.paste')||'').toLowerCase(), isPreset=PASTES.some(p=>p[0]===pc);
   const d=dialog(`<h3>Оформление</h3>
@@ -12015,7 +12022,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-09 · №205 Свет: без каймы по краю планов'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-09 · №206 F2 при открытой панели AI Edit'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

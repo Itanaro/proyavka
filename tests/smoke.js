@@ -683,6 +683,18 @@ const steps = [
       } finally { await page.request.post(STUB + '/_noprompt', { data: { on: false } }); }
   }},
 
+  { name: 'F2 / Shift+F2 / F4 работают, когда фокус в панели AI Edit (№206)', run: async page => {
+      await page.evaluate(() => new Promise(r => { const f = $('#aeFrame'); f.addEventListener('load', () => r(), { once: true }); f.srcdoc = '<body><textarea id="t"></textarea></body>'; }));
+      await page.evaluate(() => { window.__sdq = sdQuick; window.__calls = []; window.sdQuick = o => window.__calls.push(o && o.x1 ? 'x1' : 'x2'); $('#aiedit').hidden = false; });
+      const fr = page.frameLocator('#aeFrame'); await fr.locator('#t').focus();
+      await page.keyboard.press('F2'); await page.keyboard.press('Shift+F2'); await page.keyboard.type('abc');
+      const r = await page.evaluate(() => { const c = window.__calls.join(','), t = $('#aeFrame').contentDocument.getElementById('t').value; window.sdQuick = window.__sdq; return { c, t }; });
+      check(r.c === 'x2,x1', 'F2 из панели AI Edit не дошёл до редактора: ' + r.c); check(r.t === 'abc', 'в поле панели перестали печататься буквы: ' + r.t);
+      await fr.locator('#t').focus(); await page.keyboard.press('F4'); await page.waitForTimeout(100);
+      const w = await page.evaluate(() => { const o = !$('#wedbar').hidden; if (o) wedClose(); $('#aiedit').hidden = true; $('#aeFrame').srcdoc = ''; return o; });
+      check(w, 'F4 из панели AI Edit не открыл «Правку словами»');
+  }},
+
   { name: 'F2 ×2 против Shift+F2 1:1: размеры кусков, оба ложатся в рамку (заглушка моста)', run: async page => {
       await page.request.post(STUB + '/_reset');
       await page.evaluate(stub => { genCfg.sdUrl = stub + '/k/test'; BR.base = null; BR.at = Date.now(); doc.active = 0; layersChanged(); applySelPoly([[300, 400], [700, 400], [700, 900], [300, 900]]); window.__n0 = doc.layers.length; }, STUB);
