@@ -2368,6 +2368,7 @@ function refreshSelOutline(){
   let x0=W,y0=H,x1=-1,y1=-1;
   for (let yy=0;yy<H;yy++) for (let xx=0;xx<W;xx++){ if (d[(yy*W+xx)*4+3]>127){ on[(yy+1)*(W+2)+xx+1]=1; if(xx<x0)x0=xx; if(xx>x1)x1=xx; if(yy<y0)y0=yy; if(yy>y1)y1=yy; } }
   const PW=W+2, sx=doc.w/W, sy=doc.h/H;
+  sel.empty = x1<0 && selMaskEmpty(sel.mask); // №208: nothing selected at all (e.g. Alt took everything away)
   sel.box = x1<0 ? {x:0,y:0,w:0,h:0} : clipRect(x0*sx-2, y0*sy-2, (x1-x0+1)*sx+4, (y1-y0+1)*sy+4);
   if (sel.inverted && x1<0) sel.box={x:0,y:0,w:doc.w,h:doc.h};
   // marching squares over the padded grid; points are edge midpoints in doubled integer coordinates
@@ -2398,8 +2399,14 @@ function refreshSelOutline(){
   }
   sel.outline=lines;
 }
+/* №208: a selection with no pixels left is dropped, like Photoshop («Ни один пиксел не выделен»): before, an empty selection hung on —
+   the bar stayed at the canvas corner and the brushes, clipped to it, painted nothing. The full-size mask is checked only when the
+   small copy shows nothing, so a tiny selection is not lost. */
+function selMaskEmpty(m){ try{ const d=ctx2(m).getImageData(0,0,m.width,m.height).data; for (let i=3;i<d.length;i+=4) if (d[i]>127) return false; return true; }catch(e){ return false; } }
+function dropEmptySel(){ if (!sel || !sel.empty) return false; sel=null; toast('Ничего не выделено — выделение снято',1600); return true; }
 function pushSelHist(before){
-  refreshSelOutline();
+  refreshSelOutline(); dropEmptySel();
+  if (!before && !sel){ updateSelBar(); return; }
   const after = snapshotSel();
   pushHist({ undo(){ sel = selFrom(before); updateSelBar(); },
              redo(){ sel = selFrom(after); updateSelBar(); }, sel:true,
@@ -7149,7 +7156,7 @@ function xfApply(){
     let segs=null; if (sel&&sel.segs){ segs=new Float32Array(sel.segs.length); for(let i=0;i<segs.length;i+=2){ const q=mp(sel.segs[i],sel.segs[i+1]); segs[i]=q[0]; segs[i+1]=q[1]; } }
     const bx=pts.reduce((a,[x,y])=>({x0:Math.min(a.x0,x),y0:Math.min(a.y0,y),x1:Math.max(a.x1,x),y1:Math.max(a.y1,y)}),{x0:1e9,y0:1e9,x1:-1e9,y1:-1e9});
     sel={mask:nm, polys:sel?sel.polys.map(p=>p.map(([x,y])=>mp(x,y))):[], inverted:false, segs, box:clipRect(bx.x0,bx.y0,bx.x1-bx.x0,bx.y1-bx.y0)};
-    refreshSelOutline();
+    refreshSelOutline(); dropEmptySel();
   }
   updateSelBar(); setTool(t.prevTool||'brush'); markDirty(); requestRender();
   if (typeof lift!=='undefined' && lift && t.layer===lift.OL) objOpen();
@@ -12036,7 +12043,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-09 · №207 Слияние корректирующих слоёв'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-09 · №208 Пустое выделение снимается само'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.

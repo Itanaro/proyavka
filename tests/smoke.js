@@ -61,6 +61,18 @@ const steps = [
       check(await page.evaluate(() => !sel), 'Ctrl+D не снял выделение');
   }},
 
+  { name: 'Пустое выделение снимается само (Alt вычел всё)', run: async page => {
+      await page.evaluate(() => { setTool('rect'); S.selMode = 'new'; applySelPoly([[200, 200], [600, 200], [600, 600], [200, 600]]); });
+      check(await page.evaluate(() => !!sel && !document.getElementById('selbar').hidden), 'выделение не появилось');
+      await page.evaluate(() => { S.selMode = 'sub'; applySelPoly([[100, 100], [700, 100], [700, 700], [100, 700]]); S.selMode = 'new'; });
+      check(await page.evaluate(() => !sel && document.getElementById('selbar').hidden), 'пустое выделение осталось висеть с панелью');
+      await page.evaluate(() => undo());
+      check(await page.evaluate(() => !!sel && !sel.empty), 'Ctrl+Z не вернул выделение');
+      await page.evaluate(() => { S.selMode = 'new'; applySelPoly([[10, 10], [12, 10], [12, 12], [10, 12]]); });
+      check(await page.evaluate(() => !!sel), 'крошечное выделение 2×2 потерялось');
+      await page.evaluate(() => deselect());
+  }},
+
   { name: 'Слои: новый, копия, группа, слить видимые, отмена', run: async page => {
       const n0 = await page.evaluate(() => (window.__n0 = doc.layers.length));
       await page.evaluate(() => { insertLayer(newLayer('Т1'), doc.active + 1); dupLayer(); });
