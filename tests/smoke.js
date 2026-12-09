@@ -1805,6 +1805,15 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'JPEG: не так — ' + k);
   }},
 
+  { name: 'Перо стоит на месте с нажимом: на ПК кисть не становится пипеткой, на айпаде — становится (№209)', run: async page => {
+      const r = await page.evaluate(async () => { setTool('brush'); const c0 = S.color, on0 = S.penHoldPick; S.penHoldPick = true;
+        const oc = document.getElementById('ovl'), b = oc.getBoundingClientRect(), X = b.left + b.width / 2, Y = b.top + b.height / 2;
+        const f = (tp, bt) => oc.dispatchEvent(new PointerEvent(tp, { bubbles: true, cancelable: true, pointerId: 21, pointerType: 'pen', clientX: X, clientY: Y, button: tp === 'pointermove' ? -1 : 0, buttons: bt, pressure: .9 }));
+        f('pointerdown', 1); f('pointermove', 1); await new Promise(r => setTimeout(r, 700)); const t = activeTool; f('pointerup', 0);
+        if (IS_DESK) undo(); /* the dot painted on PC; on iPad the hold cancelled the stroke */ S.color = c0; S.penHoldPick = on0; setTool('brush'); return { t, desk: IS_DESK }; });
+      check(r.desk ? r.t === 'brush' : r.t === 'picker', (r.desk ? 'ПК' : 'айпад') + ': после удержания пера инструмент — ' + r.t);
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });

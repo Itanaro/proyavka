@@ -1234,7 +1234,7 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
     <button data-m="restore">Восстановить из копии</button>
     <hr>
     <button data-m="finger" class="padonly">Рисовать пальцем <small id="mFinger">выкл</small></button>
-    <button data-m="penpick">Пипетка карандашом <small id="mPenPick">вкл</small></button>
+    <button data-m="penpick" class="padonly">Пипетка карандашом <small id="mPenPick">вкл</small></button>
     <button data-m="hovercross" class="padonly">Курсор пера в воздухе <small id="mHoverX">выкл</small></button>
     <button data-m="look">Оформление <small id="mLook">Ночь</small></button>
     <button data-m="help">Жесты и клавиши</button>
@@ -11041,7 +11041,7 @@ function toolDown(e,p){
   else if (t==='picker'){ eyeStart(p,false); }
   else if (t==='depth' && (lampDrag=lampHit(p, e.pointerType==='touch'?34:22))){ lampDrag.p=p; }
   else if (t==='tap' || t==='depth'){ tapDown=p; }
-  if ((t==='brush'||t==='eraser') && S.penHoldPick && e.pointerType==='pen' && stroke){ penHold={p0:p, T:setTimeout(()=>{ if(!penHold||!stroke) return; strokeEnd(true); activeTool='picker'; penHold.picking=true; eyeStart(penHold.p0,false); }, 450)}; }
+  if ((t==='brush'||t==='eraser') && S.penHoldPick && !IS_DESK && e.pointerType==='pen' && stroke){ /* №209: iPad only — on PC a Wacom pen pressed hard moves slowly and the hold turned the brush into the eyedropper (Photoshop has Alt for that) */ penHold={p0:p, T:setTimeout(()=>{ if(!penHold||!stroke) return; strokeEnd(true); activeTool='picker'; penHold.picking=true; eyeStart(penHold.p0,false); }, 450)}; }
 }
 let tapDown=null, penHold=null;
 function rectMods(sh){ const r=rectSel; if (!r || r.mx==null) return; if (sh==null) sh=shiftDown;
@@ -12043,7 +12043,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-09 · №208 Пустое выделение снимается само'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-09 · №209 На ПК удержание пера не включает пипетку'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
