@@ -1440,13 +1440,15 @@ const steps = [
         $('#bView').click(); const m = $('#viewmenu'), open = !m.hidden, items = [...m.querySelectorAll('[data-v]')].map(b => b.dataset.v).join(',');
         const r0 = rulersOn; m.querySelector('[data-v="rulers"]').click(); const rul = rulersOn !== r0 && m.hidden; rulersToggle();
         const img = [...$('#imgmenu').querySelectorAll('[data-i]')].map(b => b.dataset.i);
-        const h = $('#filtmenu .cph'), next = h && h.nextElementSibling;
-        return { right: bv.left > bf.right - 1, room: bv.right <= dn.left + 1, open, items, rul, img: img.some(i => ['safe', 'rulers', 'nav', 'screen2'].includes(i)), head: !!h && next && next.dataset.f === 'copy' }; });
+        const h = [...$('#filtmenu').querySelectorAll('.fgh')].find(e => e.textContent === 'Подпись'), next = h && h.nextElementSibling;
+        const smalls = [...$('#filtmenu').querySelectorAll('button small')].map(e => e.textContent).filter(t => !/^(F\d+|Ctrl\+[A-Za-z+]+)$/.test(t));
+        return { right: bv.left > bf.right - 1, room: bv.right <= dn.left + 1, open, items, rul, img: img.some(i => ['safe', 'rulers', 'nav', 'screen2'].includes(i)), head: !!h && next && next.dataset.f === 'copy', smalls: smalls.join('|') }; });
       check(r.right && r.room, '«Просмотр» не справа от «Фильтр» или наезжает на имя документа');
       check(r.open && r.items === 'safe,rulers,nav,screen2', 'меню «Просмотр» не открылось или пункты не те: ' + r.items);
       check(r.rul, 'пункт «Линейки» из «Просмотр» не сработал');
       check(!r.img, 'вид остался и в «Изображение»');
-      check(r.head, 'в «Фильтре» нет заголовка «Подпись на арт» над копирайтом');
+      check(r.head, 'в «Фильтре» нет заголовка «Подпись» над копирайтом');
+      check(!r.smalls, '№212: справа в «Фильтре» должны быть только клавиши, а есть: ' + r.smalls);
   }},
 
   { name: 'AI Edit: второе нажатие на значок прячет панель', run: async page => {

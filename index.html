@@ -765,7 +765,7 @@ body.desk .dlgcp .cpf button i{opacity:0} body.desk .dlgcp .cpf button:hover i{o
 #status #docInfo{cursor:pointer;pointer-events:auto}
 #imgmenu .aih,#filtmenu .aih,#viewmenu .aih{font-size:11px;color:var(--muted);padding:6px 12px 4px;font-family:var(--mono)}
 @media (max-width:2199px){ #bView .tbl{display:none} #top>.tb{padding:0 7px} } /* №160 narrow PC: «Просмотр» — only the eye, so the brush options keep their room */
-#filtmenu .cph{font-family:inherit;font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--fg);opacity:.72;padding:4px 12px 2px} #filtmenu hr.cpsep{margin:8px 4px 4px}
+#filtmenu .fgh{font-family:inherit;font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:10px 12px 3px;margin-top:6px;border-top:1px solid var(--line)}
 #aimenu{top:72px;left:110px;width:290px;display:flex;flex-direction:column;border-radius:20px;padding:8px}
 #aimenu button,#imgmenu button,#filtmenu button,#viewmenu button{text-align:left;height:40px;padding:0 12px;border-radius:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;white-space:nowrap}
 #aimenu button:active,#imgmenu button:active,#filtmenu button:active,#viewmenu button:active{background:var(--soft-3)}
@@ -1164,25 +1164,21 @@ body.desk #swatchBg{box-shadow:0 0 0 2px var(--panel)}
   <div class="pop" id="lyCtx" hidden></div>
   <div class="pop" id="blendPop" role="listbox" aria-label="Режимы наложения" hidden></div>
   <div class="pop" id="filtmenu" hidden>
-    <button data-f="liq">Пластика… <small class="deskonly">Ctrl+Shift+X</small></button>
-    <hr>
-    <button data-f="mblur" id="filtMblur">Размытие маски… <small>край маски слоя</small></button>
-    <button data-f="lens">Размытие объектива… <small>боке</small></button>
-    <button data-f="blur">Размытие по Гауссу…</button>
-    <hr>
-    <button data-f="sharp">Резкость… <small>контурная</small></button>
-    <button data-f="act">Резкость · экшен <small class="deskonly">F3</small></button>
-    <hr>
-    <button data-f="noise">Добавить шум… <small>зерно</small></button>
-    <button data-f="soft">Софт-фокус… <small>мягкость и тепло</small></button>
-    <hr>
-    <button data-f="light" id="filtLight">Свет… <small>лампы и ✦ релайт</small></button>
-    <hr>
-    <div class="aih">Активный слой; с выделением — только выделенное</div>
-    <hr class="cpsep">
-    <div class="aih cph">Подпись на арт</div>
-    <button data-f="copy">Копирайт на арт <small id="filtCpInfo"></small></button>
-    <button data-f="copyset">Копирайт: текст или PNG…</button>
+    <button data-f="liq" title="Двигать, скручивать, раздувать, сжимать; заморозка кистью">Пластика… <small class="deskonly">Ctrl+Shift+X</small></button>
+    <div class="aih fgh">Размытие</div>
+    <button data-f="mblur" id="filtMblur" title="Растушевать край маски слоя">Размытие маски…</button>
+    <button data-f="lens" title="Как у объектива: блики раскрываются в боке, форма диафрагмы">Размытие объектива…</button>
+    <button data-f="blur" title="Ровное размытие: фон, дальний план, подложка">Размытие по Гауссу…</button>
+    <div class="aih fgh">Резкость</div>
+    <button data-f="sharp" title="Контурная резкость: сила, радиус, порог">Резкость…</button>
+    <button data-f="act" title="Как экшен «Резкость» в Фотошопе: копия слоя, Цветовой контраст 1 px, Перекрытие, своя группа">Резкость · экшен <small class="deskonly">F3</small></button>
+    <div class="aih fgh">Шум и свет</div>
+    <button data-f="noise" title="Зерно как в Фотошопе: эффект %, равномерное / по Гауссу, монохромный">Добавить шум…</button>
+    <button data-f="soft" title="Мягкое свечение поверх резкой картинки: мягкость, температура, виньетка">Софт-фокус…</button>
+    <button data-f="light" id="filtLight" title="До трёх ламп по объёму кадра; «✦ Переосветить» — нейросеть перерисует свет">Свет…</button>
+    <div class="aih fgh">Подпись</div>
+    <button data-f="copy" id="filtCp">Копирайт на арт</button>
+    <button data-f="copyset" title="Подпись буквами или свой PNG, место, размер, непрозрачность">Копирайт: текст или PNG…</button>
   </div>
   <div class="pop" id="imgmenu" hidden>
     <button data-i="crop">Кадрировать <small>C</small></button>
@@ -8035,7 +8031,7 @@ document.querySelectorAll('#viewmenu [data-v]').forEach(b=>b.onclick=()=>{ close
   ({safe:safeZoneToggle, rulers:rulersToggle, screen2:s2Open, nav:()=>navToggle()})[b.dataset.v](); });
 /* №155: «Фильтр» в верхней панели — размытия и резкость, раньше были только в «⋯» слоёв */
 $('#bFilt').onclick=e=>{ e.stopPropagation(); closePops('filtmenu'); const m=$('#filtmenu'); if (!m.hidden){ m.hidden=true; return; }
-  $('#filtMblur').hidden=!(doc && AL() && AL().mask); $('#filtCpInfo').textContent=cpLabel();
+  $('#filtMblur').hidden=!(doc && AL() && AL().mask); $('#filtCp').title='Сейчас: '+cpLabel()+'. Фильтры действуют на активный слой; с выделением — только на выделенное';
   const r=$('#bFilt').getBoundingClientRect(); m.style.left=Math.round(r.left)+'px'; m.hidden=false;
   const w=m.offsetWidth; if (r.left+w>innerWidth-8) m.style.left=Math.max(8,innerWidth-w-8)+'px'; };
 document.querySelectorAll('#filtmenu [data-f]').forEach(b=>b.onclick=()=>{ closePops(); if (!doc) return; const f=b.dataset.f;
@@ -12044,7 +12040,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-09 · №211 без пунктира вокруг холста при Ctrl+T'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-09 · №212 меню «Фильтр» по группам, как в Фотошопе'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
