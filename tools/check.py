@@ -38,6 +38,15 @@ except ValueError:
 if vj != app:
     problems.append(f'version.json «{vj}» ≠ APP_VERSION «{app}» — плашка «Есть новая версия» не появится')
 
+# 2б. метки файлов кода в index.html совпадают с файлами (иначе айпад останется на старом файле из кэша)
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+try:
+    import assets
+    for pth, why in assets.stale(html):
+        problems.append(f'index.html → {pth}: {why} — запусти python3 tools/assets.py (release.py делает это сам)')
+except Exception as e:
+    problems.append(f'не проверились метки файлов кода: {e}')
+
 # 3. последний коммит с номером
 try:
     log = subprocess.run(['git', 'log', '--format=%h %s', '-40'], capture_output=True, text=True).stdout.splitlines()

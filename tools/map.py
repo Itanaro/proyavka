@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Карта index.html: разделы (заголовки /* ==== … */) с номерами строк и функциями внутри.
+"""Карта кода: разделы (заголовки /* ==== … */) с файлом, номером строки и функциями внутри.
+Смотрит index.html (разметка, стили-заглушки) и все js/*.js в том порядке, в каком их грузит index.html.
 
 Запуск из корня репозитория:
     python3 tools/map.py            — разделы и номера строк
@@ -12,7 +13,10 @@
 """
 import re, sys
 
-SRC = 'index.html'
+def sources():
+    html = open('index.html', encoding='utf-8').read()
+    js = re.findall(r'<script src="(js/[\w.-]+\.js)', html)
+    return ['index.html'] + js
 HEAD = re.compile(r'^\s*/\*\s*(={4,}|-{4})\s*(.+?)\s*(={4,}|-{4})?\s*(\*/)?\s*$')
 HEAD_LOOSE = re.compile(r'^\s*/\*\s*(={4,}|-{4})\s*(.+)$')
 FN = re.compile(r'(?:^|[\s;{(])(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(|'
@@ -42,6 +46,11 @@ def main():
         for ru, code in ALIASES.items():
             if word.startswith(ru) or ru.startswith(word):
                 print(f'«{word}» в коде ищется как «{code}»'); word = code.lower(); break
+    total = 0
+    for SRC in sources():
+        total += scan(SRC, word, show_fn)
+
+def scan(SRC, word, show_fn):
     lines = open(SRC, encoding='utf-8').read().split('\n')
     secs = []
     for i, ln in enumerate(lines, 1):
@@ -51,7 +60,7 @@ def main():
             level = 1 if m.group(1).startswith('=') else 2
             secs.append([i, level, title, []])
     if not secs:
-        print('разделов не найдено'); return
+        return 0
     si = 0
     for i, ln in enumerate(lines, 1):
         while si + 1 < len(secs) and secs[si + 1][0] <= i:
@@ -62,16 +71,20 @@ def main():
             name = m.group(1) or m.group(2)
             if name and name not in secs[si][3]:
                 secs[si][3].append(name)
-    print(f'{SRC}: {len(lines)} строк, разделов {len(secs)}')
+    out = []
     for ln, level, title, fns in secs:
         hay = (title + ' ' + ' '.join(fns)).lower()
         if word and word not in hay:
             continue
         pad = '' if level == 1 else '    '
-        print(f'{ln:>6}  {pad}{title[:110]}')
+        out.append(f'{ln:>6}  {pad}{title[:110]}')
         if show_fn and fns:
             shown = [f for f in fns if not word or word in f.lower()] if word and word not in title.lower() else fns
-            print(f'        {pad}  ' + ', '.join(shown[:40]) + (' …' if len(shown) > 40 else ''))
+            out.append(f'        {pad}  ' + ', '.join(shown[:40]) + (' …' if len(shown) > 40 else ''))
+    if out or not word:
+        print(f'\n{SRC}: {len(lines)} строк, разделов {len(secs)}')
+        print('\n'.join(out))
+    return len(secs)
 
 if __name__ == '__main__':
     main()

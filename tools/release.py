@@ -5,6 +5,7 @@
 
 1. APP_VERSION в index.html  → 'ГГГГ-ММ-ДД · №110 что сделано коротко' (дата — сегодня по Москве)
 2. version.json              → то же самое
+3. метки ?v=… у js/*.js и css/*.css в index.html (tools/assets.py)
 Перед этим проверяет, что в docs/log/ есть «## №110», в шапке docs/STATE.md — «№110»,
 в docs/HISTORY.md — строка «- №110». Если чего-то нет — ничего не меняет и говорит, что дописать.
 Потом прогоняет автотест «как у Алисы» (tests/run.py --alisa на ПК 1920 и iPad альбом, ~2 мин):
@@ -54,6 +55,11 @@ else:
     if t.returncode != 0:
         print('\n'.join(tail)); print(f'\nВерсия №{N} не выпущена: автотест красный. Почини и запусти снова.'); sys.exit(1)
     print(tail[-1] if tail else 'зелёный', '\n')
+
+# №217: метки файлов кода (js/*.js?v=…, css/*.css?v=…) — по содержимому, чтобы айпад взял новые файлы, а не кэш
+sys.path.insert(0, os.path.join(ROOT, 'tools')); import assets
+print('метки файлов кода:', assets.stamp())
+html = open('index.html', encoding='utf-8').read()
 
 html = re.sub(r"const APP_VERSION='[^']*'", lambda m: f"const APP_VERSION='{ver}'", html, count=1)
 open('index.html', 'w', encoding='utf-8').write(html)
