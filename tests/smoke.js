@@ -1822,6 +1822,15 @@ const steps = [
       check(r.menu, '«Удалить фон» пропало из меню ИИ'); check(r.called === 1, 'кнопка не запускает «Выделить объект»');
   }},
 
+  { name: 'Ctrl+T без выделения: нет пунктира вокруг холста, после — выделения нет (№211)', run: async page => {
+      const r = await page.evaluate(() => { deselect(); const L = newLayer('Рамка'); L.ctx.fillStyle = '#c0f'; L.ctx.fillRect(300, 300, 200, 200); insertLayer(L, doc.active + 1);
+        beginTransform(); const sd = ox.setLineDash.bind(ox); let dashed = 0; ox.setLineDash = a => { if (a && a.length) dashed++; sd(a); };
+        renderOverlay(); ox.setLineDash = sd; const on = !!xf; xfApply(); const after = { xf: !!xf, sel: !!sel }; undo();
+        return { on, dashed, after }; });
+      check(r.on, 'трансформ не начался'); check(r.dashed === 0, 'во время Ctrl+T нарисован пунктир (' + r.dashed + ')');
+      check(!r.after.xf && !r.after.sel, 'после трансформа осталось выделение или рамка');
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });

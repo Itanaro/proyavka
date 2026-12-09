@@ -1848,7 +1848,8 @@ function renderOverlay(){ if(!doc) return;
   if (typeof crit!=='undefined' && crit) critOverlay(ox); else if (typeof notesOverlay!=='undefined'){ notesOverlay(ox); notesLayout(); }
   { // canvas frame, always crisp on top
     ox.beginPath(); [[0,0],[doc.w,0],[doc.w,doc.h],[0,doc.h]].forEach((q,i)=>{ const [a,b]=toScr(q[0],q[1]); i?ox.lineTo(a,b):ox.moveTo(a,b); }); ox.closePath();
-    ox.lineWidth = xf ? 1.5 : 1; ox.strokeStyle = xf ? 'rgba(255,255,255,.85)' : 'rgba(0,0,0,.55)'; ox.setLineDash(xf?[6,4]:[]); ox.stroke(); ox.setLineDash([]);
+    // №211: no dashed frame round the canvas during Ctrl+T / placing a layer — it read as a «select all»; like Photoshop, only the layer's own frame
+    ox.lineWidth = 1; ox.strokeStyle = 'rgba(0,0,0,.55)'; ox.stroke();
   }
   if (typeof aip!=='undefined' && aip && aip.frame){ const f=aip.frame; // Detail: the frame stays visible while the panel is open
     polyPath([[f.x,f.y],[f.x+f.w,f.y],[f.x+f.w,f.y+f.h],[f.x,f.y+f.h]]); ox.lineWidth=1.5; ox.strokeStyle='rgba(0,0,0,.6)'; ox.stroke(); ox.setLineDash([7,5]); ox.strokeStyle=cssVar('--accent'); ox.stroke(); ox.setLineDash([]); }
@@ -12043,7 +12044,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden && dirtyDo
     q.classList.toggle('on', B.classList.contains('showhints')); }); };
   let qd=0; new MutationObserver(()=>{ if (qd) return; qd=1; requestAnimationFrame(()=>{ qd=0; sync(); }); }).observe($('#stage'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 })();
-const APP_VERSION='2026-12-09 · №210 «Выделить объект» на правой панели вместо «Удалить фон»'; $('#appVer').textContent=APP_VERSION;
+const APP_VERSION='2026-12-09 · №211 без пунктира вокруг холста при Ctrl+T'; $('#appVer').textContent=APP_VERSION;
 /* ============ №86 home screen ============
    Closing the last document leaves no document open (like Photoshop's Home): the recent documents of this device
    (the library in this device's storage), New / Open / All documents, drop or paste a picture to open it.
