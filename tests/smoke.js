@@ -196,6 +196,35 @@ const steps = [
       check(await page.evaluate(() => !doc.layers.some(isAdj)), 'отмена не убрала корректирующий слой');
   }},
 
+  { name: 'Кривые без «Готово»: правка сразу, клик мимо окна закрывает (одна отмена)', run: async (page, T) => {
+      const r0 = await page.evaluate(() => { addAdj('curves'); const L = AL(); const b = $('#adjbar');
+        return { open: !b.hidden, noOk: ![...b.querySelectorAll('button')].some(x => x.textContent.trim() === 'Готово'), tabs: b.querySelectorAll('.cvtabs button').length, icons: b.querySelectorAll('.cvfoot .cvib').length }; });
+      check(r0.open && r0.noOk && r0.tabs === 4 && r0.icons === 3, 'окно кривых не такое: ' + JSON.stringify(r0));
+      // a point on the graph: press on the canvas
+      const box = await (await page.$('#adjbar canvas.cvgraph')).boundingBox();
+      await page.evaluate(([x, y]) => { const cv = document.querySelector('#adjbar canvas.cvgraph'); for (const t of ['pointerdown', 'pointerup']) cv.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, bubbles: true, pointerId: 7, pointerType: 'mouse' })); }, [box.x + box.width * 0.5, box.y + box.height * 0.3]);
+      const r1 = await page.evaluate(() => ({ n: AL().adj.rgb.length, inp: +document.querySelector('#adjbar .cvio input').value }));
+      check(r1.n === 3 && r1.inp > 100 && r1.inp < 150, 'точка на кривой не встала: ' + JSON.stringify(r1));
+      // a number typed in «Выход»
+      await page.evaluate(() => { const i = document.querySelectorAll('#adjbar .cvio input')[1]; i.value = '200'; i.dispatchEvent(new Event('input')); });
+      check(await page.evaluate(() => AL().adj.rgb[1].output === 200), '«Выход» не поменял точку');
+      // hold the eye: the layer is hidden only while held
+      const pk = await page.evaluate(() => { const b = document.querySelectorAll('#adjbar .cvib')[1]; b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); const a = AL().visible; b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 9 })); return [a, AL().visible]; });
+      check(pk[0] === false && pk[1] === true, 'глазок «без кривой» не работает: ' + JSON.stringify(pk));
+      // a press outside the window closes it, the curve stays
+      await page.evaluate(() => { const t = document.getElementById('lyList') || document.body; for (const n of ['pointerdown', 'pointerup']) t.dispatchEvent(new PointerEvent(n, { bubbles: true, pointerId: 11 })); });
+      await page.waitForTimeout(50);
+      const r2 = await page.evaluate(() => ({ closed: $('#adjbar').hidden && !adjEdit, pt: AL().adj.rgb.length }));
+      check(r2.closed && r2.pt === 3, 'клик мимо окна не закрыл его / потерялась точка: ' + JSON.stringify(r2));
+      // one undo takes the whole edit back, the next removes the layer
+      await page.evaluate(() => undo());
+      check(await page.evaluate(() => isAdj(AL()) && AL().adj.rgb.length === 2), 'одна отмена должна вернуть прямую кривую');
+      await page.evaluate(() => { adjOpen(AL()); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      check(await page.evaluate(() => !adjEdit && $('#adjbar').hidden), 'Esc не закрыл окно');
+      await page.evaluate(() => undo());
+      check(await page.evaluate(() => !doc.layers.some(isAdj)), 'отмена не убрала корректирующий слой');
+  }},
+
   { name: 'Резкость · экшен: копия слоя → Цветовой контраст 1 px → Перекрытие → группа «Резкость», одна отмена', run: async page => {
       const r = await page.evaluate(async () => {
         const X = newLayer('Источник'); X.ctx.fillStyle = '#c03050'; X.ctx.fillRect(0, 0, doc.w, doc.h); X.ctx.fillStyle = '#fff'; X.ctx.fillRect(200, 200, 300, 300);

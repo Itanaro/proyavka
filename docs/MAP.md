@@ -75,7 +75,7 @@ python3 tools/map.py градиент     # русское название са
 - `liquify` — пластика на поле смещений (`liqDab`, `lqRender`). №197: заморозка `liqFrzMap` / `liqFrz` / `liqThawAll` (маска у слоя, в разрешении поля), Alt — `liqModeNow`, режим `smooth`, плотность `S.liqDens`, сетка и красная маска — `liqOverlay` (в `renderOverlay`). №198 «Защитить фон»: `liqPersonAlpha` (через `matteOf`), `liqFreezeBg`, `liqSplitPerson` (+ `dilate01`, `generateFill`, `writeFill`).
 - `adjustment layers` (+ `the colour function of each kind`, `WebGL2`, `creating and editing`) —
   кривые, уровни, цветовой тон, баланс, **карта градиента**, **выборочная коррекция**; LUT 64³,
-  `adjComposite`, `clipBase`, `adjForPsd`.
+  `adjComposite`, `clipBase`, `adjForPsd`. №213 окно кривых — `curvesBuild`, `curveEditor`, `curvesKey`, закрытие кликом мимо — сразу под ними.
 - `harmonization` — Oklab-статистики, `compositeBelow`.
 
 **ИИ и облако**
