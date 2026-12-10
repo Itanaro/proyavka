@@ -5,7 +5,7 @@
 // иначе — набор по умолчанию.
 const { app, core, action, imaging } = require("photoshop");
 const { batchPlay } = action;
-const VER = "1.2.3";
+const VER = "1.2.4";
 const BASE = "http://127.0.0.1:7862/psfill";
 const SRGB = "sRGB IEC61966-2.1";
 
@@ -113,12 +113,19 @@ async function jobState(job, msg) {
   try { const r = await post("/state/" + job.id, { msg }); const j = await r.json(); return j.state; } catch (e) { return "work"; }
 }
 
+// 1.2.4 (10.12): Фотошоп иногда молча не пускает плагин работать (висит невидимое окно) — задание висело без конца,
+// а пульт не мог закрыть Фотошоп. Теперь каждый шаг ждём не дольше срока: не уложился — ошибка уходит в Проявку, плагин свободен.
+const HANG = "Фотошоп не отвечает — похоже, в нём открыто окно. Нажми в пульте «показать» и посмотри (или выключи и включи Фотошоп тумблером)";
+function within(p, ms, what) {
+  let t; const to = new Promise((_, rej) => { t = setTimeout(() => rej(new Error(what + ": " + HANG)), ms); });
+  return Promise.race([p, to]).finally(() => clearTimeout(t));
+}
 const crumb = (job, what) => post("/spy/" + job.id, { t: new Date().toISOString(), name: "_step", desc: what }).catch(() => {});
 async function runJob(job) {
   busy = true; const t0 = Date.now();
   status("заливаю: " + (job.prompt ? "«" + job.prompt.slice(0, 30) + "»" : "без слов"), "work");
   log("задание " + job.w + "×" + job.h + (job.prompt ? " «" + job.prompt.slice(0, 40) + "»" : " (без слов)"));
-  const W = job.w, H = job.h;
+  const W = job.w, H = job.h; crumb(job, "взяла задание (плагин " + VER + ")");
   let doc = null, prevID = null, layerCount = 0, picID = 0;
   try {
     const rgb = new Uint8Array(await (await fetch(BASE + "/img/" + job.id)).arrayBuffer());
@@ -128,9 +135,10 @@ async function runJob(job) {
     for (let i = 0, j = 0; i < mask.length; i++, j += 3) m3[j] = m3[j + 1] = m3[j + 2] = mask[i];
     try { prevID = app.activeDocument ? app.activeDocument.id : null; } catch (e) { prevID = null; }
 
+    crumb(job, "картинка и маска получены");
     // 1) документ с куском кадра и выделением (1.0.1: без монтажных областей, id слоя — из самого Фотошопа)
     let step = "";
-    await core.executeAsModal(async () => {
+    await within(core.executeAsModal(async () => {
       try {
         step = "новый документ";
         let r = await batchPlay([{ _obj: "make", new: { _obj: "document", name: "Проявка — заливка", artboard: false, autoPromoteBackgroundLayer: false,
@@ -156,13 +164,14 @@ async function runJob(job) {
         await batchPlay([{ _obj: "select", _target: [{ _ref: "layer", _id: picID }], makeVisible: false }], {});
         layerCount = doc.layers.length;
       } catch (e) { throw new Error(step + ": " + (e && e.message || e)); }
-    }, { commandName: "Заливка для Проявки: кадр" });
+    }, { commandName: "Заливка для Проявки: кадр" }), 90000, "кадр не лёг за 90 с");
+    crumb(job, "кадр и выделение готовы, запускаю заливку");
 
     if (await jobState(job, "Фотошоп: генеративная заливка…") === "cancel") throw new Error("cancel");
 
     // 2) сама заливка (модель — как в последней ручной, иначе по умолчанию)
     let used = tpl ? "ручная" : "по умолчанию", err = "";
-    await core.executeAsModal(async () => {
+    await within(core.executeAsModal(async () => {
       ours = true;
       try {
         let r = await batchPlay([fillDesc(tpl || DEFAULT_FILL, job.prompt, doc.id, picID)], {});
@@ -173,7 +182,7 @@ async function runJob(job) {
         }
         post("/spy/" + job.id, { t: new Date().toISOString(), name: "_ourFillResult", used, result: r }).catch(() => {});
       } finally { ours = false; }
-    }, { commandName: "Заливка для Проявки: генерация" });
+    }, { commandName: "Заливка для Проявки: генерация" }), 240000, "заливка не ответила за 4 минуты");
     if (err) throw new Error("Фотошоп: " + err);
     crumb(job, "заливка ответила, жду слой; слоёв " + doc.layers.length + " (было " + layerCount + ")");
 
@@ -205,7 +214,7 @@ async function runJob(job) {
       try { id.dispose(); } catch (e) { /* ignore */ }
       return res;
     };
-    await core.executeAsModal(async () => {
+    await within(core.executeAsModal(async () => {
       let d = null;
       try {
         const g = await batchPlay([{ _obj: "get", _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }], _options: { dialogOptions: "silent" } }], {});
@@ -273,7 +282,7 @@ async function runJob(job) {
         finally { if (sd && sd.id !== doc.id) { try { await sd.closeWithoutSaving(); } catch (e) { /* ignore */ } } }
       } else post("/spy/" + job.id, { t: new Date().toISOString(), name: "_ourLayer", desc: d }).catch(() => {});
       if (outs.length < 2) { outs.length = 0; outs.push(await grab(doc.id, 0)); } // один слой внутри — значит, вариант один: берём, как видно
-    }, { commandName: "Заливка для Проявки: результат" });
+    }, { commandName: "Заливка для Проявки: результат" }), 120000, "варианты не забрала за 2 минуты");
 
     for (const o of outs) {
       const body = o.data.buffer.slice(o.data.byteOffset, o.data.byteOffset + o.data.byteLength);
@@ -286,15 +295,15 @@ async function runJob(job) {
     log("готово за " + Math.round((Date.now() - t0) / 1000) + " с (" + used + ")");
   } catch (e) {
     const msg = e && e.message === "cancel" ? "остановлено в Проявке" : (e && e.message || String(e));
-    log("не вышло: " + msg);
+    log("не вышло: " + msg); crumb(job, "ошибка: " + msg);
     await post("/fail/" + job.id, { error: msg }).catch(() => {});
   } finally {
     if (doc && !$("keep").checked) {
       try {
-        await core.executeAsModal(async () => {
+        await within(core.executeAsModal(async () => {
           await doc.closeWithoutSaving();
           if (prevID) { const pd = app.documents.find(d => d.id === prevID); if (pd) app.activeDocument = pd; }
-        }, { commandName: "Заливка для Проявки: закрыть" });
+        }, { commandName: "Заливка для Проявки: закрыть" }), 30000, "документ не закрылся за 30 с");
       } catch (e) { log("не закрыла документ: " + e.message); }
     }
     busy = false;
@@ -306,9 +315,9 @@ async function runJob(job) {
 // «Сохранить?», пульт закроет его силой, а при следующем запуске всплывёт «восстановленный» документ с окнами
 async function closeAll() {
   try {
-    await core.executeAsModal(async () => {
+    await within(core.executeAsModal(async () => {
       for (const d of [...app.documents]) { try { await d.closeWithoutSaving(); } catch (e) { /* ignore */ } }
-    }, { commandName: "Заливка для Проявки: закрыть документы" });
+    }, { commandName: "Заливка для Проявки: закрыть документы" }), 30000, "документы не закрылись за 30 с");
     log("закрыла документы перед выключением");
   } catch (e) { log("не закрыла документы: " + e.message); }
 }
@@ -333,5 +342,20 @@ async function loop() {
     }
   }
 }
-fetch(BASE + "/hello?v=" + VER).catch(() => {});
-loop();
+// 1.2.4: плагин загружается раньше, чем Фотошоп до конца запустился; задание, взятое в эти секунды, зависало.
+// Первые 15 с мосту не отвечаем — Проявка в это время честно скажет «Фотошоп не на связи».
+// 1.2.4: окно «Несоответствие внедрённого профиля» (документ sRGB, рабочее пространство Adobe RGB) молча вешало плагин.
+// Отключаем этот вопрос в «Настройках цвета» Фотошопа-движка: документы просто открываются со своим профилем (это и был ответ по умолчанию).
+async function quietColor() {
+  try {
+    await within(core.executeAsModal(async () => {
+      await batchPlay([{ _obj: "set", _target: [{ _ref: "property", _property: "colorSettings" }, { _ref: "application", _enum: "ordinal", _value: "targetEnum" }],
+        to: { _obj: "colorSettings", askMismatchOpening: false, askMismatchPasting: false, askMissing: false }, _options: { dialogOptions: "silent" } }], {});
+      // восстановленные после принудительного закрытия временные документы заливки — закрыть без сохранения
+      for (const d of [...app.documents]) { if (/Проявка — заливка/.test(d.title || d.name || "")) { try { await d.closeWithoutSaving(); log("закрыла восстановленный «" + (d.title || d.name) + "»"); } catch (e) { /* ignore */ } } }
+    }, { commandName: "Заливка для Проявки: без вопросов о профиле" }), 20000, "настройки цвета");
+    log("вопросы о несовпадении профиля выключены");
+  } catch (e) { log("настройки цвета не поменяла: " + (e && e.message || e)); }
+}
+setTimeout(async () => { await quietColor(); fetch(BASE + "/hello?v=" + VER).catch(() => {}); loop(); }, 15000);
+status("Фотошоп запускается — через 15 с беру задания", "work");
