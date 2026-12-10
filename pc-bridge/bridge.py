@@ -333,12 +333,19 @@ def net_proxy(h, body):
     if body is not None and not any(k.lower() == 'content-type' for k in hdr) and h.headers.get('Content-Type') and 'x-proyavka-raw' not in h.headers.get('Content-Type'):
         hdr['Content-Type'] = h.headers.get('Content-Type')
     req = urllib.request.Request(url, data=body if method not in ('GET', 'HEAD') else None, method=method, headers=hdr)
+    t0 = time.time()
+    def slow(code, n=0):  # 10.12: a request to a service that took long goes to bridge.log — to tell «the service was slow» from «the bridge hung»
+        dt = time.time() - t0
+        if dt > 40: p(time.strftime('%H:%M:%S'), 'сеть: долгий ответ', u.hostname, f'{dt:.0f} с', code, f'{n / 1048576:.1f} МБ' if n else '')
     try:
         r = urllib.request.urlopen(req, timeout=600)  # a thinking model (Argon) may stay silent for minutes
-        return r.status, r.read(), r.headers.get('Content-Type') or 'application/octet-stream', r.geturl()
+        data = r.read(); slow(r.status, len(data))
+        return r.status, data, r.headers.get('Content-Type') or 'application/octet-stream', r.geturl()
     except urllib.error.HTTPError as e:
-        return e.code, e.read(), e.headers.get('Content-Type') or 'text/plain', url
+        data = e.read(); slow(e.code, len(data))
+        return e.code, data, e.headers.get('Content-Type') or 'text/plain', url
     except Exception as e:
+        slow('нет связи')
         return 599, json.dumps({'error': 'нет связи с ' + u.hostname + ': ' + str(getattr(e, 'reason', e))}, ensure_ascii=False).encode(), 'application/json', ''
 
 # ---------- «Выделить объект» на видеокарте: BiRefNet_HR (birefnet/subject.py) ----------
