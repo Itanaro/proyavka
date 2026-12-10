@@ -596,6 +596,40 @@ const steps = [
       await page.evaluate(() => { genCfg.fillPS = false; genCfg.sdUrl = ''; genSave(); genCancel(); deselect(); });
   }},
 
+  { name: 'Ideogram на ПК: цвет кожи и своя правка уходят в мост, результат слоем сверху, с выделением — маской; Ctrl+Z убирает (№223)', run: async page => {
+      await page.request.post(STUB + '/_reset'); await page.request.post(STUB + '/_ideo1');
+      await page.evaluate(stub => { genCfg.sdUrl = stub + '/k/test'; BR.base = null; BR.at = Date.now(); deselect(); localStorage.removeItem('proyavka.ideogram'); ideo = null; window.__n0 = doc.layers.length; }, STUB);
+      await page.evaluate(() => document.querySelector('#aiMenu [data-a=ideo], [data-a=ideo]').click());
+      await until(page, () => !$('#idbar').hidden && /на связи/.test($('#idbar .eh').textContent), null, 8000, 'панель Ideogram и связь');
+      await page.evaluate(() => { ideo.mode = 'skin'; ideo.who = 'woman'; ideo.tone = 'olive'; ideo.snap = true; idGo(); });
+      await until(page, () => ideo && !ideo.busy && ideo.variants.length === 1, null, 20000, 'первый результат');
+      let log = (await (await page.request.get(STUB + '/_log')).json()).filter(x => x.kind === 'ideo');
+      check(log.length === 1 && /skin tone of the woman to olive/.test(log[0].prompt) && log[0].snapback === true && Math.max(log[0].w, log[0].h) <= 2000, 'в Ideogram ушло не то: ' + JSON.stringify(log).slice(0, 300));
+      check(await page.evaluate(() => { const L = doc.layers[doc.layers.length - 1]; const px = L.ctx.getImageData(doc.w / 2 | 0, 5, 1, 1).data;
+        return L === ideo.layer && !L.parent && doc.layers.length === window.__n0 + 1 && /Ideogram · кожа оливковая/.test(L.name) && px[0] > 200 && px[1] < 60 && !L.mask; }), 'результат не лёг верхним слоем во весь кадр');
+      await page.evaluate(() => { ideo.mode = 'free'; ideo.text = 'за окном ночь'; ideo.snap = false; idGo(); });
+      await until(page, () => ideo && !ideo.busy && ideo.variants.length === 2, null, 20000, 'второй вариант');
+      log = (await (await page.request.get(STUB + '/_log')).json()).filter(x => x.kind === 'ideo');
+      check(log.length === 2 && /^за окном ночь\. Всё остальное/.test(log[1].prompt) && log[1].snapback === false, 'своя правка ушла не так: ' + JSON.stringify(log[1]));
+      check(await page.evaluate(() => doc.layers.length === window.__n0 + 1 && /2 из 2/.test($('#idbar').textContent)), 'второй вариант не в том же слое или нет переключателя');
+      await page.evaluate(() => { idClose(); undo(); });
+      check(await page.evaluate(() => doc.layers.length === window.__n0 && $('#idbar').hidden), 'Ctrl+Z не убрал слой Ideogram');
+      // with a selection — the layer is masked by it
+      await page.evaluate(() => { setTool('rect'); });
+      await penDrag(page, [[420, 520], [760, 860]]);
+      await page.evaluate(() => { idOpen(); ideo.mode = 'skin'; ideo.tone = 'tan'; idGo(); });
+      await until(page, () => ideo && !ideo.busy && ideo.variants.length === 1, null, 20000, 'результат с выделением');
+      check(await page.evaluate(() => { const L = ideo.layer; if (!L || !L.mask) return false; const a = L.mask.ctx.getImageData(0, 0, 1, 1).data[3], b = ctx2(sel.mask).getImageData(sel.box.x + sel.box.w / 2 | 0, sel.box.y + sel.box.h / 2 | 0, 1, 1).data[3], c = L.mask.ctx.getImageData(sel.box.x + sel.box.w / 2 | 0, sel.box.y + sel.box.h / 2 | 0, 1, 1).data[3]; return a < 10 && b > 200 && c > 200; }), 'с выделением слой Ideogram без маски выделения');
+      await page.evaluate(() => { idClose(); undo(); deselect(); });
+      // switched off in the remote — a clear message, no layer
+      await page.request.post(STUB + '/_ideo0');
+      await page.evaluate(() => { idOpen(); ideo.mode = 'skin'; idGo(); });
+      await until(page, () => ideo && !ideo.busy, null, 10000, 'ответ «выключен»');
+      check(await page.evaluate(() => doc.layers.length === window.__n0 && /пульт/.test($('#toast').textContent)), 'при выключенном Ideogram нет понятного сообщения: ' + await page.evaluate(() => $('#toast').textContent));
+      await page.request.post(STUB + '/_ideo1');
+      await page.evaluate(() => { idClose(); ideo = null; genCfg.sdUrl = ''; genSave(); });
+  }},
+
   { name: 'Генеративная заливка: строка ⇄ карточка с плитками, промпт всегда виден, ← → листают (№189)', run: async page => {
       await page.request.post(STUB + '/_reset');
       await page.evaluate(() => { lsSet('proyavka.genCard', '0'); doc.active = 0; layersChanged(); setTool('rect'); });

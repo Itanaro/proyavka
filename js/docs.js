@@ -144,7 +144,7 @@ function dockBesideAe(b, x, y, w, st){
   if (ay+ah+gap+200 <= st.height) return {x, y:ay+ah+gap, w};
   return {x, y, w}; }
 function redockAll(){ for (const b of document.querySelectorAll('#stage .fbar.dock')) if (!b.hidden) dockPlace(b); }
-function aiDockPlace(){ dockPlace($('#aibar')); dockPlace($('#critbar')); dockPlace($('#wedbar')); dockPlace($('#rcbar')); if (typeof crop!=='undefined' && crop && crop.detail) dockPlace($('#cropbar')); }
+function aiDockPlace(){ dockPlace($('#aibar')); dockPlace($('#critbar')); dockPlace($('#wedbar')); dockPlace($('#rcbar')); dockPlace($('#idbar')); if (typeof crop!=='undefined' && crop && crop.detail) dockPlace($('#cropbar')); }
 function undock(b){ if (!b) return; b.classList.remove('dock'); for (const k of ['left','top','bottom','right','transform','width','maxWidth','maxHeight']) b.style[k]=''; }
 for (const id of ['#aibar','#critbar','#cropbar']) (function(){ const b=$(id); if (!b) return; let d=null;
   b.addEventListener('pointerdown', e=>{ const h=e.target.closest('.eh'); if (!b.classList.contains('dock') || !h || e.target.closest('button,input,select,textarea')) return; const r=b.getBoundingClientRect(), st=$('#stage').getBoundingClientRect();

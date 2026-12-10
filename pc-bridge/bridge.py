@@ -646,6 +646,61 @@ def vram_watch():
         except Exception as e: p('выгрузка нейросетей:', e)
         time.sleep(30)
 
+# ---------- 10.12: Ideogram 4.6 на этом ПК — Проявка → мост → сервер Ideogram (127.0.0.1:7870, включается тумблером в пульте) ----------
+# Правка словами по всему кадру ~1 мин; мост держит задание, Проявка спрашивает о нём раз в пару секунд (айпад через туннель не ждёт минуту на одном запросе).
+IDEO_PORT = 7870
+IDEO = {'jobs': {}, 'lock': __import__('threading').Lock()}
+def _ideo_call(method, path, body=None, timeout=10):
+    c = http.client.HTTPConnection('127.0.0.1', IDEO_PORT, timeout=timeout)  # напрямую, мимо туннеля
+    try:
+        c.request(method, path, body=body, headers={'Content-Type': 'application/json'} if body is not None else {})
+        r = c.getresponse(); d = r.read()
+        try: j = json.loads(d.decode('utf-8') or '{}')
+        except Exception: j = {'error': d[:200].decode('utf-8', 'replace')}
+        return r.status, j
+    finally: c.close()
+def ideo_ping():
+    try: code, j = _ideo_call('GET', '/alive', timeout=4)
+    except Exception: return {'up': False, 'state': 'off'}
+    j = dict(j or {}); j['up'] = code == 200; return j
+def _ideo_run(job):
+    t0 = time.time()
+    try:
+        body = json.dumps({'image': job['img'], 'prompt': job['prompt'], 'snapback': job['snapback'], 'seed': job['seed']}).encode()
+        job['img'] = None; job['state'] = 'run'; job['msg'] = 'Ideogram рисует…'
+        code, j = _ideo_call('POST', '/edit', body, timeout=620)
+        if job['state'] == 'cancel': return
+        if code != 200 or not j.get('image'): raise RuntimeError(j.get('error') or f'сервер Ideogram ответил {code}')
+        job['out'] = 'data:image/png;base64,' + j['image'].split(',', 1)[-1]; job['seconds'] = j.get('seconds'); job['seed'] = j.get('seed', job['seed'])
+        job['state'] = 'done'; job['msg'] = 'готово'
+        p(time.strftime('%H:%M:%S'), f'Ideogram: готово за {time.time() - t0:.0f} с', '«' + job['prompt'][:50] + '»', '·', job['who'])
+    except Exception as e:
+        if job['state'] != 'cancel': job['state'] = 'error'; job['msg'] = str(e)[:300]
+        p(time.strftime('%H:%M:%S'), 'Ideogram — ошибка:', e)
+def ideo_new(body, who):
+    j = json.loads(body.decode('utf-8') or '{}')
+    st = ideo_ping()
+    if not st.get('up'): return 503, {'error': 'Ideogram выключен: включи его тумблером в пульте Stable Diffusion', 'state': 'off'}
+    if st.get('state') == 'loading': return 503, {'error': 'Ideogram ещё загружается (около 2 минут после включения) — попробуй чуть позже', 'state': 'loading'}
+    if st.get('state') == 'error': return 503, {'error': 'Ideogram не загрузился: ' + str(st.get('error') or '')[:200], 'state': 'error'}
+    if not j.get('img') or not str(j.get('prompt') or '').strip(): return 400, {'error': 'нужны картинка и текст правки'}
+    jid = secrets.token_hex(6); seed = j.get('seed')
+    job = {'id': jid, 't': time.time(), 'img': j['img'], 'prompt': str(j['prompt'])[:2000], 'snapback': bool(j.get('snapback', True)),
+           'seed': int(seed) if isinstance(seed, (int, float)) else None, 'state': 'wait', 'msg': 'в очереди…', 'out': None, 'who': who}
+    with IDEO['lock']:
+        now = time.time()
+        for k in [k for k, x in IDEO['jobs'].items() if now - x['t'] > 1800]: IDEO['jobs'].pop(k, None)
+        IDEO['jobs'][jid] = job
+    __import__('threading').Thread(target=_ideo_run, args=(job,), daemon=True).start()
+    p(time.strftime('%H:%M:%S'), 'Ideogram: задание', '«' + job['prompt'][:50] + '»', '· snapback' if job['snapback'] else '· без snapback', '·', who)
+    return 200, {'id': jid}
+def ideo_status(jid):
+    j = IDEO['jobs'].get(jid)
+    if not j: return 404, {'error': 'задание не найдено (мост перезапускался?)'}
+    r = {'state': j['state'], 'msg': j['msg'], 'sec': round(time.time() - j['t'])}
+    if j['state'] == 'done': r.update(img=j['out'], seconds=j.get('seconds'), seed=j.get('seed'))
+    return 200, r
+
 # ---------- 06.12: гензаливка Фотошопа — Проявка → мост → плагин «Заливка для Проявки» в Фотошопе → обратно ----------
 # Проявка (iPad или ПК) кладёт задание через HTTPS-мост с ключом; плагин в Фотошопе забирает его по http://127.0.0.1:7862
 # (только этот компьютер, без CORS — страницы в браузере ответы не прочитают), делает родную генеративную заливку
@@ -904,6 +959,22 @@ class H(BaseHTTPRequestHandler):
                 else: code, r = 404, {'error': 'нет такого'}
             except Exception as e:
                 p('Заливка Фотошопа — ошибка:', e); code, r = 500, {'error': str(e)}
+            return self.reply(code, json.dumps(r, ensure_ascii=False).encode())
+        if path.startswith('/ideo/'):  # 10.12: Ideogram на этом ПК (см. IDEO выше)
+            n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else b''
+            try:
+                seg = urllib.parse.urlsplit(path).path.strip('/').split('/')
+                who = 'этот ПК' if self.client_address[0] in ('127.0.0.1', '::1') else 'iPad'
+                if seg[1:2] == ['ping']: code, r = 200, ideo_ping()
+                elif seg[1:2] == ['job'] and len(seg) == 2 and self.command == 'POST': code, r = ideo_new(body, who)
+                elif seg[1:2] == ['job'] and len(seg) == 3: code, r = ideo_status(seg[2])
+                elif seg[1:2] == ['cancel'] and len(seg) == 3:
+                    j = IDEO['jobs'].get(seg[2])
+                    if j and j['state'] in ('wait', 'run'): j['state'] = 'cancel'; j['msg'] = 'отменено'
+                    code, r = 200, {'ok': True}
+                else: code, r = 404, {'error': 'нет такого'}
+            except Exception as e:
+                p('Ideogram — ошибка:', e); code, r = 500, {'error': str(e)}
             return self.reply(code, json.dumps(r, ensure_ascii=False).encode())
         if path.startswith('/proyavka/subject'):
             n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else b''

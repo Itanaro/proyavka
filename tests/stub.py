@@ -15,6 +15,7 @@
   GET  /_log                     — что приходило (модель, пропорция, число картинок) — для проверок в тестах
   POST /_reset                   — очистить журнал
   POST /_noprompt {on}           — плагин SD Inpaint отдаёт пустой промпт (№182)
+  /k/test/ideo/…                 — Ideogram на ПК (№223): код заданий моста, «сервер Ideogram» отдаёт кадр с красной полосой сверху; POST /_ideo0 — выключен
   /k/test/psfill/…               — гензаливка Фотошопа (№187): код заданий моста + «плагин» закрашивает выделение синим; POST /_psfill0 — Фотошоп закрыт
 """
 import base64, io, json, sys, threading
@@ -27,6 +28,17 @@ _spec = importlib.util.spec_from_file_location('bridge', os.path.join(os.path.di
 BRIDGE = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(BRIDGE)
 BRIDGE.HERE = tempfile.mkdtemp(prefix='pv-cats-'); open(os.path.join(BRIDGE.HERE, 'cats-folder.txt'), 'w').write(os.path.join(BRIDGE.HERE, 'Каты'))
 CATS = {'down': False}
+IDEO = {'on': True}
+def _fake_ideo(method, path, body=None, timeout=10):   # №223: the Ideogram server on the PC — the bridge's own job code talks to this
+    if not IDEO['on']: raise ConnectionRefusedError('off')
+    if path == '/alive': return 200, {'state': 'ready'}
+    if path == '/edit':
+        j = json.loads(body); im = Image.open(io.BytesIO(base64.b64decode(j['image'].split(',', 1)[-1]))).convert('RGB')
+        w, h = im.size; im.paste((255, 0, 0), (0, 0, w, max(1, h // 10)))
+        with LOCK: LOG.append({'kind': 'ideo', 'prompt': j['prompt'], 'snapback': j['snapback'], 'w': w, 'h': h})
+        o = io.BytesIO(); im.save(o, 'PNG'); return 200, {'image': base64.b64encode(o.getvalue()).decode(), 'width': w, 'height': h, 'seconds': 1.0, 'seed': j.get('seed')}
+    return 404, {'error': 'нет такого'}
+BRIDGE._ideo_call = _fake_ideo
 SD = {'down': False, 'noprompt': False}
 PS = {'on': True}   # №187: «Photoshop with the fill plugin is open»
 
@@ -100,6 +112,8 @@ class H(BaseHTTPRequestHandler):
         if p.startswith('/k/test/files/'): return self._files()
         if p == '/_log':
             with LOCK: return self._send(200, LOG)
+        if p == '/k/test/ideo/ping': return self._send(200, BRIDGE.ideo_ping())   # №223
+        if p.startswith('/k/test/ideo/job/'): return self._send(*BRIDGE.ideo_status(p.rsplit('/', 1)[-1]))
         if p == '/k/test/psfill/ping': return self._send(200, {'ps': PS['on'], 'ver': 'stub'})   # №187
         if p.startswith('/k/test/psfill/job/'):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -134,6 +148,12 @@ class H(BaseHTTPRequestHandler):
                 return self._send(code, r)
             if p.startswith('/k/test/psfill/cancel/'): return self._send(*BRIDGE.psf_cancel(p.rsplit('/', 1)[-1]))
             return self._send(404, {})
+        if self.path.startswith('/k/test/ideo/'):   # №223
+            n = int(self.headers.get('Content-Length') or 0); raw = self.rfile.read(n) if n else b''; p = self.path.split('?')[0]
+            if p == '/k/test/ideo/job': return self._send(*BRIDGE.ideo_new(raw, 'test'))
+            if p.startswith('/k/test/ideo/cancel/'): return self._send(200, {'ok': True})
+            return self._send(404, {})
+        if self.path.startswith('/_ideo'): IDEO['on'] = self.path.endswith('1'); return self._send(200, {'ok': True})
         if self.path.startswith('/_psfill'): PS['on'] = self.path.endswith('1'); BRIDGE.PSF['seen'] = 0; return self._send(200, {'ok': True})
         n = int(self.headers.get('Content-Length') or 0)
         try:
