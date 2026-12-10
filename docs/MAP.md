@@ -156,7 +156,7 @@ python3 tools/map.py градиент     # русское название са
 - `№104 «Рефы»`, `№108 История`, `№101 «Островок»`, `№88 interface themes`.
 - `№110 Второй экран` — окно для очков / второго монитора (`s2Open`, `s2Tick`, `s2Draw`, `s2DrawRefs`), оболочка ставит его на другой монитор (`placeScreen2` в `pc-app/main.js`); «Курсор пера в воздухе» (`hoverCross`). Пустые рефы — `s2RefsEmpty`, файлы, брошенные на второй экран, — в рефы (`s2Open`).
 - `selection bar & transform bar`, `input` (все мышь/перо/клавиши: `toolDown/Move/Up`, курсоры,
-  зум), `helpers for the Photoshop keys` (+ №105 Градиент, `mergeVisible`, `selFromLayer`).
+  зум; №219 Ctrl + перетаскивание = временное «Перемещение» — `qmWant`/`qmDown`/`qmMove`/`qmUp`, `xf.quick`, `xfShow`), `helpers for the Photoshop keys` (+ №105 Градиент, `mergeVisible`, `selFromLayer`).
 
 **Хранение и запуск**
 - `prefs & autosave` + `documents library` — IndexedDB, `d:<id>:…`.

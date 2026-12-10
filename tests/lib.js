@@ -52,7 +52,7 @@ async function penDrag(page, pts, opt = {}) {
     const fire = (type, [x, y], buttons) => oc.dispatchEvent(new PointerEvent(type, {
       bubbles: true, cancelable: true, composed: true, pointerId: 77, pointerType: 'pen', isPrimary: true,
       clientX: x, clientY: y, pressure: buttons ? (opt.pressure || 0.7) : 0, buttons, button: type === 'pointermove' ? -1 : 0,
-      shiftKey: !!opt.shift, altKey: !!opt.alt }));
+      shiftKey: !!opt.shift, altKey: !!opt.alt, ctrlKey: !!opt.ctrl, metaKey: !!opt.meta }));
     const P = pts.map(toClient);
     fire('pointerdown', P[0], 1);
     for (let i = 1; i < P.length; i++) {

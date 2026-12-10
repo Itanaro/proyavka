@@ -169,6 +169,44 @@ const steps = [
       await page.evaluate(() => { undo(); undo(); });
   }},
 
+  { name: '№219 Ctrl + перетаскивание любым инструментом двигает слой (лассо остаётся, одна отмена; с выделением — выделенное)', run: async (page, T) => {
+      await page.evaluate(() => { const L = newLayer('Ctrl-сдвиг'); L.ctx.fillStyle = '#f0f'; L.ctx.fillRect(100, 100, 50, 50); insertLayer(L, doc.active + 1); setTool('lasso'); });
+      const k = T.profile.desk ? { ctrl: true } : { meta: true };
+      await penDrag(page, [[400, 400], [440, 430]], k);
+      const r = await page.evaluate(() => { const a = (x, y) => AL().ctx.getImageData(x, y, 1, 1).data[3]; return { px: [a(120, 120), a(160, 140), a(139, 129), a(189, 179), a(190, 180)], tool: S.tool, xf: !!xf, sel: !!sel, bar: document.getElementById('xfbar').hidden }; });
+      check(r.tool === 'lasso', 'инструмент сменился: ' + r.tool);
+      check(!r.xf && !r.sel && r.bar, 'остался трансформ / выделение / панель трансформа');
+      check(r.px[0] === 0 && r.px[1] > 0 && r.px[2] === 0 && r.px[3] > 0 && r.px[4] === 0, 'слой лёг не туда (ждали +40, +30): ' + JSON.stringify(r.px));
+      await page.evaluate(() => undo());
+      check(await page.evaluate(() => AL().ctx.getImageData(120, 120, 1, 1).data[3] > 0 && AL().ctx.getImageData(160, 140, 1, 1).data[3] === 0), 'Ctrl+Z не вернул слой одним шагом');
+      // with a selection: only the selected part moves, the selection goes along
+      await page.evaluate(() => { setTool('rect'); });
+      await penDrag(page, [[100, 100], [125, 150]]);
+      check(await page.evaluate(() => !!sel), 'выделение не появилось');
+      await penDrag(page, [[110, 120], [110, 320]], k);
+      const q = await page.evaluate(() => { const a = (x, y) => AL().ctx.getImageData(x, y, 1, 1).data[3]; const b = selBBox(); return { left: a(110, 120), moved: a(110, 320), right: a(140, 120), by: b && b.y, tool: S.tool }; });
+      check(q.left === 0 && q.moved > 0 && q.right > 0, 'выделенный кусок сдвинулся не так: ' + JSON.stringify(q));
+      check(Math.abs(q.by - 300) <= 3 && q.tool === 'rect', 'выделение не поехало с пикселями: ' + JSON.stringify(q));
+      await page.evaluate(() => { undo(); if (sel) deselect(); });
+      // a click with Ctrl and no movement changes nothing (no undo step either)
+      const n0 = await page.evaluate(() => undoStack.length);
+      await penDrag(page, [[120, 120], [120, 120]], k);
+      check(await page.evaluate(n0 => !xf && undoStack.length === n0 && AL().ctx.getImageData(120, 120, 1, 1).data[3] > 0, n0), 'Ctrl+клик без движения что-то сделал');
+      await page.evaluate(() => { if (sel) deselect(); setTool('brush'); });
+  }},
+
+  { name: '№219 Ctrl + настоящая мышь: курсор «Перемещение», слой едет, кисть не рисует (ПК)', desk: true, run: async page => {
+      await page.evaluate(() => { const L = newLayer('Ctrl-мышь'); L.ctx.fillStyle = '#0ff'; L.ctx.fillRect(300, 300, 40, 40); insertLayer(L, doc.active + 1); setTool('brush'); });
+      await page.keyboard.down('Control'); await page.waitForTimeout(80);
+      check(await page.evaluate(() => /move/.test(stage.style.cursor)), 'с Ctrl курсор не «Перемещение»: ' + await page.evaluate(() => stage.style.cursor));
+      await mouseDrag(page, [500, 500], [560, 520]);
+      await page.keyboard.up('Control'); await page.waitForTimeout(80);
+      const r = await page.evaluate(() => { const a = (x, y) => AL().ctx.getImageData(x, y, 1, 1).data[3]; return { was: a(310, 310), now: a(370, 330), stray: a(530, 510), tool: S.tool, cur: stage.style.cursor }; });
+      check(r.was === 0 && r.now > 0 && r.stray === 0 && r.tool === 'brush', 'мышью с Ctrl не так: ' + JSON.stringify(r));
+      check(!/move/.test(r.cur), 'после Ctrl курсор не вернулся');
+      await page.evaluate(() => { undo(); undo(); });
+  }},
+
   { name: 'Без лишнего ✓: следующее действие применяет трансформ, марионетку и заливку (№189)', run: async page => {
       const r = await page.evaluate(() => { const out = {};
         const L = newLayer('Авто'); L.ctx.fillStyle = '#f00'; L.ctx.fillRect(200, 200, 40, 40); insertLayer(L, doc.active + 1);

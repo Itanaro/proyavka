@@ -30,8 +30,10 @@ function beginTransform(opts={}){
   const maskParts = (!opts.float && !fromSel && L.mask) ? new Map([[L, maskPatch(L,r)]]) : null;
   xf = { layer:L, target, float, fromSel, selMask, orig:r, placed:!!opts.float, smart:!!opts.smart, onCancel:opts.onCancel, maskParts,
          cx:r.x+r.w/2, cy:r.y+r.h/2, sx:opts.scale||1, sy:opts.scale||1, rot:0, drag:null, prevTool:opts.prevTool };
-  $('#xfbar').hidden=false; updateSelBar(); setTool('transform', true); requestRender();
+  xfShow(opts); requestRender();
 }
+// №219: Ctrl + drag with any tool — a quick move, like Photoshop's Move under Ctrl: no frame, no bar, the tool stays
+function xfShow(opts){ if (opts && opts.quick){ xf.quick=true; return; } $('#xfbar').hidden=false; updateSelBar(); setTool('transform', true); }
 function beginGroupTransform(opts, tops){ // a group, or several picked layers / groups (tops) — their layers move together
   const G=AL(), many=!!tops; if(!many && !shown(G)){ toast('Группа скрыта'); return; }
   if (doc.editMask){ toast('Трансформ маски пока не поддерживается — '+(many?'выбери сами слои':'выбери саму группу')); return; }
@@ -50,7 +52,7 @@ function beginGroupTransform(opts, tops){ // a group, or several picked layers /
   if (!fromSel){ maskParts=new Map(); for (const x of [...mem, ...doc.layers.filter(g=>isGroup(g)&&tops.some(T=>g===T||isDesc(g,T)))]) if (x.mask) maskParts.set(x, maskPatch(x,r)); }
   xf = { layer:G, parts, maskParts, target:'content', float, fromSel, selMask, orig:r, placed:false, flipAcc:[1,0,0,1,0,0],
          cx:r.x+r.w/2, cy:r.y+r.h/2, sx:1, sy:1, rot:0, drag:null, prevTool:opts.prevTool };
-  $('#xfbar').hidden=false; updateSelBar(); setTool('transform', true); requestRender();
+  xfShow(opts); requestRender();
 }
 function xfMatrix(){
   const c=Math.cos(xf.rot), s=Math.sin(xf.rot), w=xf.float.width, h=xf.float.height;
@@ -167,7 +169,7 @@ function xfApply(){
     sel={mask:nm, polys:sel?sel.polys.map(p=>p.map(([x,y])=>mp(x,y))):[], inverted:false, segs, box:clipRect(bx.x0,bx.y0,bx.x1-bx.x0,bx.y1-bx.y0)};
     refreshSelOutline(); dropEmptySel();
   }
-  updateSelBar(); setTool(t.prevTool||'brush'); markDirty(); requestRender();
+  updateSelBar(); if (t.quick) updateCursor(); else setTool(t.prevTool||'brush'); markDirty(); requestRender();
   if (typeof lift!=='undefined' && lift && t.layer===lift.OL) objOpen();
 }
 // №129 iPad: after moving a layer with a finger, a quick tap on the picture = Enter + ⌘D (apply, then drop the selection)
@@ -177,7 +179,7 @@ function xfTapDone(){ if (!xf) return; xfApply(); if (xf) return;
 function xfCancel(){
   if(!xf) return; const t=xf; xf=null; $('#xfbar').hidden=true;
   if (t.onCancel) t.onCancel();
-  updateSelBar(); setTool(t.prevTool||'brush'); requestRender();
+  updateSelBar(); if (t.quick) updateCursor(); else setTool(t.prevTool||'brush'); requestRender();
   if (typeof lift!=='undefined' && lift && t.layer===lift.OL) objOpen();
 }
 

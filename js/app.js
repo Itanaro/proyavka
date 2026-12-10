@@ -314,7 +314,7 @@ function smartBeginTransform(L, target, opts){
   xf = { layer:L, target, float:src, fromSel:false, selMask:null, orig:r, placed:false, smart:true, maskParts,
          cx:M[0]*w/2+M[2]*h/2+M[4], cy:M[1]*w/2+M[3]*h/2+M[5], sx, sy, rot, drag:null, prevTool:opts.prevTool };
   if (sel) toast('Смарт-объект трансформируется целиком',1400);
-  $('#xfbar').hidden=false; updateSelBar(); setTool('transform', true); requestRender();
+  xfShow(opts); requestRender();
 }
 function smartChange(L, nw){ // new state + redraw; one undo entry the auto-rasteriser leaves alone
   const old=L.smart, ob=old?smartBox(old):null, nb=nw?smartBox(nw):null;
@@ -439,6 +439,7 @@ stage.addEventListener('pointerdown', e=>{
   if (hHeld && !spaceDown && toolPtr===null && !birdFits()){ birdOpen(true); birdDown(e, false); return; } // №122: H + press — bird's-eye, as in Photoshop
   if (penHand && toolPtr===null && e.button===0){ penHand=false; islandSync(); panDrag={id:e.pointerId,x:e.clientX,y:e.clientY,vx:view.x,vy:view.y}; capture(e); updateCursor(); return; } // №123
   if ((spaceDown || hHeld || e.button===1 || (e.pointerType==='pen' && e.button===2)) && toolPtr===null){ panDrag={id:e.pointerId,x:e.clientX,y:e.clientY,vx:view.x,vy:view.y}; capture(e); updateCursor(); return; }
+  if (toolPtr===null && qmWant(e) && qmDown(e)) return; // №219: Ctrl + drag — move the layer with any tool
   lastPenT=Date.now();
   if (toolPtr!==null){ if (fingerTool) return; toolUp(e); } // there is only one pen: an old stroke still open means Safari lost its pointerup — finish it, then start the new one
   capture(e);
@@ -556,6 +557,7 @@ function toolMove(e){
   if (t==='pup'){ if (pup) pupMove(stagePos(e)); return; }
   if (t==='crop'){ if (crop) cropMove(stagePos(e), e.shiftKey); return; }
   if (t==='vig'){ veMove(stagePos(e)); return; }
+  if (t==='qmove'){ qmMove(e); return; }
   if (lampDrag){ lampDragMove(stagePos(e)); return; }
   if (selMv.p){ const q=stagePos(e), [x,y]=toDoc(...q); if (!selMv.on && Math.hypot(q[0]-selMv.p[0],q[1]-selMv.p[1])>4) selMv.on=true;
     if (selMv.on && sel){ if (!selMv.cur){ selMv.cur=true; updateCursor(); } let dx=Math.round(x-selMv.x0), dy=Math.round(y-selMv.y0); if (e.shiftKey){ if (Math.abs(dx)>Math.abs(dy)) dy=0; else dx=0; } sel.mv={dx,dy}; requestOverlay(); } return; }
@@ -677,12 +679,14 @@ function updateCursor(){
   if (typeof crop!=='undefined' && crop){ st.cursor=CUR_CROP; return; }
   if (softOpen() && !spaceDown && !hHeld && !zHeld && !rHeld && !panDrag && !rotDrag && !spaceZoom()){ st.cursor=veCursor(); return; } // №201
   if (rotDrag) { st.cursor=CUR_ROTATE; return; }
+  if (xf && xf.quick) { st.cursor=CUR_MOVE; return; } // №219
   if (panDrag) { st.cursor='grabbing'; return; }
   if (spaceZoom()) { st.cursor = altDown ? 'zoom-out' : 'zoom-in'; return; }
   if (bird){ st.cursor = bird.drag ? 'grabbing' : 'move'; return; } // №122
   if (spaceDown || hHeld || penHand) { st.cursor = panDrag ? 'grabbing' : 'grab'; return; }
   if (zHeld) { st.cursor = altDown ? 'zoom-out' : 'zoom-in'; return; }
   if (rHeld) { st.cursor=CUR_ROTATE; return; }
+  if (!spaceDown && qmHeld()) { st.cursor=CUR_MOVE; return; } // №219: Ctrl — Move, like Photoshop
   const selT=['lasso','rect','wand','tap'].includes(t);
   if (!busyMode && capsOn && (selT || t==='picker')) { st.cursor='crosshair'; return; }
   if (!busyMode && (t==='lasso'||t==='rect'||t==='wand') && ((selMv.p && selMv.on) || (selHoverIn && !shiftDown && !altDown && !ctrlDown))) { st.cursor=CUR_SELMOVE; return; }
@@ -697,7 +701,7 @@ document.addEventListener('keyup', e=>{
   if (e.getModifierState && capsOn!==e.getModifierState('CapsLock')){ capsOn=e.getModifierState('CapsLock'); updateCursor(); }
   if (e.key===' '){ spaceDown=false; updateCursor(); }
   if (e.key==='Alt'){ altDown=false; updateCursor(); rectMods(); renderOverlay(); selShy(false); lyAlt(false); }
-  if (e.key==='Control'){ ctrlDown=false; updateCursor(); }
+  if (e.key==='Control'){ ctrlDown=false; updateCursor(); requestOverlay(); }
 });
 window.addEventListener('blur', ()=>{ spaceDown=altDown=shiftDown=ctrlDown=hHeld=zHeld=rHeld=false; selShy(false); lyAlt(false); panDrag=zoomDrag=rotDrag=null; updateCursor(); });
 function toolUp(e){
@@ -705,7 +709,7 @@ function toolUp(e){
   if (selMv.p){ const m=selMv; selMv={skip:false}; toolPtr=null;
     if (m.on && sel && sel.mv){ selShift(sel.mv.dx, sel.mv.dy); updateCursor(); return; }
     if (sel) delete sel.mv; selMv.skip=true; try{ toolDown(m.ev, m.p); }finally{ selMv.skip=false; } } // just a click inside: what the tool does on a click
-  const t=activeTool; toolPtr=null; if (t==='pup'){ activeTool=null; if (pup) pupUp(); return; } if (t==='crop'){ activeTool=null; cropUp(); return; } if (t==='vig'){ activeTool=null; veUp(); return; } if (penHold){ clearTimeout(penHold.T); penHold=null; }
+  const t=activeTool; toolPtr=null; if (t==='pup'){ activeTool=null; if (pup) pupUp(); return; } if (t==='crop'){ activeTool=null; cropUp(); return; } if (t==='vig'){ activeTool=null; veUp(); return; } if (t==='qmove'){ activeTool=null; qmUp(e); return; } if (penHold){ clearTimeout(penHold.T); penHold=null; }
   if (srcDrag){ srcDrag=null; cloneOff=null; renderOverlay(); toast('Источник на месте. Рисуй карандашом',1300); }
   else if (t==='brush'||t==='eraser'||t==='clone'||t==='heal'||t==='spot'||t==='remove'||FX_TOOLS.includes(t)) strokeEnd(false);
   else if (t==='patch') patchUp();
@@ -723,7 +727,25 @@ function toolUp(e){
   if (e.pointerType!=='touch') hover=stagePos(e);
   renderOverlay();
 }
-function toolCancel(){ document.body.classList.remove('tooling'); selShy(false); toolPtr=null; veDrag=null; if (pup) pup.drag=null; if(liqStroke) liqEnd(true); if(penHold){ clearTimeout(penHold.T); penHold=null; } if(eye) eyeEnd(true); srcDrag=null; gradDrag=null; if(patchDrag){ patchDrag=null; patchPrev=null; } if(t_patchLasso()) lassoPts=null; wandDrag=null; wandPrev=null; if(stroke) strokeEnd(true); lassoPts=null; rectSel=null; if(xf) xf.drag=null; requestRender(); }
+/* №219 quick move: hold Ctrl (iPad keyboard: Ctrl or ⌘) and drag with any tool — the active layer (or the selected pixels,
+   or the picked layers / group) moves like with Photoshop's Move tool; release — one undo step, the tool stays the same.
+   Whole pixels only (no resampling), Shift — straight along one axis, snaps to the canvas edges. Not in Liquify / Depth. */
+function qmKey(e){ return !!(e.ctrlKey || (!IS_DESK && e.metaKey)); }
+function qmToolOk(){ return !!doc && !xf && !pup && !crop && !bird && !edge && !softOpen() && S.tool!=='liquify' && S.tool!=='depth' && S.tool!=='transform'; }
+function qmWant(e){ return qmKey(e) && !e.altKey && !altDown && e.button===0 && qmToolOk(); }
+function qmDown(e){ const p=stagePos(e); beginTransform({prevTool:S.tool, quick:true}); if (!xf) return true; // the toast says why (hidden, empty, adjustment layer)
+  if (!xf.quick){ xfCancel(); return true; }
+  toolPtr=e.pointerId; capture(e); activeTool='qmove'; hover=null; document.body.classList.add('tooling'); if (sel) selShy(true);
+  const [x,y]=toDoc(...p); xf.drag={kind:'move', x0:x, y0:y, p0:p, moved:false, st:{cx:xf.cx, cy:xf.cy, sx:xf.sx, sy:xf.sy, rot:xf.rot}};
+  updateCursor(); requestRender(); return true; }
+function qmMove(e){ const d=xf && xf.quick && xf.drag; if (!d) return; const p=stagePos(e);
+  if (!d.moved && Math.hypot(p[0]-d.p0[0], p[1]-d.p0[1])<3) return; d.moved=true;
+  const [x,y]=toDoc(...p); let dx=Math.round(x-d.x0), dy=Math.round(y-d.y0); if (e.shiftKey){ if (Math.abs(dx)>=Math.abs(dy)) dy=0; else dx=0; }
+  xf.cx=d.st.cx+dx; xf.cy=d.st.cy+dy; xfSnap('move'); requestRender(); }
+function qmUp(e){ if (!xf || !xf.quick) return; const moved=xf.drag && xf.drag.moved; xf.drag=null;
+  if (moved) xfApply(); else xfCancel(); if (e && e.pointerType!=='touch') hover=stagePos(e); updateCursor(); renderOverlay(); }
+function qmHeld(){ return (ctrlDown && !altDown && qmToolOk()) || !!(xf && xf.quick); }
+function toolCancel(){ if (activeTool==='qmove' && xf && xf.quick){ activeTool=null; xfCancel(); } document.body.classList.remove('tooling'); selShy(false); toolPtr=null; veDrag=null; if (pup) pup.drag=null; if(liqStroke) liqEnd(true); if(penHold){ clearTimeout(penHold.T); penHold=null; } if(eye) eyeEnd(true); srcDrag=null; gradDrag=null; if(patchDrag){ patchDrag=null; patchPrev=null; } if(t_patchLasso()) lassoPts=null; wandDrag=null; wandPrev=null; if(stroke) strokeEnd(true); lassoPts=null; rectSel=null; if(xf) xf.drag=null; requestRender(); }
 
 /* ============ Кадрирование (C), Размер холста (Ctrl+Alt+C), Размер изображения (Ctrl+Alt+I) — like Photoshop ============ */
 /* new canvas rw×rh whose top-left is (rx,ry) of the old one: crop, extend or both; one undo step */
@@ -1105,7 +1127,7 @@ document.addEventListener('keydown', e=>{
   if (e.getModifierState){ const c=e.getModifierState('CapsLock'); if (c!==capsOn){ capsOn=c; updateCursor(); } }
   if (e.key===' '){ e.preventDefault(); if(!spaceDown){ spaceDown=true; updateCursor(); } return; }
   if (e.key==='Alt'){ e.preventDefault(); altDown=true; updateCursor(); rectMods(); renderOverlay(); if (sel) selShy(true); lyAlt(true); return; }
-  if (e.key==='Control'){ if (!ctrlDown){ ctrlDown=true; updateCursor(); } return; }
+  if (e.key==='Control'){ if (!ctrlDown){ ctrlDown=true; updateCursor(); requestOverlay(); } return; }
   if (e.key==='Shift'){ if (!shiftDown){ shiftDown=true; updateCursor(); rectMods(true); if (sel) selShy(true); } return; }
   const k=e.key.toLowerCase(), mod=e.metaKey||e.ctrlKey, C=e.code||'';
   const L = C.startsWith('Key') ? C.slice(3).toLowerCase() : C.startsWith('Digit') ? C.slice(5) : C.startsWith('Numpad') && /\d$/.test(C) ? C.slice(-1) : k;
