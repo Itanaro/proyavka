@@ -325,6 +325,9 @@ def net_proxy(h, body):
     try: hdr = json.loads(urllib.parse.unquote(h.headers.get('X-Proxy-Headers') or '') or '{}')
     except Exception: hdr = {}
     u = urllib.parse.urlsplit(url)
+    if u.scheme == 'http' and u.hostname in ('127.0.0.1', 'localhost') and u.port == PS_PORT and u.path == '/aiedit/matte':  # 10.12: AI Edit из Проявки — «PNG без фона» считает сам мост
+        try: return 200, aiedit_matte(body, urllib.parse.parse_qs(u.query)), 'application/octet-stream', url
+        except Exception as e: p('AI Edit, PNG без фона — ошибка:', e); return 500, json.dumps({'error': str(e)}, ensure_ascii=False).encode(), 'application/json', url
     if u.scheme not in ('http', 'https') or not u.hostname or _private(u.hostname):
         return 400, json.dumps({'error': 'мост не ходит по этому адресу'}, ensure_ascii=False).encode(), 'application/json', ''
     hdr = {k: v for k, v in hdr.items() if k.lower() not in HOP}
@@ -574,6 +577,15 @@ def subject_mod():
         spec = importlib.util.spec_from_file_location('proyavka_subject', os.path.join(HERE, 'birefnet', 'subject.py'))
         _subj = importlib.util.module_from_spec(spec); spec.loader.exec_module(_subj)
     return _subj
+def aiedit_matte(body, q):
+    """10.12: AI Edit «PNG без фона» — мягкая альфа (BiRefNet matting) для ответа модели. На входе PNG/JPEG, на выходе сырые байты
+    серого W×H (без PNG, чтобы плагину в Фотошопе не распаковывать). Зовут из Фотошопа (127.0.0.1:7862) и из Проявки (через /net/proxy)."""
+    if not body: raise ValueError('пустая картинка')
+    import io as _io
+    from PIL import Image
+    kind = (q.get('kind') or ['matting'])[0]
+    png = subject_mod().run(MODEL_DIR, body, None, p, kind if kind in ('matting', 'general') else 'matting')
+    return Image.open(_io.BytesIO(png)).convert('L').tobytes()
 def subject_state(kind='general'):
     try: return subject_mod().status(MODEL_DIR, kind)
     except Exception as e: return {'status': 'error', 'note': str(e)}
@@ -759,6 +771,9 @@ class PSH(BaseHTTPRequestHandler):  # только для плагина в Фо
             return self.reply(403, {'error': 'только для плагина'})
         u = urllib.parse.urlsplit(self.path); path = u.path; q = urllib.parse.parse_qs(u.query)
         n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else b''
+        if path == '/aiedit/matte':  # 10.12: AI Edit в Фотошопе — «PNG без фона»
+            try: return self.reply(200, aiedit_matte(body, q), 'application/octet-stream')
+            except Exception as e: p('AI Edit, PNG без фона — ошибка:', e); return self.reply(500, {'error': str(e)})
         if path == '/psfill/alive':  # 07.12: для пульта — только смотрит, плагином не считается
             return self.reply(200, {'ps': _psf_alive(), 'ver': PSF['ver'], 'busy': bool(PSF['queue'])})
         if path == '/psfill/closeall':  # 07.12: перед выключением Фотошопа — плагин закрывает все документы без сохранения
