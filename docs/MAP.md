@@ -36,6 +36,7 @@ python3 tools/map.py градиент     # русское название са
 | `js/layers.js` | трансформ, операции со слоями (слияния), панель слоёв, инструменты и верхняя строка, палитра |
 | `js/aiedit.js` | AI Edit: подмена API Фотошопа для плагина |
 | `js/puppet.js` | марионеточная деформация |
+| `js/recolor.js` | №222 «Перекрасить героиню»: разметка зон, кривые по образцу |
 | `js/docs.js` | вкладки, окна, файлы и PSD, ПК-тексты, профиль, «Сдать кат», облачная папка, №89, рефы, история, навигатор, островок |
 | `js/app.js` | темы, второй экран, смарт-объекты, ввод (мышь/перо/клавиши), кадрирование и размеры, клавиши Фотошопа, хранение, «Начало», запуск (`boot`) |
 
@@ -106,6 +107,7 @@ python3 tools/map.py градиент     # русское название са
   ИИ-окно `aiOpen/aiGo/aiPick/aiDone/aiCancel`; 1 Вписать в сцену, 2 Отрисовать, 3 Расширить кадр
   (`canvasExpand`, `expandAlign`), 4 Арт-директор (`critRun`) и заметки на полях (`notes*`).
 - №196 «Правка словами» (`wed*`, перед корректирующими слоями): панель `#wedbar` (`wedOpen/wedBuild/wedClose`), запрос `wedGo` + `wedPrompt`, рецепт → слои `wedApply` / `wedLayer` / `wedAdj` / `wedMask` / `wedGlow`, группа как есть → рецепт `wedRead`; группа помечена `G._wedG`, просьбы — `G._wedSteps`.
+- №222 «Перекрасить героиню» — `js/recolor.js`: панель `#rcbar` (`rcOpen/rcBuild/rcClose`), типы в localStorage `proyavka.recolor` (`rcTypes/rcTypesSave`, `rcRemember`), разметка `rcParse` (модель `MODELS.parse`, `rcTile` → `rcAccum` плитками вдоль тела, `rcGuided` — guided filter, губы/соски по Lab a*), квантили `rcStats` → кривые `rcCurves`, группа `rcGo` (слои `L._rc`, группа `G._rcG`), живые правки `rcRefresh`, пипетка `rcPickAt` (крючок в начале `toolDown`). Там же `maskGrayToAlpha` — серая маска → прозрачность.
 - `SD Inpaint` — Automatic1111 через мост (`sdBase`, `bridgePick` — дом / Tailscale), ⚙ генерации
   (`genSettings`). №187 генеративная заливка через Фотошоп на ПК — `psFill` / `psFillToggle` (`genCfg.fillPS`), мост `/psfill/…` (блок `PSF`, плагину — http 127.0.0.1:7862), плагин — `pc-plugin/com.alisa.psfill_1.0.0`.
   F2 «SD-ретушь» без панели — `sdQuick` (по умолчанию ×2 — `sdPrep({x2})`, кусок вдвое крупнее; Shift+F2 1:1 — `sdQuick({x1})`), промпт из плагина ФШ — `sdPreset` (мост `/proyavka/sdpreset`).

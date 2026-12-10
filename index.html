@@ -46,8 +46,8 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
   d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:99;background:#3a1d1d;color:#ffd7d0;font:13px/1.4 -apple-system,sans-serif;padding:10px 12px;border-radius:10px';
   d.textContent='Ошибка: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''); document.body&&document.body.appendChild(d); }catch(_){} });
 </script>
-<link rel="stylesheet" href="css/base.css?v=b2953501">
-<link rel="stylesheet" href="css/polish.css?v=adde2a4e" id="polish">
+<link rel="stylesheet" href="css/base.css?v=ed56956e">
+<link rel="stylesheet" href="css/polish.css?v=f8f83d0a" id="polish">
 <link rel="stylesheet" href="css/themes.css?v=829d6623" id="themes">
 </head>
 <body>
@@ -150,6 +150,7 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
     <div class="fbar" id="aibar" hidden></div>
     <div class="fbar" id="critbar" hidden></div>
     <div class="fbar" id="wedbar" hidden></div>
+    <div class="fbar" id="rcbar" hidden></div>
     <div class="fbar" id="pupbar" hidden></div>
     <div class="fbar" id="cropbar" hidden></div>
     <div class="fbar" id="harmbar" hidden>
@@ -214,6 +215,7 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
     <button data-a="detail">✦ Доводка <small>кусок крупно, по рефу</small></button>
     <button data-a="critic">✦ Арт-директор <small>разбор кадра</small></button>
     <button data-a="words">✦ Правка словами <small class="padonly">свет и цвет слоями</small><small class="deskonly">F4</small></button>
+    <button data-a="recolor">✦ Перекрасить героиню <small>кожа, волосы — под другой тип</small></button>
     <button data-a="aiedit">✦ AI Edit <small>плагин из Фотошопа</small></button>
     <button data-a="rmbg">✦ Удалить фон <small>мягкий край, маской</small></button>
     <button data-a="pose">✦ Реф с позы <small>болванка на белом</small></button>
@@ -390,18 +392,19 @@ if (typeof self!=='undefined' && typeof window==='undefined'){
 if (typeof module!=='undefined') module.exports={inpaint};
 
 </script>
-<script>const APP_VERSION='2026-12-10 · №221 удаление нейросетью без цветной грязи на маленьких мазках';</script>
+<script>const APP_VERSION='2026-12-10 · №222 перекрасить героиню';</script>
 <script src="js/core.js?v=57934c9f"></script>
-<script src="js/paint.js?v=f7ea053b"></script>
+<script src="js/paint.js?v=51b1d8cb"></script>
 <script src="js/filters.js?v=2454c8bb"></script>
-<script src="js/ai.js?v=a44aba65"></script>
+<script src="js/ai.js?v=11e41fc7"></script>
 <script src="js/adjust.js?v=f2e626a2"></script>
 <script src="js/retouch.js?v=e03a5fe1"></script>
-<script src="js/layers.js?v=49f5f05e"></script>
+<script src="js/layers.js?v=9083c6cf"></script>
 <script src="js/aiedit.js?v=13802a95"></script>
 <script src="js/puppet.js?v=005a51a1"></script>
-<script src="js/docs.js?v=05462ce9"></script>
-<script src="js/app.js?v=10602e21"></script>
+<script src="js/recolor.js?v=5290ed4e"></script>
+<script src="js/docs.js?v=0bf81154"></script>
+<script src="js/app.js?v=06b06c01"></script>
 
 <script>
 if ('serviceWorker' in navigator) window.addEventListener('load', ()=>navigator.serviceWorker.register('sw.js').then(r=>{ try{ r.update(); }catch(e){} }).catch(()=>{}));

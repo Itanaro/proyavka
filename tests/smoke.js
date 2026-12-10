@@ -637,6 +637,8 @@ const steps = [
       check(a.n === 6 && a.top && a.pass && a.active, 'группа не сверху / не сквозная / слоёв не 5: ' + JSON.stringify(a));
       check(a.name === '✦ Вечер у окна' && a.summary, 'имя группы или пояснение не те: ' + a.name);
       check(a.kinds.join() === 'curves,balance,soft-light,multiply,screen' && a.maskL && a.op === 70 && a.glow, 'слои собраны не так: ' + JSON.stringify(a));
+      check(await page.evaluate(() => { const k = doc.layers.filter(x => x.parent === wed.G)[2], d = k.mask.ctx.getImageData(0, 0, doc.w, doc.h).data; let mn = 255; for (let i = 3; i < d.length; i += 4 * 97) mn = Math.min(mn, d[i]); return mn < 128; }),
+        'маска слоя «Правки словами» действует по всему кадру (нарисована серым, а маски в Проявке — прозрачностью)');
       // she edits by hand, then asks for a correction — the model must get the current state and two pictures
       await page.evaluate(() => { const k = doc.layers.filter(x => x.parent === wed.G); k[3].visible = false; k[2].opacity = 0.4; const t = document.getElementById('wedText'); t.value = 'теплее'; wedGo(); });
       await until(page, () => wed && !wed.busy, null, 20000, 'поправка');
@@ -650,6 +652,47 @@ const steps = [
       check(await page.evaluate(n => doc.layers.length === n && !wedAlive(), n0), 'отмена не убрала группу');
       await page.evaluate(() => { wedClose(); wed = null; });
       check(await page.evaluate(() => document.getElementById('wedbar').hidden), 'панель не закрылась');
+  }},
+
+  { name: '№222 Перекрасить героиню: нейросеть разметки, кривые по зонам с масками, тип, отмена', run: async page => {
+      const n0 = await page.evaluate(() => { deselect(); localStorage.removeItem('proyavka.recolor');
+        const L = newLayer('rc-тест'), g = L.ctx.createLinearGradient(0, 0, doc.w, doc.h); g.addColorStop(0, '#f0c8a8'); g.addColorStop(0.5, '#a86a50'); g.addColorStop(1, '#5a3a2c');
+        L.ctx.fillStyle = g; L.ctx.fillRect(0, 0, doc.w, doc.h); window.__rcL = L; doc.layers.push(L); doc.active = doc.layers.length - 1; layersChanged(); requestRender(); return doc.layers.length; });
+      const net = await page.evaluate(async () => { const s = await rcNet(), c = mk(64, 64), x = ctx2(c); x.fillStyle = '#c89070'; x.fillRect(0, 0, 64, 64);
+        const pr = await rcTile(s, c, 0, 0, 64, 64); busy(false); let sum = 0; for (let k = 0; k < 6; k++) sum += pr[k]; return { n: pr.length, sum }; });
+      check(net.n === 65536 * 6 && Math.abs(net.sum - 1) < 1e-3, 'нейросеть разметки не ответила как надо: ' + JSON.stringify(net));
+      // zones are faked (no person in the test picture): hair — the top quarter, skin — the left half below it
+      await page.evaluate(() => { window.__rcP0 = rcParse; rcParse = async () => { const W = 120, H = 160, N = W * H, img = regionImage({ x: 0, y: 0, w: doc.w, h: doc.h }, W, H),
+          px = ctx2(img, { willReadFrequently: true }).getImageData(0, 0, W, H).data, maps = { skin: new Float32Array(N), pink: new Float32Array(N), hair: new Float32Array(N) };
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){ const i = y * W + x; if (y < 40) maps.hair[i] = 1; else if (x < 60) maps.skin[i] = 1; }
+        const stats = {}; for (const z of ['skin', 'pink', 'hair']) stats[z] = rcStats(px, maps[z], N, 0.6); return { reg: { x: 0, y: 0, w: doc.w, h: doc.h }, W, H, maps, stats }; }; });
+      await page.evaluate(async () => { const P = await rcParse(), sh = (st, d) => st && { n: st.n, q: st.q.map((a, c) => a.map(v => clamp(v + d[c], 0, 255))) };
+        const t = [{ name: 'Смуглая', zones: { skin: sh(P.stats.skin, [30, 5, -25]), pink: null, hair: sh(P.stats.hair, [-40, -40, -40]) } },
+                   { name: 'Бледная', zones: { skin: sh(P.stats.skin, [-10, 10, 25]), pink: null, hair: sh(P.stats.hair, [40, 30, 0]) } }, null, null];
+        rcTypesSave(t); rcOpen(); });
+      check(await page.evaluate(() => { const b = document.getElementById('rcbar'), r = b.getBoundingClientRect(); return !b.hidden && b.querySelectorAll('.rct').length === 4 && b.querySelectorAll('.rct.empty').length === 2 && r.left >= 0 && r.right <= innerWidth + 1; }),
+        'панель перекраски не открылась или типы не показаны');
+      const px = () => page.evaluate(() => { const d = ctx2(flatten(1), { willReadFrequently: true }), g = (x, y) => Array.from(d.getImageData(x, y, 1, 1).data.slice(0, 3)); return { skin: g(300, 1000), out: g(900, 1000), hair: g(600, 150) }; });
+      const p0 = await px();
+      await page.evaluate(async () => { rcPickType(0); await rcGo(false); });
+      const a = await page.evaluate(() => { const k = rcKids(); return { alive: rcAlive(), top: doc.layers[doc.layers.length - 1] === rcol.G, pass: rcol.G.blend === 'pass', name: rcol.G.name,
+        kinds: k.map(L => adjType(L) + ':' + L._rc + ':' + !!L.mask + ':' + L.visible) }; });
+      check(a.alive && a.top && a.pass && a.name === '✦ Перекраска · Смуглая', 'группа перекраски не та: ' + JSON.stringify(a));
+      check(a.kinds.join() === 'curves:skin:true:true,curves:pink:true:true,curves:hair:true:true', 'слои перекраски не те: ' + JSON.stringify(a.kinds));
+      const p1 = await px(), dd = (u, v) => Math.abs(u[0] - v[0]) + Math.abs(u[1] - v[1]) + Math.abs(u[2] - v[2]);
+      check(dd(p0.out, p1.out) <= 2, 'перекраска задела то, что вне зон (маски не держат): ' + JSON.stringify([p0.out, p1.out]));
+      check(dd(p0.skin, p1.skin) > 8 && p1.skin[0] - p1.skin[2] > p0.skin[0] - p0.skin[2], 'кожа не потеплела: ' + JSON.stringify([p0.skin, p1.skin]));
+      check(dd(p0.hair, p1.hair) > 8, 'волосы не перекрасились: ' + JSON.stringify([p0.hair, p1.hair]));
+      await page.evaluate(() => rcPickType(1));
+      const p2 = await px();
+      check(p2.skin[2] - p2.skin[0] > p1.skin[2] - p1.skin[0], 'смена типа не перекрасила ту же группу: ' + JSON.stringify([p1.skin, p2.skin]));
+      check(await page.evaluate(n => doc.layers.length - n === 4, n0), 'смена типа добавила слои вместо правки');
+      await page.evaluate(() => undo());
+      const p3 = await px(); check(dd(p3.skin, p1.skin) <= 2, 'отмена смены типа не вернула прошлый цвет');
+      await page.evaluate(() => undo());
+      check(await page.evaluate(n => doc.layers.length === n && !rcAlive(), n0), 'отмена не убрала группу перекраски');
+      await page.evaluate(() => { rcClose(); rcParse = window.__rcP0; rcol = null; localStorage.removeItem('proyavka.recolor'); doc.layers.splice(doc.layers.indexOf(window.__rcL), 1); doc.active = Math.min(doc.active, doc.layers.length - 1); layersChanged(); requestRender(); });
+      check(await page.evaluate(() => document.getElementById('rcbar').hidden), 'панель перекраски не закрылась');
   }},
 
   { name: 'Рефы: клик по пустому окну открывает выбор файлов', run: async page => {

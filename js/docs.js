@@ -72,7 +72,7 @@ async function tabSwitch(t){
     if (!ok){ toast('Документ «'+(t.name||'')+'» не открылся — он удалён?',3000); TABS.list.splice(TABS.list.indexOf(t),1); tabsRender(); tabsPersist(); }
     return; }
   tabsLeave();
-  if (dep) depthClose(); if (adjEdit) adjClose(); if (crit){ crit=null; $('#critbar').hidden=true; } if (wed){ wedClose(); wed=null; }
+  if (dep) depthClose(); if (adjEdit) adjClose(); if (crit){ crit=null; $('#critbar').hidden=true; } if (wed){ wedClose(); wed=null; } if (rcol){ rcClose(); rcol=null; }
   if (typeof liq!=='undefined' && liq && typeof liqLeave==='function') liqLeave();
   const st=t.st||{}; doc=t.doc;
   sel=st.sel||null; undoStack=st.undo||[]; redoStack=st.redo||[]; histBytes=st.hb||0; if (st.view) view=Object.assign({},st.view);
@@ -144,7 +144,7 @@ function dockBesideAe(b, x, y, w, st){
   if (ay+ah+gap+200 <= st.height) return {x, y:ay+ah+gap, w};
   return {x, y, w}; }
 function redockAll(){ for (const b of document.querySelectorAll('#stage .fbar.dock')) if (!b.hidden) dockPlace(b); }
-function aiDockPlace(){ dockPlace($('#aibar')); dockPlace($('#critbar')); dockPlace($('#wedbar')); if (typeof crop!=='undefined' && crop && crop.detail) dockPlace($('#cropbar')); }
+function aiDockPlace(){ dockPlace($('#aibar')); dockPlace($('#critbar')); dockPlace($('#wedbar')); dockPlace($('#rcbar')); if (typeof crop!=='undefined' && crop && crop.detail) dockPlace($('#cropbar')); }
 function undock(b){ if (!b) return; b.classList.remove('dock'); for (const k of ['left','top','bottom','right','transform','width','maxWidth','maxHeight']) b.style[k]=''; }
 for (const id of ['#aibar','#critbar','#cropbar']) (function(){ const b=$(id); if (!b) return; let d=null;
   b.addEventListener('pointerdown', e=>{ const h=e.target.closest('.eh'); if (!b.classList.contains('dock') || !h || e.target.closest('button,input,select,textarea')) return; const r=b.getBoundingClientRect(), st=$('#stage').getBoundingClientRect();
@@ -247,6 +247,7 @@ function showHelpPad(){
    <dt>Слои</dt><dd>Двойной тап по имени — переименовать. «⋯» под списком — выше / ниже, слить видимые, размытие, очистить.</dd>
    <dt>Полоса ИИ</dt><dd>Капсула слева от слоёв: Вписать в сцену, Расширить кадр, Доводка, Арт-директор, AI Edit, Удалить фон, Реф с позы. Окна ИИ тянутся за заголовок, двойной тап — на место, «?» — подсказки.</dd>
    <dt>✦ Правка словами</dt><dd>«ИИ → Правка словами»: пишешь, каким сделать кадр («вечер, тёплый свет из окна»), — сверху появляется группа «✦ …» из обычных слоёв (кривые, баланс, свет и тени с масками, свечение). Всё правится руками; новые слова («теплее») переделывают ту же группу.</dd>
+   <dt>✦ Перекрасить героиню</dt><dd>«ИИ → Перекрасить героиню»: кожа, губы и соски, волосы — в цвет другого типа героини. Нейросеть на устройстве только размечает зоны, цвет считает математика, поэтому одежда не нужна. Получается группа из трёх Кривых с масками зон: маски правь кистью. Образцы «Тип 1…4» — кнопкой «Запомнить как тип…» с кадра нужной героини; пипетка берёт цвет зоны с куска картинки. Если в кадре двое — сначала выдели героиню.</dd>
    <dt>✦ Доводка</dt><dd>Рамка родных для модели пропорций → «Дальше» → кусок в полном разрешении модели ложится слоем на место. Промпт, рефы, шаблоны, модель, разрешение; каждый вариант — своим слоем.</dd>
    <dt>✦ Реф с позы</dt><dd>Скетчевые болванки персонажа на белом с той же позой и ракурсом (Banana 2.1, 1K). Масштаб не меняется; с выделением — только выделенное.</dd>
    <dt>Безопасная зона</dt><dd>Кнопка «▯ 900» у счётчиков: слой-разметка 900 из 1500 рабочей ширины ката по центру; тап — спрятать / показать.</dd>

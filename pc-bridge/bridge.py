@@ -85,7 +85,7 @@ def token():
 
 
 # ---------- нейросети «Проявки» на компьютере: те же ONNX-модели, что и на iPad, но в памяти ПК ----------
-MODEL_PARTS = {'isnet': ('isnet', 4), 'sam_enc': ('msam_enc', 3), 'sam_dec': ('msam_dec', 2), 'migan': ('migan', 3), 'depth': ('depth', 3)}
+MODEL_PARTS = {'isnet': ('isnet', 4), 'sam_enc': ('msam_enc', 3), 'sam_dec': ('msam_dec', 2), 'migan': ('migan', 3), 'depth': ('depth', 3), 'parse': ('parse', 2)}  # №222 parse — разметка персонажа
 MODEL_URL = 'https://itanaro.github.io/proyavka/models/{}.{}.wasm'
 MODEL_DIR = os.path.join(HERE, 'models')
 _sessions = {}; _lock = __import__('threading').Lock(); _used = {}

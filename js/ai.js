@@ -1458,7 +1458,7 @@ function wedMask(m){ // → a layer mask drawn from the recipe's shape, or null 
     x.save(); x.translate(cx,cy); x.scale(1, ry/rx); const g=x.createRadialGradient(0,0,rx*(1-soft),0,0,rx); x.fillStyle=wedSmooth(g, vg!==inv);
     x.beginPath(); x.arc(0,0,rx,0,Math.PI*2); x.fill(); x.restore(); }
   else return null;
-  return {canvas:c, ctx:x, enabled:true}; }
+  return maskGrayToAlpha({canvas:c, ctx:x, enabled:true}); }
 function wedGlow(base, it){ // the frame (small) → highlights → gaussian blur → full-size layer; colours kept
   const W=base.width, H=base.height, d=ctx2(base,{willReadFrequently:true}).getImageData(0,0,W,H), p=d.data, N=W*H, th=wedNum(it.threshold,0,0.95,0.55);
   const ch=[new Float32Array(N),new Float32Array(N),new Float32Array(N)];

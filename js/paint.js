@@ -697,6 +697,7 @@ const MODELS = {
   sam_dec:  partList('msam_dec', [12582912,3918806]),
   migan:    partList('migan',    [12582912,12582912,2913357]),
   depth:    partList('depth',    [12582912,12582912,2092977]),
+  parse:    partList('parse',    [12582912,3871554]),   // №222 разметка персонажа (MediaPipe selfie multiclass, Apache 2.0)
 };
 async function ensureOrt(extraFiles=[], label='Загружаю модель'){
   if (!window.ort) await loadScript('vendor/ort.min.js');
