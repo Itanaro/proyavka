@@ -5,6 +5,10 @@ set "SD=D:\stable-diffusion-portable-main\stable-diffusion-portable-main"
 echo %date% %time% autostart >> "%B%\autostart.log"
 rem 1. the bridge - same settings as the desktop restart shortcut: online through the Hermes tunnel, local addresses direct
 powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 7861 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"
+rem 10.12: the previous session's log is kept as bridge.prev.log (it used to be wiped at every Windows start)
+ping -n 3 127.0.0.1 >nul
+if exist "%B%\bridge.log" move /y "%B%\bridge.log" "%B%\bridge.prev.log" >nul 2>&1
+for %%F in ("%B%\bridge.err.log") do if %%~zF GTR 0 move /y "%B%\bridge.err.log" "%B%\bridge.err.prev.log" >nul 2>&1
 set PYTHONIOENCODING=utf-8
 set "HTTPS_PROXY=http://127.0.0.1:10877"
 set "HTTP_PROXY=http://127.0.0.1:10877"

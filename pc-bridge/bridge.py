@@ -388,7 +388,7 @@ def cats_list(rel):
             elif e.name.lower().endswith(CATS_EXT): st = e.stat(); items.append({'name': e.name, 'dir': False, 'size': st.st_size, 'mtime': int(st.st_mtime * 1000)})
         except OSError: pass
     return {'root': os.path.basename(root), 'path': '' if d == root else os.path.relpath(d, root).replace('\\', '/'), 'items': items}
-_cats_locks = {}
+_cats_locks = {}; _cats_glock = __import__('threading').Lock()  # 10.12: свой замок — загрузка нейросети (под _lock) больше не тормозит сохранения
 VER_KEEP = 6  # версий на файл в _версии
 def _verdir(f): return os.path.join(os.path.dirname(f), VERSIONS)
 def _vername(f, ms):
@@ -419,7 +419,7 @@ def _ver_newest(f):
     except OSError: return 0
 def cats_put(rel, data, base, force, who='iPad', auto=False):
     root, f = cats_path(rel)
-    with _lock: lk = _cats_locks.setdefault(os.path.normcase(f), __import__('threading').Lock())
+    with _cats_glock: lk = _cats_locks.setdefault(os.path.normcase(f), __import__('threading').Lock())
     with lk: return _cats_put(root, f, data, base, force, who, auto)
 def _cats_put(root, f, data, base, force, who, auto=False):
     if not f.lower().endswith(CATS_EXT): raise ValueError('сохраняются только PSD и картинки')
@@ -484,7 +484,7 @@ def cats_delete(rel):
     if full == root: raise ValueError('саму облачную папку удалить нельзя')
     if not os.path.exists(full): raise FileNotFoundError('уже нет')
     isdir = os.path.isdir(full); rel = os.path.relpath(full, root).replace('\\', '/')
-    with _lock: lk = _cats_locks.setdefault(os.path.normcase(full), __import__('threading').Lock())
+    with _cats_glock: lk = _cats_locks.setdefault(os.path.normcase(full), __import__('threading').Lock())
     with lk:
         where = 'recycle' if _recycle(full) else ''
         if not where:
@@ -526,11 +526,12 @@ def cats_thumb(rel, w):  # миниатюра JPEG из сведённой ка�
     if os.path.isfile(tf): return open(tf, 'rb').read()
     with _thumb_sem:
         from PIL import Image
-        im = Image.open(f); im.draft('RGB', (w * 2, w * 2))
+        im0 = Image.open(f); im = im0; im.draft('RGB', (w * 2, w * 2))
         if im.mode in ('RGBA', 'LA', 'P', 'PA'):
             im = im.convert('RGBA'); bg = Image.new('RGB', im.size, (255, 255, 255)); bg.paste(im, mask=im.split()[3]); im = bg
         else: im = im.convert('RGB')
         im.thumbnail((w, w)); import io; b = io.BytesIO(); im.save(b, 'JPEG', quality=82); data = b.getvalue()
+        im0.close()  # 10.12: файл не держим открытым
     try:
         os.makedirs(td, exist_ok=True); open(tf, 'wb').write(data)
         old = sorted((os.path.getmtime(os.path.join(td, x)), x) for x in os.listdir(td))
@@ -644,6 +645,9 @@ def vram_watch():
                         del _sessions[nm]; __import__('gc').collect(); p(time.strftime('%H:%M:%S'), 'нейросеть', nm, 'выгружена — простаивала')
             if _subj is not None and hasattr(_subj, 'unload_idle'): _subj.unload_idle(IDLE_UNLOAD, p)
         except Exception as e: p('выгрузка нейросетей:', e)
+        try:
+            with PSF['cv']: _psf_gc()
+        except Exception: pass
         time.sleep(30)
 
 # ---------- 10.12: Ideogram 4.6 на этом ПК — Проявка → мост → сервер Ideogram (127.0.0.1:7870, включается тумблером в пульте) ----------
@@ -725,7 +729,9 @@ def _psf_raw2png(raw, w, h, comp):
     o = io.BytesIO(); im.save(o, 'PNG', compress_level=1); return o.getvalue()
 def _psf_gc():
     now = time.time()
-    for k in [k for k, j in PSF['jobs'].items() if now - j['t'] > 1800]: PSF['jobs'].pop(k, None)
+    for k in [k for k, j in list(PSF['jobs'].items()) if now - j['t'] > 1800]: PSF['jobs'].pop(k, None)
+    for j in list(PSF['jobs'].values()):  # 10.12: задание кончилось — исходный кадр (до 70 МБ на 3333×5000) больше не нужен
+        if j['state'] in ('done', 'error', 'cancel') and j.get('rgb') and now - j.get('t_end', now) > 120: j['rgb'] = j['mask'] = b''
 def psf_new(body):
     j = json.loads(body.decode('utf-8') or '{}')
     if not _psf_alive():
@@ -807,13 +813,14 @@ def psf_status(jid, since):
 def psf_cancel(jid):
     j = PSF['jobs'].get(jid)
     if j and j['state'] in ('wait', 'work'):
-        j['state'] = 'cancel'; j['msg'] = 'остановлено'
+        j['state'] = 'cancel'; j['msg'] = 'остановлено'; j['t_end'] = time.time()
         with PSF['cv']:
             if jid in PSF['queue']: PSF['queue'].remove(jid)
     return 200, {'ok': True}
 
 class PSH(BaseHTTPRequestHandler):  # только для плагина в Фотошопе на этом же ПК
     protocol_version = 'HTTP/1.1'
+    timeout = 120  # 10.12: молчащее соединение закрывается, поток не висит вечно
     def log_message(self, fmt, *a): pass
     def reply(self, code, body=b'', ctype='application/json'):
         if isinstance(body, (dict, list)): body = json.dumps(body, ensure_ascii=False).encode()
@@ -862,6 +869,7 @@ class PSH(BaseHTTPRequestHandler):  # только для плагина в Фо
             return self.reply(200, {'ok': True})
         j = PSF['jobs'].get(jid)
         if not j: return self.reply(404, {'error': 'нет такого задания'})
+        if act in ('img', 'mask', 'put') and not j.get('rgb'): return self.reply(410, {'error': 'задание уже закрыто'})
         if act == 'img': return self.reply(200, j['rgb'], 'application/octet-stream')
         if act == 'mask': return self.reply(200, j['mask'], 'application/octet-stream')
         if act == 'state':  # ход работы и отмена: плагин спрашивает, не остановили ли
@@ -882,12 +890,14 @@ class PSH(BaseHTTPRequestHandler):  # только для плагина в Фо
         if act == 'done':
             if j['state'] == 'work':
                 j['state'] = 'done' if j['out'] else 'error'; j['msg'] = 'готово' if j['out'] else 'Фотошоп не вернул картинку'
+            j['t_end'] = time.time()
             p(time.strftime('%H:%M:%S'), f'Заливка Фотошопа: готово, вариантов {len(j["out"])}, {time.time() - j["t"]:.0f} с')
             return self.reply(200, {'ok': True})
         if act == 'fail':
             try: m = json.loads(body.decode('utf-8') or '{}')
             except Exception: m = {}
             if j['state'] != 'cancel': j['state'] = 'error'; j['msg'] = str(m.get('error') or 'ошибка в Фотошопе')[:400]
+            j['t_end'] = time.time()
             p(time.strftime('%H:%M:%S'), 'Заливка Фотошопа: ошибка —', j['msg'])
             return self.reply(200, {'ok': True})
         return self.reply(404, {})
@@ -895,7 +905,7 @@ class PSH(BaseHTTPRequestHandler):  # только для плагина в Фо
 def psf_serve():
     for i in range(30):  # старый мост при перезапуске может ещё держать порт
         try:
-            s = ThreadingHTTPServer(('127.0.0.1', PS_PORT), PSH); s.daemon_threads = True
+            s = Server(('127.0.0.1', PS_PORT), PSH)
             p(time.strftime('%H:%M:%S'), f'Заливка Фотошопа: жду плагин на 127.0.0.1:{PS_PORT}')
             s.serve_forever(); return
         except OSError as e:
@@ -904,6 +914,7 @@ def psf_serve():
 
 class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
+    timeout = 300  # 10.12: молчащее соединение (iPad ушёл из сети) закрывается; на время генерации не влияет — это ожидание только от клиента
     def log_message(self, fmt, *a): pass
     def cors(self):
         o = self.headers.get('Origin') or '*'
@@ -1048,6 +1059,13 @@ class H(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     warned = False
+    # 10.12: на Windows «reuse» разрешал ВТОРОМУ мосту слушать тот же порт — запросы делились между двумя мостами
+    # (задание заливки в одном, плагин спрашивает другой; модели в видеопамяти дважды). Теперь порт только у одного.
+    allow_reuse_address = False
+    def server_bind(self):
+        if os.name == 'nt' and hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
     def handle_error(self, request, client_address):
         e = sys.exc_info()[1]
         if isinstance(e, ssl.SSLError) and 'CERTIFICATE_UNKNOWN' in str(e):
@@ -1115,7 +1133,13 @@ def main():
     death_log(); p(time.strftime('%H:%M:%S'), 'мост стартует (pid', os.getpid(), ')')
     ip = lan_ip(); rip = remote_ip(); ensure_certs(ip, rip)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(os.path.join(HERE, 'server.crt'), os.path.join(HERE, 'server.key'))
-    srv = Server(('0.0.0.0', PORT), H); srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)  # handshake in the worker thread, a slow client can't stall the rest
+    for i in range(30):  # 10.12: при самоперезапуске старый мост отпускает порт за секунду; занят дольше — значит, мост уже работает
+        try: srv = Server(('0.0.0.0', PORT), H); break
+        except OSError as e:
+            if i == 29:
+                p(time.strftime('%H:%M:%S'), 'порт', PORT, 'занят — мост уже работает, второй не нужен (pid', os.getpid(), ')'); RESTART['on'] = True; os._exit(0)
+            time.sleep(1)
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)  # handshake in the worker thread, a slow client can't stall the rest
     addr = f'https://{ip}:{PORT}{PREFIX}'
     global REMOTE_ADDR; REMOTE_ADDR = f'https://{rip}:{PORT}{PREFIX}' if rip else ''
     try: open(os.path.join(DESKTOP, 'Проявка-адрес-моста.txt'), 'w', encoding='utf-8').write(addr + '\n' + (REMOTE_ADDR + '  (из любой сети, через Tailscale)\n' if REMOTE_ADDR else ''))
