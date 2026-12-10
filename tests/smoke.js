@@ -588,6 +588,10 @@ const steps = [
       const pj = log.find(x => x.kind === 'psfill'), dims = await page.evaluate(() => [doc.w, doc.h, gen.prep.r.x, gen.prep.r.y, gen.prep.r.w, gen.prep.r.h]);
       check(pj && pj.w === dims[0] && pj.h === dims[1] && pj.rect.join() === dims.slice(2).join(), 'в Фотошоп ушёл не весь кадр или не та рамка: ' + JSON.stringify(pj) + ' / ' + dims.join());
       check(await page.evaluate(() => { const L = gen.layer, P = gen.prep; genPick(0); const c0 = L.ctx.getImageData(P.r.x + P.r.w / 2 | 0, P.r.y + P.r.h / 2 | 0, 1, 1).data; genPick(1); const c1 = L.ctx.getImageData(P.r.x + P.r.w / 2 | 0, P.r.y + P.r.h / 2 | 0, 1, 1).data; return c0[2] > 150 && c0[0] < 90 && c1[1] > 150 && c1[2] < 120 && !!L.mask && /Фотошоп/.test(document.getElementById('genbar').textContent); }), 'синий «ответ Фотошопа» не лёг в слой с маской или нет подписи у счётчика');
+      // №220 the Photoshop variant is masked by the selection as is (no fade inside, where the removed object showed through)
+      check(await page.evaluate(() => { const L = gen.layer, P = gen.prep, y = P.r.y + P.r.h / 2 | 0; const a = L.mask.ctx.getImageData(0, y, doc.w, 1).data, b = ctx2(gen.selMask).getImageData(0, y, doc.w, 1).data;
+        for (let x = 0; x < doc.w; x++) if (Math.abs(a[4 * x + 3] - b[4 * x + 3]) > 2) return false; return true; }), 'маска слоя из Фотошопа не равна выделению (есть растушёвка внутрь)');
+      check(await page.evaluate(() => ['delete', 'Remove it', 'remove the vase', 'убрать', 'удали лишнее'].every(t => genWords({ prompt: t }) === '') && ['hair', 'background', 'clear sky', 'warm christmas tree'].every(t => genWords({ prompt: t }) === t)), '«delete»/«убрать» не превращаются в пустой промпт (или задеты обычные слова)');
       await page.request.post(STUB + '/_psfill1');
       await page.evaluate(() => { genCfg.fillPS = false; genCfg.sdUrl = ''; genSave(); genCancel(); deselect(); });
   }},

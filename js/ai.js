@@ -494,7 +494,7 @@ async function genGo(){
     const P=g.prep;
     if (genCfg.fillPS) return await psFill(g, P);
     if (genCloud()){
-      let prompt=null; const words=String(g.prompt||'').trim();
+      let prompt=null; const words=genWords(g);
       if (genCfg.provider==='fal' && genCfg.gemKey){ g.busy='смотрю на кадр и пишу подсказку…'; genBuild();
         try{ prompt = g.lastWords===words && g.smart ? g.smart : await gemPrompt(P, words); g.smart=prompt; g.lastWords=words; }catch(e){ if (e.message==='cancel') throw e; console.warn('smart prompt',e); toast('Умная подсказка не вышла ('+e.message+') — иду без неё',2600); } }
       if (!prompt) prompt = words ? genPrompt(words) : 'Seamless natural continuation of the surrounding background, matching texture, lighting, perspective and grain; nothing new in this area.';
@@ -545,9 +545,9 @@ async function genGo(){
    и отдаёт картинку обратно; ложится так же, как облачная — слоем с маской выделения. Кредиты — её Adobe. */
 const psErr=e=>{ const m=/"error":\s*"([^"]+)"/.exec(e && e.message || ''); return m ? m[1] : e && e.message || String(e); };
 async function psFill(g, P){
-  const words=String(g.prompt||'').trim(); let id=null;
+  const words=genWords(g); let id=null;
   g.busy='отправляю в Фотошоп…'; genBuild();
-  if (!g.softMask && P.orig) g.softMask=genSoftMask(P, words);
+  // №220 no soft mask here: Photoshop's answer is already fitted to the frame, its own layer is masked by the selection as is
   // 07.12: the whole frame goes, like Photoshop's own fill sees it (a crop gave a different picture); back comes only the piece P.r
   const k=Math.min(1, 6144/Math.max(doc.w,doc.h)), w=Math.max(16,Math.round(doc.w*k)), h=Math.max(16,Math.round(doc.h*k));
   const img=mk(w,h), ix=ctx2(img); ix.fillStyle='#fff'; ix.fillRect(0,0,w,h); ix.imageSmoothingQuality='high'; ix.drawImage(compositeRegion({x:0,y:0,w:doc.w,h:doc.h},w,h),0,0);
@@ -584,6 +584,12 @@ async function psFillToggle(){
   try{ const s=await (await sdFetch('/psfill/ping',{},8000)).json(); toast(s.ps ? 'Фотошоп на связи — заливка пойдёт через него' : 'Мост на связи, а Фотошопа нет: открой Фотошоп (плагин «Заливка для Проявки» запустится сам)', s.ps?2600:6000); }
   catch(e){ toast('Мост на ПК не отвечает: '+psErr(e),5000); }
 }
+/* №220 «delete», «remove», «убрать»… typed in the line is a wish to remove, not a thing to paint: the models (Photoshop's too) took it as
+   a prompt and drew a faded copy of the object back, and the words made the mask fade 3 % inside the selection — the old object showed
+   through at the edge. Such words go as an empty prompt, exactly like Photoshop's own removal. */
+const GEN_ERASE=/^(please\s+|пожалуйста\s+)?(delete|remove|erase|clean(\s*up)?|clear|nothing|empty|убрать|убери|уберите|удалить|удали|удалите|стереть|сотри|очистить|ничего|пусто)(\s+(it|this|that|the\s+object|object|objects|all|everything|это|объект|объекты|всё|все|лишнее))?[\s.!]*$/i;
+const GEN_ERASE_VERB=/^(please\s+|пожалуйста\s+)?(delete|remove|erase|get\s+rid\s+of|убрать|убери|уберите|удалить|удали|удалите|стереть|сотри|сотрите)(\s|$)/i; // «remove the vase» — also removal
+function genWords(g){ const t=String(g.prompt||'').trim(); return GEN_ERASE.test(t)||GEN_ERASE_VERB.test(t) ? '' : t; }
 function genPrompt(t){ t=String(t||'').trim(); if (!t) return '';
   if (/[а-яё]/i.test(t)) return t+'. Фотореалистично, бесшовно вписано в окружающую сцену: то же направление света, цветовая температура, перспектива, зерно и глубина резкости.';
   return t+'. Photorealistic, seamlessly blended into the surrounding scene, same lighting direction, colour temperature, perspective, grain and depth of field as the rest of the image.'; }
@@ -591,10 +597,13 @@ function genPick(i, quiet){
   const g=gen; if (!g || !g.variants[i]) return; g.idx=i; const P=g.prep, c=g.variants[i];
   // №136 the layer of the cloud fill is named by its prompt only (easy to copy), per variant; empty — «Генеративная заливка»
   const gname=()=>{ const t=String((g.vWords&&g.vWords[i]!=null) ? g.vWords[i] : g.prompt||'').trim(); return g.backend==='sd' ? 'SD'+(t?' · '+t.slice(0,28):'') : (t.slice(0,255)||'Генеративная заливка'); };
+  // №220 a Photoshop variant is masked by the selection exactly, like Photoshop's own generative layer; a cloud one — by the soft mask
+  const want=(g.vModel&&g.vModel[i]==='Фотошоп') ? g.selMask : (g.softMask||g.selMask);
   if (!g.layer || !doc.layers.includes(g.layer)){ const L=newLayer(gname());
-    const m=newMask(L); m.ctx.clearRect(0,0,doc.w,doc.h); m.ctx.drawImage(g.softMask||g.selMask,0,0); L.mask=m;
+    const m=newMask(L); m.ctx.clearRect(0,0,doc.w,doc.h); m.ctx.drawImage(want,0,0); L.mask=m; g.maskSrc=want;
     insertLayer(L, doc.active+1); g.layer=L; g.entry=undoStack[undoStack.length-1]; }
-  const L=g.layer; if (L.name!==gname()){ L.name=gname(); layersChanged(); } L.ctx.clearRect(0,0,doc.w,doc.h); L.ctx.drawImage(c,P.r.x,P.r.y); L.dirty=true; thumbSoon(L); markDirty(); requestRender();
+  const L=g.layer;
+  if (want && g.maskSrc!==want && L.mask){ L.mask.ctx.clearRect(0,0,doc.w,doc.h); L.mask.ctx.drawImage(want,0,0); g.maskSrc=want; } if (L.name!==gname()){ L.name=gname(); layersChanged(); } L.ctx.clearRect(0,0,doc.w,doc.h); L.ctx.drawImage(c,P.r.x,P.r.y); L.dirty=true; thumbSoon(L); markDirty(); requestRender();
   if (!quiet) genBuild();
 }
 function genDone(quiet){ const g=gen; gen=null; $('#genbar').hidden=true; updateSelBar(); if (g && g.layer){ layersChanged(); if (!quiet) toast('Генерация легла слоем с маской — край можно докрасить',2200); } }
