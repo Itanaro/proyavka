@@ -1,6 +1,6 @@
 // «Проявка» для ПК: своё окно, свой мост к Automatic1111 и нейросетям, сохранение файлов прямо на диск
 const { app, BrowserWindow, nativeTheme, shell, session, dialog, Menu, screen } = require('electron');
-const path = require('path'), fs = require('fs'), net = require('net'), { spawn } = require('child_process');
+const path = require('path'), fs = require('fs'), net = require('net'), https = require('https'), { spawn, execFile } = require('child_process');
 
 const URL_APP = process.env.PROYAVKA_URL || 'https://itanaro.github.io/proyavka/?pc=1';
 const BRIDGE_PORT = 7861;
@@ -42,8 +42,24 @@ async function ensureBridge() {
   const log = fs.openSync(path.join(BRIDGE_DIR, 'bridge.log'), 'a');
   const child = spawn(py, [path.join(BRIDGE_DIR, 'bridge.py')], { cwd: BRIDGE_DIR, windowsHide: true, detached: true, stdio: ['ignore', log, log], env: Object.assign({}, process.env, { PYTHONIOENCODING: 'utf-8' }, BRIDGE_NET) });
   child.unref(); // the bridge keeps serving the iPad after this window is closed
+  try { fs.closeSync(log); } catch (e) {} // 11.12: у моста своя копия — нашу закрываем, не копим открытые файлы
   for (let i = 0; i < 40 && !(await portOpen(BRIDGE_PORT)); i++) await new Promise(r => setTimeout(r, 250));
 }
+
+// 11.12: мост «живой, но молчит» — порт открыт, а на вопрос не отвечает (завис). Спрашиваем его адрес /local/config:
+// он отвечает сразу, без Stable и нейросетей. Ответ — любой HTTP-код; молчание 20 с — нет ответа.
+function bridgeAnswers() {
+  return new Promise(res => {
+    const rq = https.get({ host: '127.0.0.1', port: BRIDGE_PORT, path: '/local/config', rejectUnauthorized: false, agent: false }, r => { clearTimeout(tm); r.resume(); res(true); });
+    const tm = setTimeout(() => { rq.destroy(); res(false); }, 20000); rq.on('error', () => { clearTimeout(tm); res(false); });
+  });
+}
+// закрыть зависший мост: только процесс, который держит порт 7861 И в чьей командной строке bridge.py (чужие программы не трогаем)
+function killHungBridge() {
+  const ps = `$c = Get-NetTCPConnection -LocalPort ${BRIDGE_PORT} -State Listen -ErrorAction SilentlyContinue; foreach ($x in $c) { $p = Get-CimInstance Win32_Process -Filter ("ProcessId=" + $x.OwningProcess); if ($p -and $p.CommandLine -like '*bridge.py*') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; 'closed pid ' + $p.ProcessId } }`;
+  return new Promise(res => execFile('powershell', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 30000 }, (e, out) => res(e ? 'ошибка: ' + e.message : (String(out).trim() || 'не нашла процесс моста'))));
+}
+function bridgeLog(line) { try { if (BRIDGE_DIR) fs.appendFileSync(path.join(BRIDGE_DIR, 'bridge.log'), new Date().toLocaleTimeString('ru-RU') + ' ' + line + '\n'); } catch (e) {} }
 
 // the bridge uses its own home certificate: trust it only for this one local address
 app.on('certificate-error', (event, wc, url, error, cert, cb) => {
@@ -134,20 +150,36 @@ app.whenReady().then(async () => {
     const p = dialog.showSaveDialogSync(win, { defaultPath: path.join(app.getPath('documents'), item.getFilename()) });
     if (p) item.setSavePath(p); else item.cancel();
   });
-  ensureBridge().catch(() => {});
   // №117 watchdog: while the window is open, the bridge on this PC stays up. It once died silently after a self-restart,
   // and F2 said «компьютер не отвечает». Port closed on two checks in a row (a self-restart takes a few seconds) → start it.
-  let missed = 0, starting = false;
+  // 11.12: и зависший мост — порт открыт, но три проверки подряд (около минуты) молчит → закрыть его и поднять заново.
+  let missed = 0, silent = 0, starting = true;
+  ensureBridge().catch(() => {}).finally(() => { starting = false; });
   setInterval(async () => {
     if (starting) return;
-    if (await portOpen(BRIDGE_PORT)) { missed = 0; return; }
-    if (++missed < 2) return;
-    starting = true; log('мост не отвечает — запускаю заново');
-    try { await ensureBridge(); log(await portOpen(BRIDGE_PORT) ? 'мост поднят' : 'мост не поднялся'); } catch (e) { log('мост:', e.message); }
-    missed = 0; starting = false;
+    starting = true;
+    try {
+      if (await portOpen(BRIDGE_PORT)) {
+        missed = 0;
+        if (await bridgeAnswers()) { silent = 0; return; }
+        if (++silent < 3) { log('мост молчит (' + silent + ')'); return; }
+        log('мост завис — закрываю и запускаю заново'); bridgeLog('сторож Проявки: мост не отвечал около минуты — перезапускаю');
+        log('   ' + await killHungBridge()); silent = 0;
+        for (let i = 0; i < 20 && await portOpen(BRIDGE_PORT); i++) await new Promise(r => setTimeout(r, 250));
+      } else {
+        if (++missed < 2) return;
+        // порт «закрыт», но его может держать совсем глухой мост (очередь соединений забита) — его тоже закрыть, иначе новый не займёт порт
+        silent = 0; const k = await killHungBridge(); if (/closed/.test(k)) { log('   глухой мост: ' + k); bridgeLog('сторож Проявки: мост не принимал соединения — перезапускаю'); await new Promise(r => setTimeout(r, 1500)); }
+      }
+      log('мост не отвечает — запускаю заново');
+      await ensureBridge(); log(await portOpen(BRIDGE_PORT) ? 'мост поднят' : 'мост не поднялся'); missed = 0;
+    } catch (e) { log('мост:', e.message); }
+    finally { starting = false; }
   }, 15000);
   createWindow();
-  try { const g = app.getGPUFeatureStatus(); log('видеочасть:', Object.entries(g).filter(([k, v]) => /canvas|webgl|gpu_compositing|rasterization/.test(k)).map(([k, v]) => k + '=' + v).join(' ')); } catch (e) {}
+  // 11.12: сразу после старта Electron ещё не знает про видеокарту и пишет «disabled» — настоящее состояние пишем через 20 с
+  const gpuLine = tag => { try { const g = app.getGPUFeatureStatus(); log('видеочасть' + tag + ':', Object.entries(g).filter(([k, v]) => /canvas|webgl|gpu_compositing|rasterization/.test(k)).map(([k, v]) => k + '=' + v).join(' ')); } catch (e) {} };
+  gpuLine(''); setTimeout(() => gpuLine(' через 20 с'), 20000);
   memSample(); setInterval(memSample, 60000);
   const replace2 = () => { if (screen2 && !screen2.isDestroyed()) setTimeout(() => placeScreen2(screen2), 900); };
   screen.on('display-added', replace2); screen.on('display-removed', replace2);

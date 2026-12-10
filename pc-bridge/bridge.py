@@ -598,6 +598,21 @@ PREFIX = '/k/' + TOKEN
 # ---------- 03.12 видеопамять: кто сколько занял (журнал), простаивающие нейросети отдают память ----------
 VRAM = {'t': 0, 'used': 0, 'total': 0, 'apps': ''}
 IDLE_UNLOAD = 10 * 60  # нейросеть моста, которую не трогали 10 мин, выгружается (снова грузится за ~1 с)
+# 11.12: любой питон на видеокарте раньше подписывался «Stable/питон». Теперь по командной строке процесса — чей он (один раз на процесс).
+_PY_WHO = {}
+PY_KINDS = (('proyavka-bridge', 'мост (второй?)'), ('ideogram', 'Ideogram'), ('forge', 'Forge'), ('comfyui', 'ComfyUI'), ('sd-inpaint', 'Stable'), ('webui', 'Stable'), ('launch.py', 'Stable'), ('sdpult', 'пульт'))
+def _py_label(pid):
+    if pid in _PY_WHO: return _PY_WHO[pid]
+    who = 'питон'
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-Command', f'(Get-CimInstance Win32_Process -Filter "ProcessId={int(pid)}").CommandLine'],
+                           capture_output=True, text=True, timeout=15, creationflags=0x08000000 if os.name == 'nt' else 0, stdin=subprocess.DEVNULL)
+        cmd = (r.stdout or '').lower()
+        for k, v in PY_KINDS:
+            if k in cmd: who = v; break
+    except Exception: pass
+    if len(_PY_WHO) > 200: _PY_WHO.clear()
+    _PY_WHO[pid] = who; return who
 def _smi():
     exe = 'nvidia-smi'
     for c in (r'C:\Windows\System32\nvidia-smi.exe', r'C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe'):
@@ -612,9 +627,10 @@ def _smi():
         for ln in r2.stdout.strip().splitlines():
             pid, nm, mb = [x.strip() for x in ln.split(',', 2)]
             who = 'мост' if pid == str(os.getpid()) else __import__('ntpath').basename(nm).replace('.exe', '')
-            if who.lower() in ('python', 'pythonw'): who = 'Stable/питон'
+            py = who.lower() in ('python', 'pythonw')
+            if py: who = _py_label(pid)
             key = who.lower()
-            if not (mb.isdigit() or who in ('мост', 'Stable/питон') or key.startswith(('proyavka', 'photoshop'))): continue  # Windows перечисляет всё подряд без цифр — оставляю важных
+            if not (mb.isdigit() or py or who == 'мост' or key.startswith(('proyavka', 'photoshop'))): continue  # Windows перечисляет всё подряд без цифр — оставляю важных
             who = {'proyavka': 'Проявка', 'photoshop': 'Фотошоп'}.get(key, who)
             item = who + (' ' + f'{int(mb) / 1024:.1f}' if mb.isdigit() else '')
             if item not in parts: parts.append(item)
@@ -625,15 +641,15 @@ def vram_line():
     if not VRAM['total']: return 'видеопамять: нет данных'
     return f"видеопамять: занято {VRAM['used'] / 1024:.1f} из {VRAM['total'] / 1024:.1f} ГБ" + (f" · {VRAM['apps']}" if VRAM['apps'] else '') + (f" · нейросети моста: {', '.join(sorted(_sessions))}" if _sessions else '')
 def vram_watch():
-    last_logged = 0; last_t = 0; low_t = 0; fails = 0
+    last_logged = 0; last_t = 0; was_low = False; fails = 0
     while True:
         try:
             u, t, a = _smi(); VRAM.update(t=time.time(), used=u, total=t, apps=a); fails = 0
-            now = time.time(); low = t - u < 1536
-            if not last_t or abs(u - last_logged) >= 1536 or now - last_t > 1800 or (low and now - low_t > 300):
-                p(time.strftime('%H:%M:%S'), ('⚠ мало видеопамяти — ' if low else '') + vram_line())
-                last_logged = u; last_t = now
-                if low: low_t = now
+            now = time.time(); low = t - u < 1536 or (was_low and t - u < 2560)  # «освободилась» — только когда свободно больше 2,5 ГБ, без дребезга
+            # 11.12: «мало видеопамяти» — один раз, когда стало тесно, и «освободилась», когда отпустило (раньше — каждые 5 мин часами)
+            if not last_t or abs(u - last_logged) >= 1536 or now - last_t > 1800 or low != was_low:
+                p(time.strftime('%H:%M:%S'), ('⚠ мало видеопамяти — ' if low else ('видеопамять освободилась — ' if was_low else '')) + vram_line())
+                last_logged = u; last_t = now; was_low = low
         except Exception as e:
             fails += 1
             if fails == 1: p(time.strftime('%H:%M:%S'), 'видеопамять: nvidia-smi не ответил —', e)
