@@ -914,6 +914,26 @@ const steps = [
       check(r.worst < 12, 'контур в заплатке размыт: отклонение ' + r.worst.toFixed(1));
   }},
 
+  { name: 'Удаление нейросетью №221: маленький мазок у волосков — зерно с кожи, без цветной грязи', run: async page => {
+      const r = await page.evaluate(() => { const W = 200, H = 200, N = W * H, R = rngSeed(221);
+        const D = new Uint8ClampedArray(N * 4), G = new Float32Array(N * 4), hole = new Uint8Array(N);
+        for (let i = 0; i < N; i++) { const x = i % W, y = (i / W) | 0, hair = (x % 34) < 2, n = (R() - 0.5) * 18;
+          const base = hair ? [60, 40, 35] : [205, 150, 120];
+          for (let c = 0; c < 3; c++) D[i * 4 + c] = base[c] + n; D[i * 4 + 3] = 255;
+          hole[i] = (x - 100) * (x - 100) + (y - 100) * (y - 100) <= 36 ? 1 : 0; }
+        for (let i = 0; i < N; i++) { const x = i % W, y = (i / W) | 0, b = ((x >> 1) * 7 + (y >> 1) * 13) % 3; // the network's coloured blotches
+          for (let c = 0; c < 3; c++) G[i * 4 + c] = hole[i] ? [205, 150, 120][c] + (b === c ? 22 : -8) : D[i * 4 + c]; G[i * 4 + 3] = 255; }
+        const real = regrainReal(D, Float32Array.from(G), hole, W, H, edgeMap(G, W, H));
+        regrain(D, G, hole, W, H);
+        const chroma = (A, i) => { const m = (A[i * 4] + A[i * 4 + 1] + A[i * 4 + 2]) / 3; return Math.hypot(A[i * 4] - m - 30, A[i * 4 + 2] - m + 38.3); };
+        let si = 0, ni = 0, so = 0, no = 0;
+        for (let i = 0; i < N; i++) { const x = i % W, y = (i / W) | 0, d = Math.hypot(x - 100, y - 100);
+          if (hole[i]) { si += chroma(G, i) ** 2; ni++; } else if (d > 8 && d < 20 && (x % 34) > 3) { so += chroma(D, i) ** 2; no++; } }
+        return { real, inC: Math.sqrt(si / ni), outC: Math.sqrt(so / no) }; });
+      check(r.real, 'у маленького мазка зерно не взялось с кожи вокруг — пошло выдуманное');
+      check(r.inC < r.outC + 4, 'цветная грязь в заплатке: ' + r.inC.toFixed(1) + ' против ' + r.outC.toFixed(1) + ' вокруг');
+  }},
+
   { name: 'Ревизия №126: Марионетка при трансформе, 300 ppi, «Рука» гаснет', run: async page => {
       const r = await page.evaluate(() => { const out = {};
         out.dpi = doc.dpi;

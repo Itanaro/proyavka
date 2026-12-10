@@ -271,7 +271,7 @@ function regrain(D, G, hole, W, H){ // D original RGBA, G generated RGBA (change
   if (x1<0) return G; const M=76; x0=Math.max(0,x0-M); y0=Math.max(0,y0-M); x1=Math.min(W-1,x1+M); y1=Math.min(H-1,y1+M);
   const w=x1-x0+1, h=y1-y0+1, N=w*h, sub=(A,k)=>{ const o=new (A.constructor)(N*k); for (let y=0;y<h;y++) o.set(A.subarray(((y+y0)*W+x0)*k, ((y+y0)*W+x0+w)*k), y*w*k); return o; };
   const d4=sub(D,4), g4=sub(G,4), hs=sub(hole,1), g0=g4.slice(), em=edgeMap(g4, w, h);
-  regrainReal(d4, g4, hs, w, h, em) || regrain0(d4, g4, hs, w, h);
+  regrainReal(d4, g4, hs, w, h, em) || regrain0(d4, g4, hs, w, h, em);
   /* №169 contours: where the patch runs along an edge (a finger against its shadow), the network's own pixels stay —
      the de-speckle blur, colour calming and carried grain smeared the contour («палец поплыл»). Flat skin — as in №149. */
   for (let i=0;i<N;i++) if (hs[i]){ let t=(EDGE_HI-em[i])/(EDGE_HI-EDGE_LO); t=t<0?0:t>1?1:t; t=t*t*(3-2*t);
@@ -290,19 +290,24 @@ function edgeMap(G, W, H){ const N=W*H, L=new Float32Array(N), e=new Float32Arra
     const gx=(L[xb]-L[xa])/((xb-xa)||1), gy=(L[yb]-L[ya])/(((yb-ya)/W)||1); e[i]=Math.sqrt(gx*gx+gy*gy); }
   return gauss(e,W,H,1.0); }
 function regrainReal(D, G, hole, W, H, em){
-  const N=W*H, SB=2.0, P=24, hP=P>>1, dd=distOut(hole,W,H,v=>v>0);
+  const N=W*H, SB=2.0, dd=distOut(hole,W,H,v=>v>0);
   const lp=(src,s)=>{ const o=[]; for (let c=0;c<3;c++){ const f=new Float32Array(N); for (let i=0;i<N;i++) f[i]=src[i*4+c]; o.push(gauss(f,W,H,s)); } return o; };
   const bo=lp(D,SB), ho=[0,1,2].map(c=>{ const f=bo[c]; for (let i=0;i<N;i++) f[i]=D[i*4+c]-f[i]; return f; }); // the photo's own grain
   const donor=new Uint8Array(N), E=new Float32Array(N);
-  for (let y=P;y<H-P;y++) for (let x=P;x<W-P;x++){ const i=y*W+x; if (dd[i]>4 && dd[i]<=48 && D[i*4+3]>200) donor[i]=1; }
+  const BM=8; for (let y=BM;y<H-BM;y++) for (let x=BM;x<W-BM;x++){ const i=y*W+x; if (dd[i]>4 && dd[i]<=48 && D[i*4+3]>200) donor[i]=1; }
   for (let i=0;i<N;i++) E[i]=ho[0][i]*ho[0][i]+ho[1][i]*ho[1][i]+ho[2][i]*ho[2][i]; gauss(E,W,H,4);
   if (em) for (let i=0;i<N;i++) if (donor[i] && em[i]>=EDGE_LO) donor[i]=0; // №169 contours nearby are not grain
-  let cnt=0; for (let i=0;i<N;i++) cnt+=donor[i]; if (cnt<P*P*4) return false;
+  let cnt=0; for (let i=0;i<N;i++) cnt+=donor[i]; if (cnt<256) return false;
   const stp=Math.max(1,Math.floor(cnt/20000)), smp=[]; let q=0; for (let i=0;i<N;i++) if (donor[i] && (q++%stp)===0) smp.push(E[i]);
   smp.sort((a,b)=>a-b); const lim=2.2*smp[smp.length>>1];
   for (let i=0;i<N;i++) if (donor[i] && E[i]>=lim) donor[i]=0; // edges, jewellery, seams: not grain
-  const cd=distOut(donor,W,H,v=>!v), cen=[]; for (let i=0;i<N;i++) if (cd[i]>P*0.72) cen.push(i);
-  if (cen.length<20) return false;
+  /* №221 pieces shrink until they fit: near hair, glasses, a face edge the clean skin around a small stroke comes in narrow strips,
+     24 px pieces found no place (cen 0) and the old made-up colour grain (regrain0) went in — the coloured dirt on a cheek.
+     Grain is 1–3 px, so 16/12/8 px pieces carry it just as well. */
+  const cd=distOut(donor,W,H,v=>!v); let P=0, cen=null;
+  for (const p of [24,16,12,8]){ const c=[]; for (let i=0;i<N;i++) if (cd[i]>p*0.72) c.push(i); if (c.length>=20){ P=p; cen=c; break; } }
+    if (!cen) return false;
+  const hP=P>>1;
   const win=new Float32Array(P*P); for (let y=0;y<P;y++) for (let x=0;x<P;x++) win[y*P+x]=Math.sin(Math.PI*(y+1)/(P+1))*Math.sin(Math.PI*(x+1)/(P+1));
   const acc=[new Float32Array(N),new Float32Array(N),new Float32Array(N)], ws=new Float32Array(N), R=rngSeed(149);
   let hx0=W,hy0=H,hx1=-1,hy1=-1; for (let y=0;y<H;y++) for (let x=0;x<W;x++) if (hole[y*W+x]){ if(x<hx0)hx0=x; if(x>hx1)hx1=x; if(y<hy0)hy0=y; if(y>hy1)hy1=y; }
@@ -320,18 +325,25 @@ function regrainReal(D, G, hole, W, H, em){
   for (let i=0;i<N;i++) if (hole[i]){ const n=1/Math.sqrt(Math.max(ws[i],1e-6)); for (let c=0;c<3;c++) G[i*4+c]=Lb[i]+bg[c][i]+acc[c][i]*n; }
   return true;
 }
-function regrain0(D, G, hole, W, H){
+function regrain0(D, G, hole, W, H, em){
   const N=W*H, dd=distOut(hole,W,H,v=>v>0);
+  /* №221 the last resort got calmer: the patch's own colour blotches are smoothed (brightness kept, as in regrainReal),
+     contours in the ring don't count as grain, and the made-up grain is nearly grey — its separate colour noise per channel
+     was the green-red dirt on skin. */
+  { const bl=[0,1,2].map(c=>{ const f=new Float32Array(N); for (let i=0;i<N;i++) f[i]=G[i*4+c]; return gauss(f,W,H,1.5); }), Lb=new Float32Array(N);
+    for (let i=0;i<N;i++) Lb[i]=(bl[0][i]+bl[1][i]+bl[2][i])/3;
+    for (let c=0;c<3;c++){ const f=bl[c]; for (let i=0;i<N;i++) f[i]-=Lb[i]; gauss(f,W,H,3); }
+    for (let i=0;i<N;i++) if (hole[i]) for (let c=0;c<3;c++) G[i*4+c]=Lb[i]+bl[c][i]; }
   const hp=(src)=>{ const o=[]; for (let c=0;c<3;c++){ const f=new Float32Array(N); for (let i=0;i<N;i++) f[i]=src[i*4+c]; const b=gauss(Float32Array.from(f),W,H,1.2); for (let i=0;i<N;i++) f[i]-=b[i]; o.push(f); } return o; };
   const ho=hp(D), hg=hp(G), add=[0,0,0];
   for (let c=0;c<3;c++){ let so=0,no=0,sg=0,ng=0;
-    for (let i=0;i<N;i++){ const d=dd[i]; if (d>2 && d<=14 && D[i*4+3]>200){ so+=ho[c][i]*ho[c][i]; no++; } else if (hole[i]){ sg+=hg[c][i]*hg[c][i]; ng++; } }
+    for (let i=0;i<N;i++){ const d=dd[i]; if (d>2 && d<=14 && D[i*4+3]>200 && !(em && em[i]>=EDGE_LO)){ so+=ho[c][i]*ho[c][i]; no++; } else if (hole[i]){ sg+=hg[c][i]*hg[c][i]; ng++; } }
     if (no>50 && ng>0) add[c]=Math.sqrt(Math.max(0, so/no - sg/ng)); }
   if (add[0]+add[1]+add[2]<0.3) return G;
   const R=rngSeed(12345), nrm=()=>{ let u=0,v=0; while(!u) u=R(); v=R(); return Math.sqrt(-2*Math.log(u))*Math.cos(6.2831853*v); };
   const mkN=()=>{ const f=new Float32Array(N); for (let i=0;i<N;i++) f[i]=nrm(); gauss(f,W,H,0.6); let s=0; for (let i=0;i<N;i++) s+=f[i]*f[i]; const k=1/Math.sqrt(s/N||1); for (let i=0;i<N;i++) f[i]*=k; return f; };
   const L=mkN(), ch=[mkN(),mkN(),mkN()]; // grain is mostly brightness, a little colour
-  for (let i=0;i<N;i++) if (hole[i]) for (let c=0;c<3;c++) G[i*4+c]+=add[c]*(0.85*L[i]+0.53*ch[c][i]);
+  for (let i=0;i<N;i++) if (hole[i]) for (let c=0;c<3;c++) G[i*4+c]+=add[c]*(0.97*L[i]+0.24*ch[c][i]);
   return G;
 }
 /* №125 thin strokes (hairs, wires, scratches): the network works at the picture's own scale, tile by tile
