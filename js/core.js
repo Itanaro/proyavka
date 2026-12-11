@@ -549,7 +549,7 @@ function renderOverlay(){ if(!doc) return;
   retouchOverlay(cur);
   if (eye){ drawEye(); return; }
   const altSrc = IS_DESK && !stroke && typeof altDown!=='undefined' && altDown && (S.tool==='clone'||S.tool==='heal'); // №111: Alt over the stamp — only the source target, like Photoshop
-  if (cur && !altSrc && !softOpen() && !(typeof qmHeld==='function' && qmHeld()) && (S.tool==='liquify'||S.tool==='brush'||S.tool==='eraser'||S.tool==='clone'||S.tool==='heal'||S.tool==='spot'||S.tool==='remove'||FX_TOOLS.includes(S.tool))){
+  if (cur && !altSrc && !softOpen() && !(typeof rcol!=='undefined' && rcol && rcol.pick) && !(typeof qmHeld==='function' && qmHeld()) && (S.tool==='liquify'||S.tool==='brush'||S.tool==='eraser'||S.tool==='clone'||S.tool==='heal'||S.tool==='spot'||S.tool==='remove'||FX_TOOLS.includes(S.tool))){
     const r = Math.max(1.5, curSize()/2*view.s);
     ox.beginPath(); ox.arc(cur[0],cur[1],r,0,Math.PI*2); ox.strokeStyle='rgba(0,0,0,.7)'; ox.lineWidth=2.5; ox.stroke(); ox.strokeStyle='rgba(255,255,255,.9)'; ox.lineWidth=1; ox.stroke();
   }  else if (cur && cur===hover && hoverCross && !IS_DESK) hoverCrossDraw(cur); // №110: where the Pencil will land, for any tool

@@ -26,10 +26,10 @@ function rcOpen(){
     rcol.G=G; if (G && G._rcState) Object.assign(rcol, JSON.parse(JSON.stringify(G._rcState))); }
   rcBuild(); $('#rcbar').hidden=false; dockPlace($('#rcbar'));
 }
-function rcClose(){ if (!rcol) return; rcol.pick=null; $('#rcbar').hidden=true; }
+function rcClose(){ if (!rcol) return; rcol.pick=null; $('#rcbar').hidden=true; updateCursor(); }
 function rcSwatch(st){ if (!st) return null; const m=RC_P.indexOf(0.5), c=[0,1,2].map(i=>Math.round(st.q[i][m])); return 'rgb('+c.join(',')+')'; }
 function rcBuild(){
-  const R=rcol, box=$('#rcbar'); if (!R) return; box.textContent=''; const alive=rcAlive();
+  const R=rcol, box=$('#rcbar'); if (!R) return; box.textContent=''; const alive=rcAlive(); updateCursor(); requestRender();
   const btn=(t,fn,cls)=>{ const b=document.createElement('button'); b.textContent=t; b.onclick=fn; if (cls) b.className=cls; b.disabled=!!R.busy; return b; };
   const head=document.createElement('div'); head.className='eh'; head.innerHTML='✦ Перекрасить героиню <span></span>';
   head.lastChild.textContent = R.busy ? R.busy : R.pick==='hairtap' ? 'тапай по волосам · Alt+тап — убрать лишнее' : R.pick ? 'тапни по картинке — возьму цвет: '+RC_ZONES.find(z=>z[0]===R.pick)[1].toLowerCase() : alive ? 'группа «'+R.G.name.replace(/^✦\s*/,'')+'»' : 'кожа и волосы в цвет другого типа';
@@ -38,8 +38,9 @@ function rcBuild(){
   const types=rcTypes(), tr=document.createElement('div'); tr.className='rctypes';
   types.forEach((t,i)=>{ const b=btn('',()=>rcPickType(i)); b.className='rct'+(R.slot===i?' on':'')+(t?'':' empty');
     const sw=document.createElement('i'); for (const z of ['skin','hair']){ const s=document.createElement('b'); const c=t&&rcSwatch(t.zones[z]); if (c) s.style.background=c; sw.append(s); }
-    const nm=document.createElement('span'); nm.textContent = t ? (t.name||('Тип '+(i+1))) : 'Тип '+(i+1)+' · пусто'; b.append(sw,nm);
-    b.title = t ? 'Взять цвет этого типа' : 'Пусто — открой кадр с этой героиней и нажми «Запомнить как тип»';
+    const old = !!(t && t.zones && t.zones.skin && !t.zones.skin.lab); // №228 remembered before №227 — the sample may hold background and clothes
+    const nm=document.createElement('span'); nm.textContent = t ? (old?'⚠ ':'')+(t.name||('Тип '+(i+1))) : 'Тип '+(i+1)+' · пусто'; b.append(sw,nm);
+    b.title = !t ? 'Пусто — открой кадр с этой героиней и нажми «Запомнить как тип»' : old ? 'Запомнен старой версией — в образец мог попасть фон и одежда. Открой эталон и «Запомнить как тип…» в этот же номер' : 'Взять цвет этого типа';
     tr.append(b); });
   box.append(tr);
   // zones
@@ -47,10 +48,10 @@ function rcBuild(){
     const lb=document.createElement('label'); lb.textContent=nm; r.append(lb);
     const mid=document.createElement('div'); mid.className='rczm';
     const on=btn(R.on[z]?'вкл':'выкл',()=>{ R.on[z]=!R.on[z]; rcRefresh(true); rcBuild(); },'chk'+(R.on[z]?' on':''));
-    const pk=btn('Пипетка',()=>{ R.pick = R.pick===z ? null : z; rcBuild(); },'chk'+(R.pick===z?' on':'')); pk.title='Взять цвет зоны с куска картинки (можно с рефа рядом с героиней)';
+    const pk=btn('Пипетка',()=>{ R.pick = R.pick===z ? null : z; rcBuild(); },'chk pk'+(R.pick===z?' on':'')); pk.title='Взять цвет зоны с куска картинки (можно с рефа рядом с героиней)';
     const sw=document.createElement('span'); sw.className='rcsw'; const c=rcSwatch(R.tgt[z]); if (c) sw.style.background=c; else sw.classList.add('none');
     mid.append(on,pk);
-    if (z==='hair' && alive){ const ht=btn('Тап',()=>{ R.pick = R.pick==='hairtap' ? null : 'hairtap'; rcBuild(); },'chk'+(R.pick==='hairtap'?' on':'')); ht.title='Показать волосы тапами по ним (Alt+тап — убрать лишнее): нейросеть выделит пряди, кожа подстроится'; mid.append(ht); }
+    if (z==='hair' && alive){ const ht=btn('Тап',()=>{ R.pick = R.pick==='hairtap' ? null : 'hairtap'; rcBuild(); },'chk pk'+(R.pick==='hairtap'?' on':'')); ht.title='Показать волосы тапами по ним (Alt+тап — убрать лишнее): нейросеть выделит пряди, кожа подстроится'; mid.append(ht); }
     mid.append(sw); r.append(mid);
     const v=document.createElement('span'); v.className='v'; v.textContent = R.from[z]||(z==='pink'&&R.tgt.skin?'как кожа':'—'); r.append(v);
     box.append(r); }

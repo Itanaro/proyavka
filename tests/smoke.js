@@ -780,8 +780,18 @@ const steps = [
         const t = [{ name: 'Смуглая', zones: { skin: sh(P.stats.skin, [30, 5, -25]), pink: null, hair: sh(P.stats.hair, [-40, -40, -40]) } },
                    { name: 'Бледная', zones: { skin: sh(P.stats.skin, [-10, 10, 25]), pink: null, hair: sh(P.stats.hair, [40, 30, 0]) } }, null, null];
         rcTypesSave(t); rcOpen(); });
+      check(await page.evaluate(() => [...document.querySelectorAll('#rcbar .rct span')].slice(0, 2).every(e => e.textContent.startsWith('⚠ '))), 'старые типы (без Lab) не помечены ⚠');
       check(await page.evaluate(() => { const b = document.getElementById('rcbar'), r = b.getBoundingClientRect(); return !b.hidden && b.querySelectorAll('.rct').length === 4 && b.querySelectorAll('.rct.empty').length === 2 && r.left >= 0 && r.right <= innerWidth + 1; }),
         'панель перекраски не открылась или типы не показаны');
+      { const pt = await page.evaluate(() => { rcol.pick = 'skin'; rcBuild(); const c = Math.cos(view.r), s = Math.sin(view.r), r = stage.getBoundingClientRect(); let hit = null; // №228 the eyedropper really picks — mouse on PC, finger on the iPad
+          for (let gy = 0.15; gy < 0.9 && !hit; gy += 0.1) for (let gx = 0.1; gx < 0.9 && !hit; gx += 0.1){ const x = gx * doc.w * view.s, y = gy * doc.h * view.s, X = r.left + view.x + x * c - y * s, Y = r.top + view.y + x * s + y * c, e = document.elementFromPoint(X, Y); if (e && e.id === 'ovl') hit = { x: X, y: Y }; }
+          return { hit, ipad: IS_IPAD, cur: stage.style.cursor, on: !!document.querySelector('#rcbar .chk.pk.on') }; });
+        check(pt.on && pt.cur !== 'none', 'пипетка перекраски: кнопка не горит или курсор остался кистью: ' + JSON.stringify(pt));
+        check(pt.hit, 'пипетка перекраски: не нашла места на холсте для клика');
+        if (pt.ipad) await page.touchscreen.tap(pt.hit.x, pt.hit.y); else await page.mouse.click(pt.hit.x, pt.hit.y);
+        await page.waitForTimeout(300);
+        const q = await page.evaluate(() => { const o = { pick: rcol.pick, from: rcol.from.skin, c: rcSwatch(rcol.tgt.skin) }; rcol.tgt = {}; rcol.from = {}; rcol.pick = null; rcBuild(); return o; });
+        check(q.pick === null && q.from === 'пипетка' && q.c, 'пипетка перекраски не взяла цвет: ' + JSON.stringify(q)); }
       const px = () => page.evaluate(() => { const d = ctx2(flatten(1), { willReadFrequently: true }), g = (x, y) => Array.from(d.getImageData(x, y, 1, 1).data.slice(0, 3)); return { skin: g(300, 1000), out: g(900, 1000), hair: g(600, 150) }; });
       const p0 = await px();
       await page.evaluate(async () => { rcPickType(0); await rcGo(false); });
