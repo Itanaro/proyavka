@@ -60,7 +60,7 @@ function rcBuild(){
   sl('Сила', ()=>R.str, x=>{ R.str=x; if (rcAlive()){ R.G.opacity=x; requestRender(); } }, ()=>rcRefresh(true));
   if (!R.busy){ const g=document.createElement('div'); g.className='gh';
     g.textContent = alive ? 'Это обычные Кривые с масками: маски правь кистью, кривые — щелчком по значку слоя. Тип, пипетка и ползунки меняют эту же группу.'
-      : 'Нейросеть только размечает кожу и волосы, цвет считает математика — объём, фактура и зерно остаются твои. '+(sel?'Есть выделение — перекрашу только в нём.':'Если в кадре двое — сначала выдели героиню.')+' «Светлота образца» — 0 %: свет кадра свой, 100 %: как на образце.';
+      : 'Нейросеть только размечает кожу и волосы, цвет считает математика — объём, фактура и зерно остаются твои. '+(sel?'Есть выделение — перекрашу только в нём.':'Без выделения сама возьму «Выделить объект»; если в кадре двое — сначала выдели героиню.')+' «Светлота образца» — 0 %: свет кадра свой, 100 %: как на образце.';
     box.append(g); }
   const foot=document.createElement('div'); foot.className='eb'; const sp=document.createElement('span'); sp.style.flex='1';
   foot.append(btn('Запомнить как тип…', rcRemember));
@@ -141,21 +141,25 @@ function rcAccum(acc, pr, W, tx,ty,tw,th, wmul){ // bilinear 256 → work pixels
       const e=Math.min(x-tx, tx+tw-x, y-ty, ty+th-y), w=wmul*(0.05+Math.min(1, Math.max(0,e)/Math.max(1,ew)));
       const i00=(vi*256+ui)*6, i01=i00+6, i10=i00+1536, i11=i10+6, w00=(1-uf)*(1-vf), w01=uf*(1-vf), w10=(1-uf)*vf, w11=uf*vf, j=y*acc.W+x;
       const P=k=>pr[i00+k]*w00+pr[i01+k]*w01+pr[i10+k]*w10+pr[i11+k]*w11;
-      acc.bg[j]+=w*P(0); acc.hair[j]+=w*P(1); acc.skin[j]+=w*(P(2)+P(3)); acc.face[j]+=w*P(3); acc.w[j]+=w; } } }
+      acc.bg[j]+=w*P(0); acc.cloth[j]+=w*(P(4)+P(5)); acc.hair[j]+=w*P(1); acc.skin[j]+=w*(P(2)+P(3)); acc.face[j]+=w*P(3); acc.w[j]+=w; } } }
 async function rcParse(){
-  const R=rcol, sv=sel ? snapshotSel() : null;
-  const reg = sel && sel.box && sel.box.w>8 && sel.box.h>8 ? regionFor(sel.box, 0.02) : {x:0,y:0,w:doc.w,h:doc.h};
+  const R=rcol, hide=rcAlive()?[R.G]:[];
+  // №223 the heroine's silhouette comes first: her selection, or «Выделить объект» (BiRefNet on the PC) — the small
+  // network alone missed whole legs and arms on full-body frames and found nobody on dark ones
+  if (!sel){ const was=hide.map(L=>L.visible); hide.forEach(L=>L.visible=false);
+    try{ await selectSubject(); } finally{ hide.forEach((L,i)=>L.visible=was[i]); requestRender(); }
+    if (!sel){ busy(false); return null; } }
+  const reg = sel.box && sel.box.w>8 && sel.box.h>8 ? regionFor(sel.box, 0.02) : {x:0,y:0,w:doc.w,h:doc.h};
   const k=Math.min(1, 1280/Math.max(reg.w,reg.h)), W=Math.max(16,Math.round(reg.w*k)), H=Math.max(16,Math.round(reg.h*k)), N=W*H;
-  const img=regionImage(reg, W, H, rcAlive()?[R.G]:[]), px=ctx2(img,{willReadFrequently:true}).getImageData(0,0,W,H).data;
-  let sm=null; if (sel){ const c=mk(W,H), x=ctx2(c,{willReadFrequently:true}); x.imageSmoothingQuality='high'; x.drawImage(sel.mask, reg.x,reg.y,reg.w,reg.h, 0,0,W,H);
-    const d=x.getImageData(0,0,W,H).data; sm=new Float32Array(N); for (let i=0;i<N;i++) sm[i]=d[i*4+3]/255; }
-  const sess=await rcNet(); busy(true,'Размечаю кожу и волосы…'); await nextFrame();
-  const acc={W,H, bg:new Float32Array(N), hair:new Float32Array(N), skin:new Float32Array(N), face:new Float32Array(N), w:new Float32Array(N)};
-  rcAccum(acc, await rcTile(sess, img, 0,0,W,H), W, 0,0,W,H, 0.25);
-  // where is the person: a closer look in square tiles along the body
-  let bx0=W,by0=H,bx1=-1,by1=-1; for (let y=0;y<H;y++) for (let x=0;x<W;x++){ const j=y*W+x; if ((sm?sm[j]>0.3:true) && acc.bg[j]/acc.w[j]<0.5){ if(x<bx0)bx0=x; if(x>bx1)bx1=x; if(y<by0)by0=y; if(y>by1)by1=y; } }
+  const img=regionImage(reg, W, H, hide), px=ctx2(img,{willReadFrequently:true}).getImageData(0,0,W,H).data;
+  const sm=new Float32Array(N); { const c=mk(W,H), x=ctx2(c,{willReadFrequently:true}); x.imageSmoothingQuality='high'; x.drawImage(sel.mask, reg.x,reg.y,reg.w,reg.h, 0,0,W,H);
+    const d=x.getImageData(0,0,W,H).data; for (let i=0;i<N;i++) sm[i]=d[i*4+3]/255; }
+  let bx0=W,by0=H,bx1=-1,by1=-1; for (let y=0;y<H;y++) for (let x=0;x<W;x++) if (sm[y*W+x]>0.4){ if(x<bx0)bx0=x; if(x>bx1)bx1=x; if(y<by0)by0=y; if(y>by1)by1=y; }
   if (bx1<0){ busy(false); return null; }
-  { const pw=(bx1-bx0+1), ph=(by1-by0+1), m=0.08*Math.max(pw,ph); bx0=Math.max(0,bx0-m); by0=Math.max(0,by0-m); bx1=Math.min(W,bx1+1+m); by1=Math.min(H,by1+1+m); }
+  const sess=await rcNet(); busy(true,'Размечаю кожу и волосы…'); await nextFrame();
+  const acc={W,H, bg:new Float32Array(N), cloth:new Float32Array(N), hair:new Float32Array(N), skin:new Float32Array(N), face:new Float32Array(N), w:new Float32Array(N)};
+  rcAccum(acc, await rcTile(sess, img, 0,0,W,H), W, 0,0,W,H, 0.25);
+  { const pw=(bx1-bx0+1), ph=(by1-by0+1), m=0.06*Math.max(pw,ph); bx0=Math.max(0,bx0-m); by0=Math.max(0,by0-m); bx1=Math.min(W,bx1+1+m); by1=Math.min(H,by1+1+m); }
   const bw=bx1-bx0, bh=by1-by0, lg=Math.max(bw,bh), sh=Math.min(bw,bh);
   let n=Math.max(1, Math.ceil(lg/(sh*0.9)-0.15)), len=sh; if (n>5){ n=5; len=Math.min(lg, sh*1.5); } if (n===1) len=lg;
   for (let i=0;i<n;i++){ const off = n===1 ? 0 : (lg-len)*i/(n-1);
@@ -163,25 +167,57 @@ async function rcParse(){
     busy(true,'Размечаю кожу и волосы… '+(i+1)+' из '+n); await nextFrame();
     rcAccum(acc, await rcTile(sess, img, ...t), W, ...t, 1); }
   busy(true,'Уточняю края…'); await nextFrame();
-  const gray=new Float32Array(N); for (let i=0;i<N;i++){ const j=i*4; gray[i]=(0.299*px[j]+0.587*px[j+1]+0.114*px[j+2])/255; }
-  const r=Math.max(2, Math.round(Math.max(W,H)*0.004)), eps=1.5e-3;
-  const raw=(a)=>{ const o=new Float32Array(N); for (let i=0;i<N;i++){ o[i]=acc.w[i]>0 ? a[i]/acc.w[i] : 0; if (sm) o[i]*=sm[i]; } return o; };
-  const sharpen=a=>{ for (let i=0;i<N;i++){ const t=clamp((a[i]-0.2)/0.6,0,1); a[i]=t*t*(3-2*t); } return a; };
-  const hair=sharpen(rcGuided(gray, raw(acc.hair), W,H, r, eps)), skin=sharpen(rcGuided(gray, raw(acc.skin), W,H, r, eps));
+  const P=rcZones(px, sm, acc, W, H); busy(false);
+  return Object.assign({reg, W, H}, P);
+}
+function rcLab(px, N){ const lin=new Float32Array(256); for (let v=0;v<256;v++){ const c=v/255; lin[v]=c<=0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055,2.4); }
+  const f=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116, o=new Float32Array(N*3);
+  for (let i=0;i<N;i++){ const j=i*4, R_=lin[px[j]], G_=lin[px[j+1]], B_=lin[px[j+2]];
+    const fx=f((0.4124*R_+0.3576*G_+0.1805*B_)/0.9505), fy=f(0.2126*R_+0.7152*G_+0.0722*B_), fz=f((0.0193*R_+0.1192*G_+0.9505*B_)/1.089);
+    o[i*3]=116*fy-16; o[i*3+1]=500*(fx-fy); o[i*3+2]=200*(fy-fz); } return o; }
+function rcFeat(lab, N){ // for the colour models: shading moves lightness and shrinks colour — weigh L little, colour relative to L
+  const o=new Float32Array(N*3); for (let i=0;i<N;i++){ const L=lab[i*3], k=50/Math.max(18,L); o[i*3]=L*0.15; o[i*3+1]=lab[i*3+1]*k; o[i*3+2]=lab[i*3+2]*k; } return o; }
+function rcGauss(lab, idx){ // mean and inverse covariance of (L, a, b) over the seed pixels (every k-th, ≤ 40 000)
+  const st=Math.max(1, Math.floor(idx.length/40000)), m=[0,0,0], C=[0,0,0,0,0,0,0,0,0]; let n=0;
+  for (let q=0;q<idx.length;q+=st){ const i=idx[q]*3; m[0]+=lab[i]; m[1]+=lab[i+1]; m[2]+=lab[i+2]; n++; } m[0]/=n; m[1]/=n; m[2]/=n;
+  for (let q=0;q<idx.length;q+=st){ const i=idx[q]*3, d=[lab[i]-m[0],lab[i+1]-m[1],lab[i+2]-m[2]]; for (let r=0;r<3;r++) for (let c=0;c<3;c++) C[r*3+c]+=d[r]*d[c]; }
+  for (let t=0;t<9;t++) C[t]/=n; C[0]+=1; C[4]+=4; C[8]+=4; // never trust a too-narrow model
+  const [a,b,c,d,e,f,g,h,k]=C, A=e*k-f*h, B=-(d*k-f*g), Cc=d*h-e*g, det=a*A+b*B+c*Cc;
+  const inv=[A,-(b*k-c*h),b*f-c*e, B,a*k-c*g,-(a*f-c*d), Cc,-(a*h-b*g),a*e-b*d].map(v=>v/det);
+  return {m, inv, d2(i){ const x=lab[i*3]-m[0], y=lab[i*3+1]-m[1], z=lab[i*3+2]-m[2];
+    return x*(inv[0]*x+inv[1]*y+inv[2]*z)+y*(inv[3]*x+inv[4]*y+inv[5]*z)+z*(inv[6]*x+inv[7]*y+inv[8]*z); }}; }
+function rcZones(px, sm, acc, W, H){ // inside her silhouette: hair by the network (+ colour near it), skin by colour seeded where the network is sure
+  const N=W*H, lab=rcLab(px,N), gray=new Float32Array(N); for (let i=0;i<N;i++){ const j=i*4; gray[i]=(0.299*px[j]+0.587*px[j+1]+0.114*px[j+2])/255; }
+  const r=Math.max(2, Math.round(Math.max(W,H)*0.004)), eps=1.5e-3, sstep=(a,b,x)=>{ const t=clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
+  const net=k=>{ const o=new Float32Array(N); for (let i=0;i<N;i++) o[i]=acc.w[i]>0 ? acc[k][i]/acc.w[i] : 0; return o; };
+  const nHair=net('hair'), nSkin=net('skin');
+  // seeds
+  const sSeed=[], hSeed=[]; let inside=0;
+  for (let i=0;i<N;i++){ if (sm[i]<0.8) continue; inside++; if (nHair[i]>0.6) hSeed.push(i); else if (nSkin[i]>0.6 && nHair[i]<0.2) sSeed.push(i); }
+  if (sSeed.length < Math.max(200, inside*0.004)){ sSeed.length=0; // the network found almost no skin: take skin-like colours of the silhouette
+    for (let i=0;i<N;i++){ if (sm[i]<0.8 || nHair[i]>0.4) continue; const a=lab[i*3+1], b=lab[i*3+2], ch=Math.hypot(a,b), hu=Math.atan2(b,a)*180/Math.PI; if (ch>6 && hu>5 && hu<95) sSeed.push(i); } }
+  const ft=rcFeat(lab,N), gS = sSeed.length>=150 ? rcGauss(ft, sSeed) : null, gH = hSeed.length>=150 ? rcGauss(ft, hSeed) : null, nCloth=net('cloth');
+  // hair: the network, plus pixels of hair colour right next to it (backlit curls it misses), unless they look more like skin
+  const near=rcBox(nHair, W,H, Math.max(3, Math.round(Math.max(W,H)*0.03)));
+  const hair0=new Float32Array(N), skin0=new Float32Array(N);
+  for (let i=0;i<N;i++){ if (sm[i]<0.02) continue;
+    const dS = gS ? gS.d2(i) : 99, dH = gH ? gH.d2(i) : 99;
+    let h=nHair[i]; if (gH && near[i]>0.04){ const c=sstep(12,4,dH)*sstep(-2,3,dS-dH); h=Math.max(h, c*Math.min(1, near[i]*4)); }
+    const s = gS ? Math.max(nSkin[i]*sstep(30,12,dS), sstep(16,6,dS)*(1-0.9*sstep(0.55,0.9,nCloth[i])*sstep(2,6,dS))) : nSkin[i]; // skin-coloured clothes the network is sure about — out
+    hair0[i]=h*sm[i]; skin0[i]=s*(1-h)*sm[i]; }
+  const sharpen=a=>{ for (let i=0;i<N;i++) a[i]=sstep(0.2,0.8,a[i]); return a; };
+  const hair=sharpen(rcGuided(gray, hair0, W,H, r, eps)), skin=sharpen(rcGuided(gray, skin0, W,H, r, eps));
+  for (let i=0;i<N;i++){ hair[i]*=sm[i]; skin[i]=Math.min(skin[i], 1-hair[i])*sm[i]; }
   // lips and nipples: redder than the skin around them (Lab a*), inside the skin
-  const lab=new Float32Array(N*2); let sa=0, sa2=0, sw=0;
-  for (let i=0;i<N;i++){ if (skin[i]<0.15) continue; const j=i*4, l=(v=>{ v/=255; return v<=0.04045 ? v/12.92 : Math.pow((v+0.055)/1.055,2.4); });
-    const R_=l(px[j]), G_=l(px[j+1]), B_=l(px[j+2]), X=(0.4124*R_+0.3576*G_+0.1805*B_)/0.9505, Y=0.2126*R_+0.7152*G_+0.0722*B_, f=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116;
-    const a=500*(f(X)-f(Y)), L=116*f(Y)-16; lab[i*2]=a; lab[i*2+1]=L; if (skin[i]>0.6){ sa+=a; sa2+=a*a; sw++; } }
+  let sa=0, sa2=0, sw=0; for (let i=0;i<N;i++){ if (skin[i]>0.6){ const a=lab[i*3+1]; sa+=a; sa2+=a*a; sw++; } }
   let pink=new Float32Array(N);
   if (sw>200){ const ma=sa/sw, sd=Math.max(2, Math.sqrt(Math.max(0, sa2/sw-ma*ma)));
-    for (let i=0;i<N;i++){ if (skin[i]<0.15) continue; const z=(lab[i*2]-ma)/sd, t=clamp((z-1.3)/1.1,0,1); pink[i]=t*t*(3-2*t)*Math.min(1,skin[i]*1.4); }
+    for (let i=0;i<N;i++){ if (skin[i]<0.15) continue; pink[i]=sstep(1.3,2.4,(lab[i*3+1]-ma)/sd)*Math.min(1,skin[i]*1.4); }
     pink=rcGuided(gray, rcBox(pink,W,H,1), W,H, Math.max(1,r>>1), eps); for (let i=0;i<N;i++){ pink[i]=clamp(pink[i]*1.25,0,1)*Math.min(1,skin[i]*1.4); } }
   const skinOnly=new Float32Array(N); for (let i=0;i<N;i++) skinOnly[i]=skin[i]*(1-pink[i]);
   const maps={skin:skinOnly, pink, hair}, stats={};
   for (const [z] of RC_ZONES) stats[z]=rcStats(px, maps[z], N, 0.6);
-  busy(false);
-  return {reg, W, H, maps, stats, hadSel:!!sv};
+  return {maps, stats};
 }
 function rcMaskOf(map, P){ // work-size zone → full-size layer mask
   const c=mk(P.W,P.H), x=ctx2(c), id=x.createImageData(P.W,P.H);

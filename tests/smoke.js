@@ -761,6 +761,16 @@ const steps = [
       const net = await page.evaluate(async () => { const s = await rcNet(), c = mk(64, 64), x = ctx2(c); x.fillStyle = '#c89070'; x.fillRect(0, 0, 64, 64);
         const pr = await rcTile(s, c, 0, 0, 64, 64); busy(false); let sum = 0; for (let k = 0; k < 6; k++) sum += pr[k]; return { n: pr.length, sum }; });
       check(net.n === 65536 * 6 && Math.abs(net.sum - 1) < 1e-3, 'нейросеть разметки не ответила как надо: ' + JSON.stringify(net));
+      // №223 skin by colour inside the silhouette: the network is sure only about a small patch, the rest of the skin (in shade too) must follow; blue cloth must not
+      const z = await page.evaluate(() => { const W = 60, H = 40, N = W * H, px = new Uint8ClampedArray(N * 4), sm = new Float32Array(N).fill(1);
+        const acc = { w: new Float32Array(N).fill(1), hair: new Float32Array(N), skin: new Float32Array(N), cloth: new Float32Array(N) };
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){ const i = y * W + x, sh = 0.45 + 0.55 * (x / 30);
+          if (x < 30){ px[i*4] = 210 * sh; px[i*4+1] = 160 * sh; px[i*4+2] = 130 * sh; if (x > 18 && y > 12 && y < 26) acc.skin[i] = 0.9; else acc.skin[i] = 0.1; }
+          else { px[i*4] = 40; px[i*4+1] = 60; px[i*4+2] = 160; acc.cloth[i] = 0.3; }
+          px[i*4+3] = 255; }
+        const P = rcZones(px, sm, acc, W, H), m = P.maps.skin; let l = 0, r = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){ if (x < 26) l += m[y*W+x]; else if (x > 33) r += m[y*W+x]; }
+        return { left: l / (26 * H), right: r / (26 * H) }; });
+      check(z.left > 0.7 && z.right < 0.1, 'кожа по цвету внутри силуэта не набралась (или залезла на ткань): ' + JSON.stringify(z));
       // zones are faked (no person in the test picture): hair — the top quarter, skin — the left half below it
       await page.evaluate(() => { window.__rcP0 = rcParse; rcParse = async () => { const W = 120, H = 160, N = W * H, img = regionImage({ x: 0, y: 0, w: doc.w, h: doc.h }, W, H),
           px = ctx2(img, { willReadFrequently: true }).getImageData(0, 0, W, H).data, maps = { skin: new Float32Array(N), pink: new Float32Array(N), hair: new Float32Array(N) };
