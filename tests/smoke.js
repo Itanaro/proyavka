@@ -775,7 +775,7 @@ const steps = [
       await page.evaluate(() => { window.__rcP0 = rcParse; rcParse = async () => { const W = 120, H = 160, N = W * H, img = regionImage({ x: 0, y: 0, w: doc.w, h: doc.h }, W, H),
           px = ctx2(img, { willReadFrequently: true }).getImageData(0, 0, W, H).data, maps = { skin: new Float32Array(N), pink: new Float32Array(N), hair: new Float32Array(N) };
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){ const i = y * W + x; if (y < 40) maps.hair[i] = 1; else if (x < 60) maps.skin[i] = 1; }
-        const stats = {}; for (const z of ['skin', 'pink', 'hair']) stats[z] = rcStats(px, maps[z], N, 0.6); return { reg: { x: 0, y: 0, w: doc.w, h: doc.h }, W, H, maps, stats }; }; });
+        const stats = {}; for (const z of ['skin', 'pink', 'hair']) stats[z] = rcStats(px, maps[z], N, 0.6); return { reg: { x: 0, y: 0, w: doc.w, h: doc.h }, W, H, maps, stats, px, sm: new Float32Array(N).fill(1), samp: {} }; }; });
       await page.evaluate(async () => { const P = await rcParse(), sh = (st, d) => st && { n: st.n, q: st.q.map((a, c) => a.map(v => clamp(v + d[c], 0, 255))) };
         const t = [{ name: 'Смуглая', zones: { skin: sh(P.stats.skin, [30, 5, -25]), pink: null, hair: sh(P.stats.hair, [-40, -40, -40]) } },
                    { name: 'Бледная', zones: { skin: sh(P.stats.skin, [-10, 10, 25]), pink: null, hair: sh(P.stats.hair, [40, 30, 0]) } }, null, null];

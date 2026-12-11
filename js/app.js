@@ -519,7 +519,7 @@ $('#zoomBadge').onclick=()=>fitView();
 /* tool dispatch (pen, mouse, or finger when finger drawing is on) */
 let activeTool='brush', tmpMode=null;
 function toolDown(e,p){
-  if (rcol && rcol.pick && e.button!==2){ const [dx,dy]=toDoc(...p); toolPtr=null; rcPickAt(dx,dy); return; } // №222: the eyedropper of «Перекрасить героиню»
+  if (rcol && rcol.pick && e.button!==2){ const [dx,dy]=toDoc(...p); toolPtr=null; rcPickAt(dx,dy,altDown||e.altKey); return; } // №222: the eyedropper of «Перекрасить героиню»
   if (pup){ if (e.button===2) return; toolPtr=e.pointerId; activeTool='pup'; pupDown(e,p); return; }
   if (crop){ if (e.button===2) return; toolPtr=e.pointerId; activeTool='crop'; cropDown(p); return; }
   if (softOpen()){ if (veOn() && e.button!==2){ const h=veHit(p, e.pointerType==='touch'?30:14); if (h){ toolPtr=e.pointerId; activeTool='vig'; veDown(h,p); updateCursor(); return; } } toolPtr=null; return; } // №194 oval; №201 the tool itself never fires under «Софт-фокус»

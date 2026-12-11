@@ -21,7 +21,7 @@ const rcKids=()=> rcAlive() ? doc.layers.filter(L=>L.parent===rcol.G && L._rc) :
 /* ---- panel ---- */
 function rcOpen(){
   if (!doc) return;
-  if (!rcol) rcol={G:null, parse:null, tgt:{}, from:{}, slot:-1, k:0.5, str:1, on:{skin:true, pink:true, hair:true}, pick:null, busy:false};
+  if (!rcol) rcol={G:null, parse:null, tgt:{}, from:{}, slot:-1, k:0.6, str:1, on:{skin:true, pink:true, hair:true}, pick:null, busy:false};
   if (!rcAlive()){ const L=AL(), G=isGroup(L)&&L._rcG ? L : L&&L.parent&&L.parent._rcG ? L.parent : null; // she picked an older «✦ Перекраска» group — continue it
     rcol.G=G; if (G && G._rcState) Object.assign(rcol, JSON.parse(JSON.stringify(G._rcState))); }
   rcBuild(); $('#rcbar').hidden=false; dockPlace($('#rcbar'));
@@ -32,7 +32,7 @@ function rcBuild(){
   const R=rcol, box=$('#rcbar'); if (!R) return; box.textContent=''; const alive=rcAlive();
   const btn=(t,fn,cls)=>{ const b=document.createElement('button'); b.textContent=t; b.onclick=fn; if (cls) b.className=cls; b.disabled=!!R.busy; return b; };
   const head=document.createElement('div'); head.className='eh'; head.innerHTML='✦ Перекрасить героиню <span></span>';
-  head.lastChild.textContent = R.busy ? R.busy : R.pick ? 'тапни по картинке — возьму цвет: '+RC_ZONES.find(z=>z[0]===R.pick)[1].toLowerCase() : alive ? 'группа «'+R.G.name.replace(/^✦\s*/,'')+'»' : 'кожа и волосы в цвет другого типа';
+  head.lastChild.textContent = R.busy ? R.busy : R.pick==='hairtap' ? 'тапай по волосам · Alt+тап — убрать лишнее' : R.pick ? 'тапни по картинке — возьму цвет: '+RC_ZONES.find(z=>z[0]===R.pick)[1].toLowerCase() : alive ? 'группа «'+R.G.name.replace(/^✦\s*/,'')+'»' : 'кожа и волосы в цвет другого типа';
   box.append(head);
   // types 1…4
   const types=rcTypes(), tr=document.createElement('div'); tr.className='rctypes';
@@ -49,7 +49,9 @@ function rcBuild(){
     const on=btn(R.on[z]?'вкл':'выкл',()=>{ R.on[z]=!R.on[z]; rcRefresh(true); rcBuild(); },'chk'+(R.on[z]?' on':''));
     const pk=btn('Пипетка',()=>{ R.pick = R.pick===z ? null : z; rcBuild(); },'chk'+(R.pick===z?' on':'')); pk.title='Взять цвет зоны с куска картинки (можно с рефа рядом с героиней)';
     const sw=document.createElement('span'); sw.className='rcsw'; const c=rcSwatch(R.tgt[z]); if (c) sw.style.background=c; else sw.classList.add('none');
-    mid.append(on,pk,sw); r.append(mid);
+    mid.append(on,pk);
+    if (z==='hair' && alive){ const ht=btn('Тап',()=>{ R.pick = R.pick==='hairtap' ? null : 'hairtap'; rcBuild(); },'chk'+(R.pick==='hairtap'?' on':'')); ht.title='Показать волосы тапами по ним (Alt+тап — убрать лишнее): нейросеть выделит пряди, кожа подстроится'; mid.append(ht); }
+    mid.append(sw); r.append(mid);
     const v=document.createElement('span'); v.className='v'; v.textContent = R.from[z]||(z==='pink'&&R.tgt.skin?'как кожа':'—'); r.append(v);
     box.append(r); }
   // sliders
@@ -75,14 +77,25 @@ function rcPickType(i){ const R=rcol, t=rcTypes()[i];
   if (rcAlive()) rcRefresh(true); rcBuild(); }
 
 /* ---- the eyedropper: a patch around the tap → that zone's target tones ---- */
-function rcPickAt(dx,dy){ const R=rcol, z=R.pick; R.pick=null; if (!doc) return;
+function rcPickAt(dx,dy,alt){ const R=rcol; if (R.pick==='hairtap'){ rcHairTap(dx,dy,!!alt); return; } const z=R.pick; R.pick=null; if (!doc) return;
   const r0=Math.max(6, Math.round(Math.min(doc.w,doc.h)*0.02)), r=clipRect(dx-r0, dy-r0, 2*r0, 2*r0); if (!r.w||!r.h){ rcBuild(); return; }
   const W=Math.min(r.w,96), H=Math.min(r.h,96), c=regionImage(r, W, H, rcAlive()?[R.G]:[]), d=ctx2(c,{willReadFrequently:true}).getImageData(0,0,W,H).data;
   const m=new Float32Array(W*H).fill(1), st=rcStats(d, m, W*H, 0.5);
   if (!st){ toast('Не взяла цвет — попробуй ещё раз',2000); rcBuild(); return; }
   R.tgt[z]=st; R.from[z]='пипетка'; R.slot=-1; if (rcAlive()) rcRefresh(true); rcBuild(); toast('Цвет взят: '+RC_ZONES.find(q=>q[0]===z)[1].toLowerCase(),1300); }
 
-/* ---- statistics: quantiles of R, G, B over a zone ---- */
+/* ---- colour maths: sRGB ↔ Lab ---- */
+const RC_LIN=(()=>{ const t=new Float32Array(256); for (let v=0;v<256;v++){ const c=v/255; t[v]=c<=0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055,2.4); } return t; })();
+const rcF=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116;
+function rcToLab(r,g,b,o,j){ const R_=RC_LIN[r], G_=RC_LIN[g], B_=RC_LIN[b];
+  const fx=rcF((0.4124*R_+0.3576*G_+0.1805*B_)/0.9505), fy=rcF(0.2126*R_+0.7152*G_+0.0722*B_), fz=rcF((0.0193*R_+0.1192*G_+0.9505*B_)/1.089);
+  o[j]=116*fy-16; o[j+1]=500*(fx-fy); o[j+2]=200*(fy-fz); }
+function rcFromLab(L,a,b,o){ const fy=(L+16)/116, fx=fy+a/500, fz=fy-b/200, inv=t=>{ const t3=t*t*t; return t3>0.008856 ? t3 : (t-16/116)/7.787; };
+  const X=inv(fx)*0.9505, Y=inv(fy), Z=inv(fz)*1.089;
+  const r= 3.2406*X-1.5372*Y-0.4986*Z, g=-0.9689*X+1.8758*Y+0.0415*Z, bb=0.0557*X-0.2040*Y+1.0570*Z, gm=v=>255*(v<=0.0031308 ? 12.92*Math.max(0,v) : 1.055*Math.pow(v,1/2.4)-0.055);
+  o[0]=clamp(gm(r),0,255); o[1]=clamp(gm(g),0,255); o[2]=clamp(gm(bb),0,255); return o; }
+
+/* ---- statistics of a zone: quantiles of R, G, B (for the curve points) and its typical colour in Lab (trimmed mean) ---- */
 function rcStats(px, m, N, thr){
   const h=[new Float64Array(256),new Float64Array(256),new Float64Array(256)]; let n=0, wsum=0;
   for (let i=0;i<N;i++){ const w=m[i]; if (w<thr) continue; const j=i*4; h[0][px[j]]+=w; h[1][px[j+1]]+=w; h[2][px[j+2]]+=w; wsum+=w; n++; }
@@ -90,26 +103,48 @@ function rcStats(px, m, N, thr){
   const q=h.map(H=>{ const out=[]; let acc=0, k=0; for (let v=0; v<256 && k<RC_P.length; v++){ const nx=acc+H[v];
       while (k<RC_P.length && nx>=RC_P[k]*wsum){ const f=H[v]>0 ? (RC_P[k]*wsum-acc)/H[v] : 0; out.push(v-0.5+f); k++; } acc=nx; }
     while (out.length<RC_P.length) out.push(255); return out.map(x=>Math.round(clamp(x,0,255)*10)/10); });
-  return {q, n}; }
+  const st=Math.max(1, Math.floor(n/60000)), L=[]; let c=0; const t=[0,0,0];
+  for (let i=0;i<N;i++){ if (m[i]<thr) continue; if ((c++)%st) continue; const j=i*4; rcToLab(px[j],px[j+1],px[j+2],t,0); L.push(t[0],t[1],t[2]); }
+  const lab=rcTrim(L); return {q, n, lab, v:2}; }
+function rcTrim(L){ const n=L.length/3, mean=(skip)=>{ const m=[0,0,0]; let k=0; for (let i=0;i<n;i++){ if (skip&&skip(i)) continue; m[0]+=L[i*3]; m[1]+=L[i*3+1]; m[2]+=L[i*3+2]; k++; } return k ? m.map(v=>v/k) : m; };
+  const m0=mean(), sd=[0,0,0]; for (let i=0;i<n;i++) for (let c=0;c<3;c++) sd[c]+=(L[i*3+c]-m0[c])**2; for (let c=0;c<3;c++) sd[c]=Math.sqrt(sd[c]/Math.max(1,n))+0.5;
+  const m1=mean(i=>[0,1,2].some(c=>Math.abs(L[i*3+c]-m0[c])>2.2*sd[c])); return m1.map(v=>Math.round(v*100)/100); }
+function rcLabOf(st){ if (!st) return null; if (st.lab) return st.lab; const md=RC_P.indexOf(0.5), o=[0,0,0]; rcToLab(...[0,1,2].map(c=>Math.round(st.q[c][md])), o, 0); return o; } // types saved before №227
 const rcLum=c=>0.299*c[0]+0.587*c[1]+0.114*c[2];
-function rcCurves(S, T, k){ // zone tones S → target tones T; k: how much of the target's lightness to take
+function rcPts(xs, ys){ // control points → a calm monotone curve (no tearing of texture and grain)
+  const X=[], Y=[]; xs.forEach((x,i)=>{ if (X.length && x<X[X.length-1]+3) return; X.push(x); Y.push(ys[i]); });
+  const mid=X.length>>1;
+  for (let i=mid+1;i<X.length;i++){ const dx=X[i]-X[i-1]; Y[i]=clamp(Y[i], Y[i-1]+0.3*dx, Y[i-1]+3.5*dx); }
+  for (let i=mid-1;i>=0;i--){ const dx=X[i+1]-X[i]; Y[i]=clamp(Y[i], Y[i+1]-3.5*dx, Y[i+1]-0.3*dx); }
+  const n=X.length, P=[];
+  if (n>=2){ const s0=clamp((Y[1]-Y[0])/Math.max(1,X[1]-X[0]),0.5,2), s1=clamp((Y[n-1]-Y[n-2])/Math.max(1,X[n-1]-X[n-2]),0.5,2);
+    if (X[0]>2) P.push([0, clamp(Y[0]-X[0]*s0,0,255)]);
+    for (let i=0;i<n;i++) P.push([X[i], clamp(Y[i],0,255)]);
+    if (X[n-1]<253) P.push([255, clamp(Y[n-1]+(255-X[n-1])*s1,0,255)]); }
+  const m=new Map(); for (const [a,b] of P) m.set(Math.round(a), Math.round(b));
+  let pts=[...m].sort((a,b)=>a[0]-b[0]).map(([input,output])=>({input,output}));
+  if (pts.length<2) pts=[{input:0,output:0},{input:255,output:255}];
+  return pts.slice(0,14); }
+function rcSamp(px, m, N){ // ≤ 50 000 pixels of the zone: their RGB and Lab, for fitting the curves
+  let n=0; for (let i=0;i<N;i++) if (m[i]>=0.5) n++; if (n<60) return null;
+  const st=Math.max(1, Math.floor(n/50000)), k=Math.ceil(n/st), rgb=new Uint8Array(k*3), lab=new Float32Array(k*3), w=new Float32Array(k); let c=0, o=0;
+  for (let i=0;i<N && o<k;i++){ if (m[i]<0.5) continue; if ((c++)%st) continue; const j=i*4; rgb[o*3]=px[j]; rgb[o*3+1]=px[j+1]; rgb[o*3+2]=px[j+2]; rcToLab(px[j],px[j+1],px[j+2],lab,o*3); w[o]=m[i]; o++; }
+  return {rgb, lab, w, n:o}; }
+/* №227 the transfer a retoucher would do: move the zone's typical colour onto the type's (Lab: a, b shifted; lightness scaled
+   by «Светлота образца»), every pixel keeps its own difference from the typical colour — light, shade, warm rim light and
+   reflections stay. The per-pixel result is then fitted with three RGB curves (red, green, blue), so it stays an
+   ordinary, editable Curves layer. */
+function rcFit(sm, S, T, k){
+  const ls=rcLabOf(S), lt=rcLabOf(T), f=Math.pow(Math.max(4,lt[0])/Math.max(4,ls[0]), k), da=lt[1]-ls[1], db=lt[2]-ls[2];
+  const sum=[new Float64Array(256),new Float64Array(256),new Float64Array(256)], cnt=[new Float64Array(256),new Float64Array(256),new Float64Array(256)], o=[0,0,0];
+  for (let i=0;i<sm.n;i++){ const L=sm.lab[i*3], s=clamp(Math.sqrt(Math.max(1,L)/Math.max(4,ls[0])),0.35,1.3), w=sm.w[i];
+    rcFromLab(clamp(L*f,0,100), sm.lab[i*3+1]+da*s, sm.lab[i*3+2]+db*s, o);
+    for (let c=0;c<3;c++){ const x=sm.rgb[i*3+c]; sum[c][x]+=w*o[c]; cnt[c][x]+=w; } }
   const out={};
-  const tp=RC_P.map((_,i)=>{ const s=[0,1,2].map(c=>S.q[c][i]), t=[0,1,2].map(c=>T.q[c][i]), Ys=rcLum(s), Yt=rcLum(t), f=Math.pow((Ys+2)/(Yt+2), 1-k);
-    return t.map(v=>clamp(v*f,0,255)); });
-  ['red','green','blue'].forEach((ch,c)=>{
-    let xs=[], ys=[]; RC_P.forEach((_,i)=>{ const x=S.q[c][i], y=tp[i][c]; if (xs.length && x<xs[xs.length-1]+3) return; xs.push(x); ys.push(y); });
-    const mid=xs.length>>1;
-    for (let i=mid+1;i<xs.length;i++){ const dx=xs[i]-xs[i-1]; ys[i]=clamp(ys[i], ys[i-1]+0.3*dx, ys[i-1]+3.5*dx); }
-    for (let i=mid-1;i>=0;i--){ const dx=xs[i+1]-xs[i]; ys[i]=clamp(ys[i], ys[i+1]-3.5*dx, ys[i+1]-0.3*dx); }
-    const n=xs.length, P=[];
-    if (n>=2){ const s0=clamp((ys[1]-ys[0])/Math.max(1,xs[1]-xs[0]),0.5,2), s1=clamp((ys[n-1]-ys[n-2])/Math.max(1,xs[n-1]-xs[n-2]),0.5,2);
-      if (xs[0]>2) P.push([0, clamp(ys[0]-xs[0]*s0,0,255)]);
-      for (let i=0;i<n;i++) P.push([xs[i], clamp(ys[i],0,255)]);
-      if (xs[n-1]<253) P.push([255, clamp(ys[n-1]+(255-xs[n-1])*s1,0,255)]); }
-    const m=new Map(); for (const [a,b] of P) m.set(Math.round(a), Math.round(b));
-    let pts=[...m].sort((a,b)=>a[0]-b[0]).map(([input,output])=>({input,output}));
-    if (pts.length<2) pts=[{input:0,output:0},{input:255,output:255}];
-    out[ch]=pts.slice(0,14); });
+  ['red','green','blue'].forEach((ch,c)=>{ const xs=S.q[c], ys=xs.map((x,i)=>{ const h=Math.max(3, ((xs[Math.min(8,i+1)]-xs[Math.max(0,i-1)])/4)|0); let a=0, b=0;
+      for (let v=Math.max(0,Math.round(x)-h); v<=Math.min(255,Math.round(x)+h); v++){ a+=sum[c][v]; b+=cnt[c][v]; }
+      return b>0 ? a/b : x; });
+    out[ch]=rcPts(xs, ys); });
   return out; }
 
 /* ---- marking the zones ---- */
@@ -168,7 +203,7 @@ async function rcParse(){
     rcAccum(acc, await rcTile(sess, img, ...t), W, ...t, 1); }
   busy(true,'Уточняю края…'); await nextFrame();
   const P=rcZones(px, sm, acc, W, H); busy(false);
-  return Object.assign({reg, W, H}, P);
+  return Object.assign({reg, W, H, px, sm}, P);
 }
 function rcLab(px, N){ const lin=new Float32Array(256); for (let v=0;v<256;v++){ const c=v/255; lin[v]=c<=0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055,2.4); }
   const f=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116, o=new Float32Array(N*3);
@@ -186,39 +221,47 @@ function rcGauss(lab, idx){ // mean and inverse covariance of (L, a, b) over the
   const inv=[A,-(b*k-c*h),b*f-c*e, B,a*k-c*g,-(a*f-c*d), Cc,-(a*h-b*g),a*e-b*d].map(v=>v/det);
   return {m, inv, d2(i){ const x=lab[i*3]-m[0], y=lab[i*3+1]-m[1], z=lab[i*3+2]-m[2];
     return x*(inv[0]*x+inv[1]*y+inv[2]*z)+y*(inv[3]*x+inv[4]*y+inv[5]*z)+z*(inv[6]*x+inv[7]*y+inv[8]*z); }}; }
-function rcZones(px, sm, acc, W, H){ // inside her silhouette: hair by the network (+ colour near it), skin by colour seeded where the network is sure
+const rcS=(a,b,x)=>{ const t=clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
+function rcZones(px, sm, acc, W, H){ // №227 inside her silhouette everything is skin except hair and what clearly is not skin-coloured
   const N=W*H, lab=rcLab(px,N), gray=new Float32Array(N); for (let i=0;i<N;i++){ const j=i*4; gray[i]=(0.299*px[j]+0.587*px[j+1]+0.114*px[j+2])/255; }
-  const r=Math.max(2, Math.round(Math.max(W,H)*0.004)), eps=1.5e-3, sstep=(a,b,x)=>{ const t=clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
+  const r=Math.max(2, Math.round(Math.max(W,H)*0.004)), eps=1.5e-3;
   const net=k=>{ const o=new Float32Array(N); for (let i=0;i<N;i++) o[i]=acc.w[i]>0 ? acc[k][i]/acc.w[i] : 0; return o; };
-  const nHair=net('hair'), nSkin=net('skin');
-  // seeds
-  const sSeed=[], hSeed=[]; let inside=0;
-  for (let i=0;i<N;i++){ if (sm[i]<0.8) continue; inside++; if (nHair[i]>0.6) hSeed.push(i); else if (nSkin[i]>0.6 && nHair[i]<0.2) sSeed.push(i); }
-  if (sSeed.length < Math.max(200, inside*0.004)){ sSeed.length=0; // the network found almost no skin: take skin-like colours of the silhouette
-    for (let i=0;i<N;i++){ if (sm[i]<0.8 || nHair[i]>0.4) continue; const a=lab[i*3+1], b=lab[i*3+2], ch=Math.hypot(a,b), hu=Math.atan2(b,a)*180/Math.PI; if (ch>6 && hu>5 && hu<95) sSeed.push(i); } }
-  const ft=rcFeat(lab,N), gS = sSeed.length>=150 ? rcGauss(ft, sSeed) : null, gH = hSeed.length>=150 ? rcGauss(ft, hSeed) : null, nCloth=net('cloth');
-  // hair: the network, plus pixels of hair colour right next to it (backlit curls it misses), unless they look more like skin
+  const nHair=net('hair'), nCloth=net('cloth'), ft=rcFeat(lab,N);
+  // skin colour model: the silhouette without hair, then again without the outliers (nails, metal, fabric)
+  // start from where the network is sure it sees skin (a clothed half must not dilute the model), else the whole silhouette; then grow over the silhouette by colour
+  const nSkin=net('skin'), body=[]; for (let i=0;i<N;i++) if (sm[i]>0.8 && nHair[i]<0.3) body.push(i);
+  const sure=body.filter(i=>nSkin[i]>0.5), mn=Math.min(150, Math.max(40, body.length>>5));
+  let gS = sure.length>=mn ? rcGauss(ft, sure) : body.length>=mn ? rcGauss(ft, body) : null;
+  for (let it=0; gS && it<2; it++){ const s2=body.filter(i=>gS.d2(i)<6); if (s2.length>=mn) gS=rcGauss(ft, s2); }
+  const hSeed=[]; for (let i=0;i<N;i++) if (sm[i]>0.8 && nHair[i]>0.6) hSeed.push(i);
+  const gH = hSeed.length>=150 ? rcGauss(ft, hSeed) : null;
+  // hair: the network, plus pixels of hair colour right next to it (backlit curls), unless they look more like skin
   const near=rcBox(nHair, W,H, Math.max(3, Math.round(Math.max(W,H)*0.03)));
-  const hair0=new Float32Array(N), skin0=new Float32Array(N);
+  const hair0=new Float32Array(N), keep=new Float32Array(N);
   for (let i=0;i<N;i++){ if (sm[i]<0.02) continue;
-    const dS = gS ? gS.d2(i) : 99, dH = gH ? gH.d2(i) : 99;
-    let h=nHair[i]; if (gH && near[i]>0.04){ const c=sstep(12,4,dH)*sstep(-2,3,dS-dH); h=Math.max(h, c*Math.min(1, near[i]*4)); }
-    const s = gS ? Math.max(nSkin[i]*sstep(30,12,dS), sstep(16,6,dS)*(1-0.9*sstep(0.55,0.9,nCloth[i])*sstep(2,6,dS))) : nSkin[i]; // skin-coloured clothes the network is sure about — out
-    hair0[i]=h*sm[i]; skin0[i]=s*(1-h)*sm[i]; }
-  const sharpen=a=>{ for (let i=0;i<N;i++) a[i]=sstep(0.2,0.8,a[i]); return a; };
-  const hair=sharpen(rcGuided(gray, hair0, W,H, r, eps)), skin=sharpen(rcGuided(gray, skin0, W,H, r, eps));
-  for (let i=0;i<N;i++){ hair[i]*=sm[i]; skin[i]=Math.min(skin[i], 1-hair[i])*sm[i]; }
-  // lips and nipples: redder than the skin around them (Lab a*), inside the skin
-  let sa=0, sa2=0, sw=0; for (let i=0;i<N;i++){ if (skin[i]>0.6){ const a=lab[i*3+1]; sa+=a; sa2+=a*a; sw++; } }
-  let pink=new Float32Array(N);
-  if (sw>200){ const ma=sa/sw, sd=Math.max(2, Math.sqrt(Math.max(0, sa2/sw-ma*ma)));
-    for (let i=0;i<N;i++){ if (skin[i]<0.15) continue; pink[i]=sstep(1.3,2.4,(lab[i*3+1]-ma)/sd)*Math.min(1,skin[i]*1.4); }
-    pink=rcGuided(gray, rcBox(pink,W,H,1), W,H, Math.max(1,r>>1), eps); for (let i=0;i<N;i++){ pink[i]=clamp(pink[i]*1.25,0,1)*Math.min(1,skin[i]*1.4); } }
-  const skinOnly=new Float32Array(N); for (let i=0;i<N;i++) skinOnly[i]=skin[i]*(1-pink[i]);
-  const maps={skin:skinOnly, pink, hair}, stats={};
-  for (const [z] of RC_ZONES) stats[z]=rcStats(px, maps[z], N, 0.6);
-  return {maps, stats};
+    const dS = gS ? gS.d2(i) : 0, dH = gH ? gH.d2(i) : 99;
+    let h=nHair[i]; if (gH && near[i]>0.04){ const c=rcS(12,4,dH)*rcS(-2,3,dS-dH); h=Math.max(h, c*Math.min(1, near[i]*4)); }
+    hair0[i]=h*sm[i];
+    keep[i]=(1-rcS(8,16,dS))*(1-0.9*rcS(0.6,0.9,nCloth[i])*rcS(6,12,dS)); }
+  const hair=rcGuided(gray, hair0, W,H, r, eps); for (let i=0;i<N;i++) hair[i]=rcS(0.2,0.8,hair[i])*sm[i];
+  let kp=rcGuided(gray, keep, W,H, r, eps); const fill=rcBox(kp, W,H, 2*r); // solid skin: small holes close
+  const skinBase=new Float32Array(N); for (let i=0;i<N;i++) skinBase[i]=Math.max(rcS(0.3,0.7,kp[i]), rcS(0.7,0.92,fill[i]))*sm[i];
+  // lips and nipples: redder than the skin around them and not brighter (backlit rims are red and bright)
+  const sk=new Float32Array(N), Lk=new Float32Array(N); for (let i=0;i<N;i++){ const v=skinBase[i]*(1-hair[i]); sk[i]=v; Lk[i]=v*lab[i*3]; }
+  let sa=0, sa2=0, sw=0; for (let i=0;i<N;i++){ if (sk[i]>0.6){ const a=lab[i*3+1]; sa+=a; sa2+=a*a; sw++; } }
+  let pinkRaw=new Float32Array(N);
+  if (sw>200){ const ma=sa/sw, sd=Math.max(2, Math.sqrt(Math.max(0, sa2/sw-ma*ma))), R2=Math.max(4, Math.round(Math.max(W,H)*0.02)), bs=rcBox(sk,W,H,R2), bl=rcBox(Lk,W,H,R2);
+    for (let i=0;i<N;i++){ if (sk[i]<0.15) continue; const loc=bs[i]>0.05 ? bl[i]/bs[i] : lab[i*3];
+      pinkRaw[i]=rcS(1.3,2.4,(lab[i*3+1]-ma)/sd)*rcS(8,-2,lab[i*3]-loc); }
+    pinkRaw=rcGuided(gray, rcBox(pinkRaw,W,H,1), W,H, Math.max(1,r>>1), eps); for (let i=0;i<N;i++) pinkRaw[i]=clamp(pinkRaw[i]*1.25,0,1); }
+  return rcCompose({skinBase, pinkRaw, maps:{hair}}, px, W, H);
 }
+function rcCompose(P, px, W, H){ // hair → skin and lips/nipples around it; stats of every zone
+  const N=W*H, hair=P.maps.hair, skin=new Float32Array(N), pink=new Float32Array(N);
+  for (let i=0;i<N;i++){ const s=P.skinBase[i]*(1-hair[i]); pink[i]=P.pinkRaw[i]*Math.min(1,s*1.4); skin[i]=s*(1-pink[i]); }
+  P.maps={skin, pink, hair}; P.stats={}; P.samp={};
+  for (const [z] of RC_ZONES) P.stats[z]=rcStats(px, P.maps[z], N, 0.6);
+  return P; }
 function rcMaskOf(map, P){ // work-size zone → full-size layer mask
   const c=mk(P.W,P.H), x=ctx2(c), id=x.createImageData(P.W,P.H);
   for (let i=0;i<P.W*P.H;i++){ const j=i*4; id.data[j]=id.data[j+1]=id.data[j+2]=255; id.data[j+3]=Math.round(map[i]*255); } x.putImageData(id,0,0); // masks are white × alpha
@@ -226,11 +269,12 @@ function rcMaskOf(map, P){ // work-size zone → full-size layer mask
   return {canvas:m, ctx:mx, enabled:true}; }
 
 /* ---- curves on the layers; one undo per change ---- */
+const rcSampOf=z=>{ const P=rcol.parse; P.samp=P.samp||{}; if (!(z in P.samp)) P.samp[z]=rcSamp(P.px, P.maps[z], P.W*P.H); return P.samp[z]; };
 const rcSnap=()=>JSON.stringify(rcKids().map(L=>({adj:L.adj, v:L.visible})).concat([{o:rcol.G?rcol.G.opacity:1}]));
 function rcRefresh(commit){ const R=rcol; if (!rcAlive() || !R.parse) return; const before=R._snap0 || rcSnap();
   for (const L of rcKids()){ const z=L._rc, own=!!(R.parse.stats[z] && R.tgt[z]), q = own || z!=='pink' ? z : 'skin'; // lips and nipples without their own sample follow the skin
     const Sz=R.parse.stats[q], T=R.tgt[q];
-    const a=adjDefaults('curves'); if (Sz && T) Object.assign(a, rcCurves(Sz, T, R.k)); L.adj=a; L.visible=!!(R.on[z] && Sz && T); adjChanged(L); }
+    const sp=Sz && T ? rcSampOf(q) : null, a=adjDefaults('curves'); if (sp) Object.assign(a, rcFit(sp, Sz, T, R.k)); L.adj=a; L.visible=!!(R.on[z] && Sz && T); adjChanged(L); }
   R.G.opacity=R.str; R.G._rcState=rcState(); requestRender();
   if (!commit){ R._snap0=before; return; }
   R._snap0=null; const after=rcSnap(); if (after===before) return; const G=R.G, kids=rcKids();
@@ -247,7 +291,7 @@ async function rcGo(again){
   catch(e){ busy(false); R.busy=false; rcBuild(); if (e.message!=='cancel'){ console.error(e); toast('Разметка не получилась: '+(e.message||'ошибка'),4500); } return; }
   R.busy=false; if (rcol!==R || !doc) return;
   if (!P){ rcBuild(); toast(sel ? 'В выделении не нашла человека' : 'Не нашла в кадре человека',3000); return; }
-  R.parse=P;
+  R.parse=P; R.hairPts=[]; if (R.pick==='hairtap') R.pick=null;
   const kids=RC_ZONES.map(([z,nm])=>{ const L=newAdj('curves', nm); L._rc=z; L.mask=rcMaskOf(P.maps[z], P); return L; }); // bottom to top: Кожа, Губы и соски, Волосы
   const old=again && rcAlive() ? R.G : null, b=structSnap(), nm='✦ Перекраска'+(R.slot>=0 ? ' · '+((rcTypes()[R.slot]||{}).name||'Тип '+(R.slot+1)) : '');
   let G=old; if (!G){ G=newGroup(nm); G.blend='pass'; G._rcG=true; doc.layers.push(G); }
@@ -262,6 +306,32 @@ async function rcGo(again){
   const miss=RC_ZONES.filter(([z])=>!P.stats[z] && z!=='pink').map(q=>q[1].toLowerCase());
   if (miss.length) toast('Не нашла: '+miss.join(', ')+' — эту зону не трогаю',3200);
 }
+
+/* ---- №227 hair by taps: the «tap to select object» network (MobileSAM) — tap the hair, Alt+tap takes away; the skin follows ---- */
+async function rcHairTap(dx,dy,neg){
+  const R=rcol, P=R&&R.parse; if (!P || !rcAlive() || R.busy) return;
+  if (neg && !(R.hairPts||[]).length){ toast('Сначала тапни по волосам, Alt+тап убирает лишнее',2600); return; }
+  R.busy='смотрю на волосы…'; rcBuild();
+  try{ await loadSam(); const emb=await samEmbed(); busy(true,'Выделяю волосы…'); await nextFrame();
+    R.hairPts=(R.hairPts||[]).concat([[dx,dy,neg?0:1]]);
+    const g=samGeom(), n=R.hairPts.length, pc=new Float32Array((n+1)*2), pl=new Float32Array(n+1);
+    R.hairPts.forEach((q,i)=>{ pc[i*2]=q[0]*g.k; pc[i*2+1]=q[1]*g.k; pl[i]=q[2]; }); pl[n]=-1;
+    const res=await samDec.run({ image_embeddings:emb, point_coords:new ort.Tensor('float32',pc,[1,n+1,2]), point_labels:new ort.Tensor('float32',pl,[1,n+1]),
+      mask_input:new ort.Tensor('float32',new Float32Array(256*256),[1,1,256,256]), has_mask_input:new ort.Tensor('float32',new Float32Array([0]),[1]),
+      orig_im_size:new ort.Tensor('float32',new Float32Array([g.h,g.w]),[2]) });
+    const m=res.masks.data, W=P.W, H=P.H, N=W*H, h0=new Float32Array(N), gray=new Float32Array(N);
+    for (let y=0;y<H;y++) for (let x=0;x<W;x++){ const i=y*W+x, sx=Math.min(g.w-1, Math.floor((P.reg.x+(x+0.5)*P.reg.w/W)*g.k)), sy=Math.min(g.h-1, Math.floor((P.reg.y+(y+0.5)*P.reg.h/H)*g.k));
+      h0[i]=1/(1+Math.exp(-m[sy*g.w+sx]*3)); const j=i*4; gray[i]=(0.299*P.px[j]+0.587*P.px[j+1]+0.114*P.px[j+2])/255; }
+    const r=Math.max(2, Math.round(Math.max(W,H)*0.004)), hair=rcGuided(gray, h0, W,H, r, 1.5e-3); for (let i=0;i<N;i++) hair[i]=rcS(0.25,0.75,hair[i])*P.sm[i];
+    const mapsB=P.maps, statsB=P.stats, sampB=P.samp, kids=rcKids(), masksB=kids.map(L=>L.mask), adjB=rcSnap();
+    P.maps={hair}; rcCompose(P, P.px, W, H);
+    kids.forEach(L=>{ L.mask=rcMaskOf(P.maps[L._rc], P); }); rcRefresh(false); R._snap0=null;
+    const mapsA=P.maps, statsA=P.stats, sampA=P.samp, masksA=kids.map(L=>L.mask), adjA=rcSnap();
+    const set=(maps,stats,samp,masks,snap)=>{ P.maps=maps; P.stats=stats; P.samp=samp; kids.forEach((L,i)=>{ L.mask=masks[i]; const o=JSON.parse(snap)[i]; L.adj=o.adj; L.visible=o.v; adjChanged(L); thumbSoon(L); }); layersChanged(); requestRender(); };
+    pushHist({undo(){ set(mapsB,statsB,sampB,masksB,adjB); }, redo(){ set(mapsA,statsA,sampA,masksA,adjA); }, bytes: kids.length*doc.w*doc.h*4});
+    kids.forEach(L=>thumbSoon(L)); layersChanged(); requestRender(); markDirty();
+  }catch(e){ console.error(e); if (e.message!=='cancel') toast('Волосы не выделились: '+(e.message||'ошибка'),4000); }
+  busy(false); R.busy=false; R.pick='hairtap'; rcBuild(); }
 
 /* ---- «Запомнить как тип…»: the heroine of this frame becomes Type N ---- */
 async function rcRemember(){
