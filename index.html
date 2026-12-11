@@ -46,8 +46,8 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
   d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:99;background:#3a1d1d;color:#ffd7d0;font:13px/1.4 -apple-system,sans-serif;padding:10px 12px;border-radius:10px';
   d.textContent='Ошибка: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''); document.body&&document.body.appendChild(d); }catch(_){} });
 </script>
-<link rel="stylesheet" href="css/base.css?v=210b752f">
-<link rel="stylesheet" href="css/polish.css?v=b1625342" id="polish">
+<link rel="stylesheet" href="css/base.css?v=56b78421">
+<link rel="stylesheet" href="css/polish.css?v=ed87c5f2" id="polish">
 <link rel="stylesheet" href="css/themes.css?v=829d6623" id="themes">
 </head>
 <body>
@@ -275,22 +275,22 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
     <button data-v="screen2">Второй экран <small>очки, 2-й монитор</small></button>
   </div>
   <div class="pop" id="menu" hidden>
-    <button data-m="new">Новый документ <small class="deskonly">Ctrl+N</small></button>
-    <button data-m="open">Открыть… <small class="deskonly">Ctrl+O</small><small class="padonly">PSD, картинка</small></button>
-    <button data-m="lib">Мои документы</button>
-    <button data-m="cats"><span class="cdot"></span>Облачная папка… <small id="mCats">папка на компьютере</small></button>
-    <button data-m="close">Закрыть документ <small class="deskonly">Ctrl+W</small></button>
-    <button data-m="place">Поместить картинку слоем</button>
-    <hr>
     <button data-m="save" class="deskonly">Сохранить <small>Ctrl+S</small></button>
     <button data-m="saveas" class="deskonly">Сохранить как… <small>Ctrl+Shift+S</small></button>
     <button data-m="psd" class="padonly">Сохранить PSD <small>со слоями</small></button>
-    <button data-m="catsquick">Сохранить в облачную папку <small class="deskonly">Ctrl+Alt+S</small><small class="padonly">сразу, без окна</small></button>
-    <button data-m="catssave">Сохранить в облачную папку как… <small>выбрать папку и имя</small></button>
+    <button data-m="catsquick">Сохранить в облачную папку <small class="deskonly">Ctrl+Alt+S</small><small class="padonly">сразу</small></button>
+    <button data-m="catssave">Сохранить в облачную папку как…</button>
     <button data-m="catsauto">Автосохранение в облачную папку <small id="mCatsAuto">вкл</small></button>
-    <button data-m="psdzip" class="padonly">Отправить PSD в Телеграм <small>архивом — слои целы</small></button>
+    <button data-m="psdzip" class="padonly">Отправить PSD в Телеграм <small>архивом</small></button>
     <button data-m="deliver">Сдать кат… <small>PSD + PNG, с проверкой</small></button>
     <div class="mrow"><span>Экспорт</span><button data-m="png">PNG</button><button data-m="png50" title="PNG, 50% — превью">PNG ½</button><button data-m="jpg">JPG</button></div>
+    <hr>
+    <button data-m="new">Новый документ <small class="deskonly">Ctrl+N</small></button>
+    <button data-m="open">Открыть… <small class="deskonly">Ctrl+O</small><small class="padonly">PSD, картинка</small></button>
+    <button data-m="lib">Мои документы</button>
+    <button data-m="cats"><span class="mlab"><span class="cdot"></span>Облачная папка…</span> <small id="mCats">папка на компьютере</small></button>
+    <button data-m="place">Поместить картинку слоем</button>
+    <button data-m="close">Закрыть документ <small class="deskonly">Ctrl+W</small></button>
     <hr class="padonly">
     <button data-m="crop" class="padonly">Кадрировать <small>C</small></button>
     <button data-m="isize" class="padonly">Размер изображения <small>Ctrl+Alt+I</small></button>
@@ -399,7 +399,7 @@ if (typeof self!=='undefined' && typeof window==='undefined'){
 if (typeof module!=='undefined') module.exports={inpaint};
 
 </script>
-<script>const APP_VERSION='2026-12-11 · №224 Связка с ПК';</script>
+<script>const APP_VERSION='2026-12-11 · №225 Меню «Файл» по порядку';</script>
 <script src="js/core.js?v=57934c9f"></script>
 <script src="js/paint.js?v=51b1d8cb"></script>
 <script src="js/filters.js?v=2454c8bb"></script>

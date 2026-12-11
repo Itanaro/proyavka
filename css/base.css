@@ -185,8 +185,9 @@ body.tooling #tabs .tab,body.tooling #tabs .tplus,body.tooling #zoomBadge{pointe
 
 /* popovers / dialogs */
 .pop{position:absolute;z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 44px rgba(0,0,0,.55);padding:8px}
-#menu{top:54px;left:8px;width:270px;display:flex;flex-direction:column}
-#menu button{text-align:left;height:40px;padding:0 12px;border-radius:8px;display:flex;justify-content:space-between;align-items:center}
+#menu{top:54px;left:8px;width:352px;max-width:calc(100vw - 16px);display:flex;flex-direction:column}
+#menu button{text-align:left;height:40px;padding:0 12px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:14px;white-space:nowrap}
+#menu .mlab{display:inline-flex;align-items:center}
 #menu button:active{background:var(--panel-2)}
 #menu .mrow{display:flex;align-items:center;gap:4px;padding:2px 4px 2px 12px;min-height:40px}
 #menu .mrow span{flex:1;font-size:inherit}

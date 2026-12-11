@@ -219,7 +219,7 @@ html,body,#app{background:radial-gradient(120% 90% at 50% 40%,#1a1b1f 0%,#121316
 .pop:not([hidden]),#flyout:not([hidden]),#optPop:not([hidden]),.dlg{animation:pvIn .18s cubic-bezier(.2,.8,.3,1)}
 #layers:not([hidden]){animation:pvSide .22s cubic-bezier(.2,.8,.3,1)}
 .fbar:not([hidden]){animation:pvBar .2s cubic-bezier(.2,.8,.3,1)}
-#menu small{max-width:150px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#menu #appVer{max-width:250px} #menu small{max-width:190px;flex:none;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 #aibar{max-height:calc(100% - 96px);overflow-y:auto}
 #aibar .aiml{display:flex;flex-direction:column;gap:6px;font-size:13px}
