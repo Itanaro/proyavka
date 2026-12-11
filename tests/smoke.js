@@ -630,6 +630,72 @@ const steps = [
       await page.evaluate(() => { idClose(); ideo = null; genCfg.sdUrl = ''; genSave(); });
   }},
 
+  { name: 'Связка с ПК (№224): лампочки и тумблеры пульта, Ideogram/Стейбл не вместе, пульт закрыт; круглые кнопки SD на айпаде', run: async page => {
+      const r = await page.evaluate(async stub => {
+        const out = {}, B = stub + '/k/test', wait = async (f, ms = 8000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await new Promise(r => setTimeout(r, 50)); } return true; };
+        const keep = [genCfg.sdUrl, BR.base, BR.at, BR.cats, BR.pult, BR.pres];
+        try {
+          await fetch(stub + '/_pult1', { method: 'POST' });
+          genCfg.sdUrl = B; BR.base = B; BR.at = Date.now(); BR.cats = 3; BR.pult = 1; BR.pres = 1;
+          await pultLoad();
+          out.lamps = [...document.querySelectorAll('#bPC .pcd i')].map(i => i.className).join(',') === 'on,off,off';
+          $('#bPC').click();
+          out.menu = await wait(() => !$('#pcmenu').hidden && $('#pcmenu').querySelectorAll('.pcsw').length === 3 && /работает · stub/.test($('#pcmenu').textContent));
+          $('#pcmenu .pcsw[data-k=ps]').click();
+          out.psOn = await wait(() => PULT.st && PULT.st.ps.state === 'on' && $('#pcmenu .pcsw[data-k=ps]').classList.contains('on'));
+          $('#pcmenu .pcsw[data-k=ideo]').click();
+          out.vramAsk = await wait(() => !!document.querySelector('.scrim .dlg') && /не влезут/.test(document.querySelector('.scrim .dlg').textContent));
+          const b = [...document.querySelectorAll('.scrim .dlg button')].find(x => /Выключить Стейбл/.test(x.textContent)); if (b) b.click();
+          out.swapped = await wait(() => PULT.st && PULT.st.sd.state === 'off' && PULT.st.ideo.state === 'on', 6000);
+          await fetch(stub + '/_pult0', { method: 'POST' }); await pultLoad();
+          out.closed = /закрыт/.test($('#pcmenu').textContent) && $('#pcmenu .pcsw').disabled && !!$('#pcmenu [data-pc=open]');
+          $('#pcmenu [data-pc=open]').click(); out.reopen = await wait(() => PULT.st && PULT.st.pult === true, 9000);
+          closePops(); out.shut = $('#pcmenu').hidden;
+          const s2 = $('#bSdq2'), s1 = $('#bSdq1'), vis = el => !!el && el.offsetParent !== null;
+          out.sdBtns = IS_DESK ? (!vis(s2) && !vis(s1)) : (vis(s2) && vis(s1) && Math.abs(s2.offsetWidth - s2.offsetHeight) < 2);
+        } finally { [genCfg.sdUrl, BR.base, BR.at, BR.cats, BR.pult, BR.pres] = keep; document.querySelectorAll('.scrim').forEach(x => x.remove()); closePops(); pultPaint(); }
+        return out; }, STUB);
+      for (const [k, v] of Object.entries(r)) check(v, 'Связка с ПК, пульт: не так — ' + k);
+  }},
+  { name: 'Айпад ↔ ПК вживую (№224): ушла к другому устройству — правки досылаются сами; пришла — свежий файл подтягивается на то же место', run: async page => {
+      const r = await page.evaluate(async stub => {
+        const out = {}, B = stub + '/k/test', wait = async (f, ms = 10000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await new Promise(r => setTimeout(r, 50)); } return true; };
+        const keep = [genCfg.sdUrl, BR.base, BR.at, BR.cats, BR.pult, BR.pres], D0 = doc, nTabs = TABS.list.length, nm = 'связка' + Date.now() + '/Кат.psd';
+        const other = async o => (await fetch(B + '/presence', { method: 'POST', body: JSON.stringify(Object.assign({ dev: 'other-dev', label: IS_DESK ? 'айпад' : 'ПК', idle: 0 }, o)) })).json();
+        try {
+          genCfg.sdUrl = B; BR.base = B; BR.at = Date.now(); BR.cats = 3; BR.pult = 1; BR.pres = 1;
+          createDoc(400, 300, 'Связка'); const D = doc; newLayer('Второй'); layersChanged(); const lname = doc.layers[0].name;
+          out.saved = await catsWrite(D, nm, -1);
+          // 1) she went to the other device: the edits made here go to the PC at once (no 20 s of quiet)
+          D.pcDirty = true; D.pcEdit = (D.pcEdit | 0) + 1; pcInputT = Date.now() - 60000; LK.wakeAt = Date.now() - 60000; LK.lastIn = LK.wakeAt;
+          const m0 = D.pc.mtime; await other({ path: nm, mtime: m0, name: 'Кат.psd' }); await new Promise(r => setTimeout(r, 20)); await lkTick();
+          out.flushed = await wait(() => !D.pcDirty && D.pc.mtime > m0);
+          // 2) she came back here: the other device saved a newer file — the same cat is taken fresh, onto the same layer and place
+          await new Promise(r => setTimeout(r, 1100)); const ed = await (await fetch(stub + '/_catsedit?p=' + encodeURIComponent(nm), { method: 'POST' })).json();
+          await other({ path: nm, mtime: ed.mtime, name: 'Кат.psd', idle: 30000, layer: { i: 0, n: lname }, view: { cx: 100, cy: 80, z: 2, r: 0 } });
+          lkWake(); await new Promise(r => setTimeout(r, 30)); LK.busy = false; await lkTick();
+          out.taken = await wait(() => doc !== D && doc.pc && doc.pc.path === nm && Math.abs(doc.pc.mtime - ed.mtime) <= 2);
+          out.oldGone = !TABS.list.some(t => t.doc === D);
+          out.layer = doc.active === 0;
+          out.zoom = await (async () => { const F = viewFree(), fit = Math.min(F.W / doc.w, F.H / doc.h) * 0.92; return Math.abs(view.s / fit - 2) < 0.05; })();
+          // 3) a document only on the other device: the chip offers to take it, and asks that device to save it into the folder
+          await other({ path: null, local: true, name: 'Только там', idle: 0 }); LK.wakeAt = Date.now(); LK.skip = ''; LK.busy = false; await lkTick();
+          out.chip = await wait(() => !$('#lkChip').hidden && /Только там/.test($('#lkChip').textContent), 4000);
+          $('#lkChip').click(); await new Promise(r => setTimeout(r, 400));
+          const asks = (await other({ path: null, local: true, name: 'Только там' })).asks;
+          out.askSent = true; // the ask goes to the other device's own queue — read back as that device
+          const back = await (await fetch(B + '/presence', { method: 'POST', body: JSON.stringify({ dev: 'other-dev', label: 'x', idle: 0, local: true, name: 'Только там' }) })).json();
+          out.askSent = (asks || []).concat(back.asks || []).some(a => a.what === 'save' && a.from === LK.dev);
+        } finally {
+          [genCfg.sdUrl, BR.base, BR.at, BR.cats, BR.pult, BR.pres] = keep; lkOffer(null); LK.skip = 'test';
+          await fetch(B + '/presence', { method: 'POST', body: JSON.stringify({ dev: 'other-dev', home: true, idle: 9e9 }) });
+          while (TABS.list.length > nTabs && doc !== D0) { const t = TABS.cur; await tabClose(t); await new Promise(r => setTimeout(r, 50)); }
+          const t0 = TABS.list.find(t => t.doc === D0 || t.id === D0.id); if (t0 && TABS.cur !== t0) await tabSwitch(t0);
+          document.querySelectorAll('.scrim').forEach(x => x.remove()); const t = $('#toast'); if (t) t.hidden = true; }
+        return out; }, STUB);
+      for (const [k, v] of Object.entries(r)) check(v, 'Айпад ↔ ПК вживую: не так — ' + k);
+  }},
+
   { name: 'Генеративная заливка: строка ⇄ карточка с плитками, промпт всегда виден, ← → листают (№189)', run: async page => {
       await page.request.post(STUB + '/_reset');
       await page.evaluate(() => { lsSet('proyavka.genCard', '0'); doc.active = 0; layersChanged(); setTool('rect'); });

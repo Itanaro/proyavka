@@ -775,6 +775,71 @@ def _psf_add(j, raw, x, y, w, h, comp, tw=0, th=0):
     rx, ry, rw, rh = j['rect']; o = io.BytesIO(); base.crop((rx, ry, rx + rw, ry + rh)).save(o, 'PNG', compress_level=1)
     j['out'].append(o.getvalue())
 
+# ---------- 11.12: пульт Стейбла с айпада — лампочки и тумблеры (Стейбл / Фотошоп для заливки / Ideogram) ----------
+# Мост сам ничего не включает: он только передаёт нажатие тумблера в Проявке пульту на этом ПК (её рука, как щелчок в пульте).
+PULT_DIR = os.path.join(os.path.dirname(HERE), 'sd-pult')
+PULT_PORT = 7867
+PULT_ACT = {('sd', '1'): '/api/on', ('sd', '0'): '/api/off', ('ps', '1'): '/api/ps/on', ('ps', '0'): '/api/ps/off',
+            ('ideo', '1'): '/api/ideo/on', ('ideo', '0'): '/api/ideo/off'}
+def pult_call(path, post=False, timeout=4):
+    try: tok = open(os.path.join(PULT_DIR, 'pult.token'), encoding='utf-8').read().strip()
+    except Exception: return None
+    req = urllib.request.Request(f'http://127.0.0.1:{PULT_PORT}{path}', data=b'{}' if post else None, method='POST' if post else 'GET',
+                                 headers={'X-Token': tok, 'Content-Type': 'application/json'})
+    try: return json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout).read() or b'{}')  # мимо туннеля
+    except Exception: return None
+def pult_state():
+    s = pult_call('/api/state')
+    r = {'pult': s is not None, 'installed': os.path.isfile(os.path.join(PULT_DIR, 'sdpult.py')), 'vram': {'used': VRAM['used'], 'total': VRAM['total']}}
+    if s:
+        r.update(sd={'state': s.get('state'), 'model': s.get('model', ''), 'error': s.get('error', '')}, ps=s.get('ps'), ideo=s.get('ideo'))
+        if s.get('vram_total'): r['vram'] = {'used': s.get('vram_used'), 'total': s.get('vram_total')}
+    else:  # пульт закрыт — лампочки всё равно горят по факту, только тумблеры не работают
+        i = ideo_ping()
+        r.update(sd={'state': 'on' if sd_running() else 'off'}, ps={'state': 'on' if _psf_alive() else 'off'},
+                 ideo={'state': {'ready': 'on', 'busy': 'on', 'loading': 'starting'}.get(i.get('state'), 'off') if i.get('up') else 'off'})
+    return r
+def pult_act(what, on, who):
+    path = PULT_ACT.get((what, on))
+    if not path: return 400, {'error': 'нет такого тумблера'}
+    if pult_call(path, post=True, timeout=8) is None: return 503, {'error': 'пульт на ПК закрыт — открой его (кнопка «Открыть пульт»)'}
+    p(time.strftime('%H:%M:%S'), 'Пульт:', {'sd': 'Стейбл', 'ps': 'Фотошоп для заливки', 'ideo': 'Ideogram'}[what], 'включить' if on == '1' else 'выключить', '· с', who)
+    return 200, pult_state()
+def pult_open(who):
+    """Открыть окно пульта на ПК (сам пульт ничего не включает — Стейбл и остальное включаются только тумблерами)."""
+    if pult_call('/api/state') is not None: return 200, {'ok': True, 'already': True}
+    py = os.path.join(PULT_DIR, 'venv', 'Scripts', 'pythonw.exe'); src = os.path.join(PULT_DIR, 'sdpult.py')
+    if not (os.path.isfile(py) and os.path.isfile(src)): return 404, {'error': 'пульт не найден рядом с мостом'}
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ('HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'ALL_PROXY')}
+    subprocess.Popen([py, src], cwd=PULT_DIR, env=env, creationflags=0x00000008 | 0x00000200 | 0x08000000)
+    p(time.strftime('%H:%M:%S'), 'Пульт: открываю окно пульта · с', who)
+    return 200, {'ok': True}
+
+# ---------- 11.12: айпад ↔ ПК вживую — кто где работает (в памяти моста) ----------
+# Каждая Проявка раз в несколько секунд говорит: что открыто, давно ли трогали, есть ли неотправленное.
+# Другая видит это и, если хозяйка перешла к ней, — та досылает правки, а эта подтягивает свежий файл.
+PRES = {'devs': {}, 'lock': __import__('threading').Lock()}
+def presence(body, who):
+    try: j = json.loads((body or b'{}').decode('utf-8') or '{}')
+    except Exception: j = {}
+    now = time.time() * 1000; dev = str(j.get('dev') or '')[:40]
+    with PRES['lock']:
+        D = PRES['devs']
+        for k in [k for k, v in D.items() if now - v['seen'] > 6 * 3600 * 1000]: D.pop(k, None)
+        if dev:
+            d = D.setdefault(dev, {'asks': []})
+            for k in ('label', 'path', 'name', 'dirty', 'local', 'layer', 'view', 'mtime', 'size', 'home'): d[k] = j.get(k)
+            d['seen'] = now; d['input'] = now - max(0, float(j.get('idle') or 0)); d['who'] = who
+            ask, to = j.get('ask'), str(j.get('to') or '')
+            if ask in ('save', 'flush') and to in D and to != dev:
+                D[to]['asks'].append({'what': ask, 'from': dev, 'label': d.get('label') or who, 't': now})
+                p(time.strftime('%H:%M:%S'), 'Связка:', d.get('label') or who, 'просит', D[to].get('label') or to, '— сохранить в облачную папку' if ask == 'save' else '— дослать правки')
+            asks = [a for a in d['asks'] if now - a['t'] < 120000]; d['asks'] = []
+        else: asks = []
+        others = [dict({k: v for k, v in o.items() if k != 'asks'}, dev=k, seen_ago=int(now - o['seen']), input_ago=int(now - o['input']))
+                  for k, o in D.items() if k != dev and now - o['seen'] < 10 * 60 * 1000]
+    return {'others': others, 'asks': asks}
+
 # 07.12: Фотошоп во время заливки разворачивался поверх Проявки. Был свёрнут — держим свёрнутым; забрал фокус — отдаём обратно.
 def _ps_windows():
     import ctypes, ctypes.wintypes as wt
@@ -957,7 +1022,7 @@ class H(BaseHTTPRequestHandler):
             return self.reply(403, json.dumps({'error': 'нужен адрес с ключом моста'}, ensure_ascii=False).encode())
         path = self.path[len(PREFIX):]
         if path == '/bridge/ping':
-            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 3, 'lama': direct_state('lama'), 'psfill': _psf_alive()}, ensure_ascii=False).encode())
+            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 3, 'lama': direct_state('lama'), 'psfill': _psf_alive(), 'pult': 1, 'presence': 1}, ensure_ascii=False).encode())
         if path == '/proyavka/note':  # 03.12: Проявка сообщает о сбое видеочасти — в журнал вместе с видеопамятью
             n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(min(n, 4000)) if n else b''
             try:
@@ -1002,6 +1067,19 @@ class H(BaseHTTPRequestHandler):
                 else: code, r = 404, {'error': 'нет такого'}
             except Exception as e:
                 p('Ideogram — ошибка:', e); code, r = 500, {'error': str(e)}
+            return self.reply(code, json.dumps(r, ensure_ascii=False).encode())
+        if path.startswith('/pult/') or path == '/presence':  # 11.12: лампочки и тумблеры пульта; айпад ↔ ПК вживую
+            n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(min(n, 20000)) if n else b''
+            who = 'этот ПК' if self.client_address[0] in ('127.0.0.1', '::1') else 'iPad'
+            try:
+                u = urllib.parse.urlsplit(path); qq = urllib.parse.parse_qs(u.query)
+                if u.path == '/presence': code, r = 200, presence(body, who)
+                elif u.path == '/pult/state': code, r = 200, pult_state()
+                elif u.path == '/pult/act' and self.command == 'POST': code, r = pult_act((qq.get('what') or [''])[0], (qq.get('on') or [''])[0], who)
+                elif u.path == '/pult/open' and self.command == 'POST': code, r = pult_open(who)
+                else: code, r = 404, {'error': 'нет такого'}
+            except Exception as e:
+                p('Пульт/связка — ошибка:', e); code, r = 500, {'error': str(e)}
             return self.reply(code, json.dumps(r, ensure_ascii=False).encode())
         if path.startswith('/proyavka/subject'):
             n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(n) if n else b''

@@ -47,7 +47,7 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
   d.textContent='Ошибка: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''); document.body&&document.body.appendChild(d); }catch(_){} });
 </script>
 <link rel="stylesheet" href="css/base.css?v=210b752f">
-<link rel="stylesheet" href="css/polish.css?v=3b31ec4a" id="polish">
+<link rel="stylesheet" href="css/polish.css?v=b1625342" id="polish">
 <link rel="stylesheet" href="css/themes.css?v=829d6623" id="themes">
 </head>
 <body>
@@ -65,6 +65,8 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
     <button class="tb" id="bFilt" aria-label="Фильтр" title="Размытие и резкость слоя"><svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5" stroke-dasharray="2 2.2"/></svg>Фильтр</button>
     <button class="tb deskonly" id="bView" aria-label="Просмотр" title="Просмотр: безопасная зона, линейки, навигатор, второй экран"><svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="tbl">Просмотр</span></button>
     <button class="tb" id="docName" aria-label="Мои документы" title="Мои документы"><i class="tpc" id="docPc"></i><span></span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+    <button class="tb" id="bPC" aria-label="Компьютер: лампочки и тумблеры" title="Компьютер"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/></svg><span class="pcd"><i data-k="sd"></i><i data-k="ps"></i><i data-k="ideo"></i></span></button>
+    <button class="tb" id="lkChip" hidden><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5"/><path d="M20 4v4.5h-4.5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.5"/><path d="M4 20v-4.5h4.5"/></svg><span></span><b aria-label="Скрыть">✕</b></button>
     <span class="pill" hidden>
     <button class="tb" id="bDesel" hidden aria-label="Снять выделение (⌘D)" title="Снять выделение"><svg viewBox="0 0 24 24"><path d="M4 7V4h3M10 4h4M17 4h3v3M20 10v1M4 10v4M4 17v3h3M10 20h1"/><path d="m15 15 6 6M21 15l-6 6"/></svg></button>
     </span>
@@ -94,6 +96,8 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
     <div class="vlabel" id="lSize">40</div>
     <div class="vs" id="vsOpac" aria-label="Непрозрачность"><div class="fill"></div><div class="knob"></div></div>
     <div class="vlabel" id="lOpac">100%</div>
+    <button class="tb padonly sdq" id="bSdq2" aria-label="SD-ретушь ×2" title="SD-ретушь ×2 — кусок крупно, чётко (как F2)"><b>SD</b><span>×2</span></button>
+    <button class="tb padonly sdq" id="bSdq1" aria-label="SD-ретушь 1:1" title="SD-ретушь 1:1 — без увеличения (как Shift+F2)"><b>SD</b><span>1:1</span></button>
     <button class="tb" id="bLayers2" aria-label="Слои" style="margin-top:auto"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
   </div>
 
@@ -201,6 +205,7 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
   </div>
 
   <div id="aiedit" hidden><div class="aeh"><b>✦ AI Edit</b><span id="aeVer"></span><button id="aeSmaller" title="Панель мельче">A−</button><button id="aeBigger" title="Панель крупнее">A+</button><button id="aeHints" title="Показать / спрятать подсказки">?</button><button id="aeReload" title="Перечитать плагин с компьютера">⟳</button><button id="aeClose" title="Закрыть панель">✕</button></div><div class="aebox"><iframe id="aeFrame" title="AI Edit"></iframe></div><div class="aegrip" title="Потяни, чтобы изменить высоту"></div></div>
+  <div class="pop" id="pcmenu" hidden></div>
   <div class="pop" id="aimenu" hidden>
     <div class="aih">С выделением</div>
     <button data-a="gen" data-sel="1">✦ Генерация <small>дорисовать по словам</small></button>
@@ -394,20 +399,21 @@ if (typeof self!=='undefined' && typeof window==='undefined'){
 if (typeof module!=='undefined') module.exports={inpaint};
 
 </script>
-<script>const APP_VERSION='2026-12-10 · №223 Ideogram на ПК';</script>
+<script>const APP_VERSION='2026-12-11 · №224 Связка с ПК';</script>
 <script src="js/core.js?v=57934c9f"></script>
 <script src="js/paint.js?v=51b1d8cb"></script>
 <script src="js/filters.js?v=2454c8bb"></script>
-<script src="js/ai.js?v=11e41fc7"></script>
+<script src="js/ai.js?v=f063c236"></script>
 <script src="js/adjust.js?v=f2e626a2"></script>
 <script src="js/retouch.js?v=e03a5fe1"></script>
-<script src="js/layers.js?v=ca967f79"></script>
+<script src="js/layers.js?v=0a60fdf2"></script>
 <script src="js/aiedit.js?v=13802a95"></script>
 <script src="js/puppet.js?v=005a51a1"></script>
 <script src="js/recolor.js?v=5290ed4e"></script>
 <script src="js/ideogram.js"></script>
 <script src="js/docs.js?v=50018b45"></script>
-<script src="js/app.js?v=06b06c01"></script>
+<script src="js/app.js?v=a0fffa16"></script>
+<script src="js/link.js"></script>
 
 <script>
 if ('serviceWorker' in navigator) window.addEventListener('load', ()=>navigator.serviceWorker.register('sw.js').then(r=>{ try{ r.update(); }catch(e){} }).catch(()=>{}));

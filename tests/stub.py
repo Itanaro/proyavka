@@ -16,6 +16,7 @@
   POST /_reset                   — очистить журнал
   POST /_noprompt {on}           — плагин SD Inpaint отдаёт пустой промпт (№182)
   /k/test/ideo/…                 — Ideogram на ПК (№223): код заданий моста, «сервер Ideogram» отдаёт кадр с красной полосой сверху; POST /_ideo0 — выключен
+  /k/test/pult/…, /k/test/presence — пульт Стейбла (лампочки, тумблеры) и «айпад ↔ ПК вживую» (11.12): код моста; POST /_pult0 — пульт закрыт
   /k/test/psfill/…               — гензаливка Фотошопа (№187): код заданий моста + «плагин» закрашивает выделение синим; POST /_psfill0 — Фотошоп закрыт
 """
 import base64, io, json, sys, threading
@@ -28,6 +29,13 @@ _spec = importlib.util.spec_from_file_location('bridge', os.path.join(os.path.di
 BRIDGE = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(BRIDGE)
 BRIDGE.HERE = tempfile.mkdtemp(prefix='pv-cats-'); open(os.path.join(BRIDGE.HERE, 'cats-folder.txt'), 'w').write(os.path.join(BRIDGE.HERE, 'Каты'))
 CATS = {'down': False}
+PULT = {'open': True, 'sd': 'on', 'ps': 'off', 'ideo': 'off'}   # 11.12: the Stable remote on the PC (sdpult) — the bridge's own pult code talks to this
+def _fake_pult(path, post=False, timeout=4):
+    if not PULT['open']: return None
+    m = {'/api/on': ('sd', 'on'), '/api/off': ('sd', 'off'), '/api/ps/on': ('ps', 'on'), '/api/ps/off': ('ps', 'off'), '/api/ideo/on': ('ideo', 'on'), '/api/ideo/off': ('ideo', 'off')}
+    if post and path in m: k, v = m[path]; PULT[k] = v
+    return {'state': PULT['sd'], 'model': 'stub.safetensors', 'vram_used': 8000, 'vram_total': 24564, 'ps': {'state': PULT['ps']}, 'ideo': {'state': PULT['ideo']}}
+BRIDGE.pult_call = _fake_pult
 IDEO = {'on': True}
 def _fake_ideo(method, path, body=None, timeout=10):   # №223: the Ideogram server on the PC — the bridge's own job code talks to this
     if not IDEO['on']: raise ConnectionRefusedError('off')
@@ -112,13 +120,14 @@ class H(BaseHTTPRequestHandler):
         if p.startswith('/k/test/files/'): return self._files()
         if p == '/_log':
             with LOCK: return self._send(200, LOG)
+        if p == '/k/test/pult/state': return self._send(200, BRIDGE.pult_state())   # 11.12
         if p == '/k/test/ideo/ping': return self._send(200, BRIDGE.ideo_ping())   # №223
         if p.startswith('/k/test/ideo/job/'): return self._send(*BRIDGE.ideo_status(p.rsplit('/', 1)[-1]))
         if p == '/k/test/psfill/ping': return self._send(200, {'ps': PS['on'], 'ver': 'stub'})   # №187
         if p.startswith('/k/test/psfill/job/'):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             code, r = BRIDGE.psf_status(p.rsplit('/', 1)[-1], int((q.get('since') or ['0'])[0])); r['ps'] = PS['on']; return self._send(code, r)
-        if p == '/k/test/bridge/ping': return self._send(200, {'ok': True, 'host': 'stub', 'ml': False, 'cats': 3})
+        if p == '/k/test/bridge/ping': return self._send(200, {'ok': True, 'host': 'stub', 'ml': False, 'cats': 3, 'pult': 1, 'presence': 1})
         if p == '/k/test/proyavka/sdpreset': return self._send(200, {'prompt': '', 'neg': ''} if SD['noprompt'] else {'prompt': 'STUBPROMPT smooth skin', 'neg': 'stub neg'})
         if p == '/k/test/sdapi/v1/sd-models': return self._send(502 if SD['down'] else 200, [{'title': 'stub.safetensors'}] if not SD['down'] else {'error': 'Automatic1111 не запущен на компьютере'})
         if p == '/k/test/sdapi/v1/progress': return self._send(200, {'progress': 0.5, 'state': {'sampling_step': 30, 'sampling_steps': 60, 'job_count': 1}})
@@ -153,6 +162,16 @@ class H(BaseHTTPRequestHandler):
             if p == '/k/test/ideo/job': return self._send(*BRIDGE.ideo_new(raw, 'test'))
             if p.startswith('/k/test/ideo/cancel/'): return self._send(200, {'ok': True})
             return self._send(404, {})
+        if self.path.startswith('/k/test/pult/') or self.path.startswith('/k/test/presence'):   # 11.12: pult toggles; iPad ↔ PC presence
+            n = int(self.headers.get('Content-Length') or 0); raw = self.rfile.read(n) if n else b''; u = urllib.parse.urlsplit(self.path); q = urllib.parse.parse_qs(u.query)
+            if u.path == '/k/test/presence': return self._send(200, BRIDGE.presence(raw, 'test'))
+            if u.path == '/k/test/pult/act': return self._send(*BRIDGE.pult_act((q.get('what') or [''])[0], (q.get('on') or [''])[0], 'test'))
+            if u.path == '/k/test/pult/open': PULT['open'] = True; return self._send(200, {'ok': True})
+            return self._send(404, {})
+        if self.path.startswith('/_pult'):
+            PULT['open'] = self.path.endswith('1')
+            if PULT['open']: PULT.update(sd='on', ps='off', ideo='off')   # /_pult1 — a fresh remote: Stable on, the rest off
+            return self._send(200, {'ok': True})
         if self.path.startswith('/_ideo'): IDEO['on'] = self.path.endswith('1'); return self._send(200, {'ok': True})
         if self.path.startswith('/_psfill'): PS['on'] = self.path.endswith('1'); BRIDGE.PSF['seen'] = 0; return self._send(200, {'ok': True})
         n = int(self.headers.get('Content-Length') or 0)

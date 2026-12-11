@@ -1005,7 +1005,7 @@ function openPickerAt(el){ // the same colour picker, opened next to the control
   const r=el.getBoundingClientRect(), a=$('#app').getBoundingClientRect(), pw=p.offsetWidth, ph=p.offsetHeight;
   let top=r.top-a.top-ph-8; if (top<8) top=Math.min(a.height-ph-8, r.bottom-a.top+8);
   p.style.right='auto'; p.style.left=clamp(r.left-a.left+r.width/2-pw/2, 8, a.width-pw-8)+'px'; p.style.top=top+'px'; }
-function closePops(except){ for(const id of ['menu','aimenu','imgmenu','filtmenu','viewmenu','lyCtx','picker','flyout']) if(id!==except) $('#'+id).hidden=true; if (except!=='blendPop' && typeof blendPopClose==='function') blendPopClose(); }
+function closePops(except){ for(const id of ['menu','aimenu','imgmenu','filtmenu','viewmenu','lyCtx','picker','flyout','pcmenu']) if(id!==except) $('#'+id).hidden=true; if (except!=='blendPop' && typeof blendPopClose==='function') blendPopClose(); }
 $('#bMenu').onclick=e=>{ e.stopPropagation(); closePops('menu'); $('#menu').hidden=!$('#menu').hidden; };
 $('#bAI').onclick=e=>{ e.stopPropagation(); closePops('aimenu'); const m=$('#aimenu'); if (!m.hidden){ m.hidden=true; return; }
   m.querySelectorAll('[data-sel]').forEach(b=>{ b.disabled=!sel; });
@@ -1014,7 +1014,7 @@ $('#bAI').onclick=e=>{ e.stopPropagation(); closePops('aimenu'); const m=$('#aim
   const r=$('#bAI').getBoundingClientRect(); m.style.left=Math.round(r.left)+'px'; m.hidden=false; };
 document.querySelectorAll('#aimenu [data-a]').forEach(b=>b.onclick=()=>{ closePops(); const a=b.dataset.a; if (!doc) return; if (a!=='set' && !settle()) return; // №189: whatever is open is applied
   ({gen:()=>genOpen(), sd:()=>genOpen('sd'), sdq:()=>sdQuick(), sdq2:()=>sdQuick({x1:true}), sketch:sketchRender, lift:objLift, ai:()=>inpaintFromSel(), fit:fitIntoScene, expand:expandDialog, detail:()=>cropOpen({detail:true}), critic:artDirector, words:wedOpen, recolor:rcOpen, ideo:idOpen, aiedit:()=>{ if ($('#aiedit').hidden) aeOpen(); else aeClose(); }, rmbg:rmbgOpen, pose:poseRefOpen, set:genSettings})[a](); });
-document.addEventListener('pointerdown',e=>{ if(!e.target.closest('.pop,#swatch,#bMenu,#bAI,#bImg,#bFilt,#bView,.tgm,.pickHere,#lyMore,#lyMask,#lyBlendBtn')) closePops(); },true);
+document.addEventListener('pointerdown',e=>{ if(!e.target.closest('.pop,#swatch,#bMenu,#bAI,#bPC,#lkChip,#bImg,#bFilt,#bView,.tgm,.pickHere,#lyMore,#lyMask,#lyBlendBtn')) closePops(); },true);
 document.addEventListener('pointerdown',e=>{ const a=document.activeElement; if (a && a.matches && a.matches('input,textarea') && !e.target.closest('input,textarea,select,label,.dlg') && (e.target.closest('#stage canvas,.ly,#layers') || e.target.tagName==='CANVAS')) a.blur(); },true);
 document.addEventListener('keydown',e=>{ if (e.key==='Escape' && !$('#lyCtx').hidden) $('#lyCtx').hidden=true; });
 $('#bImg').onclick=e=>{ e.stopPropagation(); closePops('imgmenu'); const m=$('#imgmenu'); if (!m.hidden){ m.hidden=true; return; }

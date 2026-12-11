@@ -702,7 +702,7 @@ document.addEventListener('keyup', e=>{
   if (e.getModifierState && capsOn!==e.getModifierState('CapsLock')){ capsOn=e.getModifierState('CapsLock'); updateCursor(); }
   if (e.key===' '){ spaceDown=false; updateCursor(); }
   if (e.key==='Alt'){ altDown=false; updateCursor(); rectMods(); renderOverlay(); selShy(false); lyAlt(false); }
-  if (e.key==='Control'){ ctrlDown=false; updateCursor(); requestOverlay(); }
+  if (e.key==='Control' || (!IS_DESK && e.key==='Meta')){ ctrlDown=false; updateCursor(); requestOverlay(); }
 });
 window.addEventListener('blur', ()=>{ spaceDown=altDown=shiftDown=ctrlDown=hHeld=zHeld=rHeld=false; selShy(false); lyAlt(false); panDrag=zoomDrag=rotDrag=null; updateCursor(); });
 function toolUp(e){
@@ -1128,7 +1128,7 @@ document.addEventListener('keydown', e=>{
   if (e.getModifierState){ const c=e.getModifierState('CapsLock'); if (c!==capsOn){ capsOn=c; updateCursor(); } }
   if (e.key===' '){ e.preventDefault(); if(!spaceDown){ spaceDown=true; updateCursor(); } return; }
   if (e.key==='Alt'){ e.preventDefault(); altDown=true; updateCursor(); rectMods(); renderOverlay(); if (sel) selShy(true); lyAlt(true); return; }
-  if (e.key==='Control'){ if (!ctrlDown){ ctrlDown=true; updateCursor(); requestOverlay(); } return; }
+  if (e.key==='Control' || (!IS_DESK && e.key==='Meta')){ if (!ctrlDown){ ctrlDown=true; updateCursor(); requestOverlay(); } return; }
   if (e.key==='Shift'){ if (!shiftDown){ shiftDown=true; updateCursor(); rectMods(true); if (sel) selShy(true); } return; }
   const k=e.key.toLowerCase(), mod=e.metaKey||e.ctrlKey, C=e.code||'';
   const L = C.startsWith('Key') ? C.slice(3).toLowerCase() : C.startsWith('Digit') ? C.slice(5) : C.startsWith('Numpad') && /\d$/.test(C) ? C.slice(-1) : k;

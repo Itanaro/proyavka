@@ -543,6 +543,10 @@ async function genGo(){
 /* №187 «Через Фотошоп»: родная генеративная заливка Фотошопа на ПК. Кусок кадра в полном размере + выделение уходят в мост,
    плагин «Заливка для Проявки» в открытом Фотошопе делает Generative Fill (модель — как в её последней ручной заливке)
    и отдаёт картинку обратно; ложится так же, как облачная — слоем с маской выделения. Кредиты — её Adobe. */
+// №224: the frame goes to the PC as a Photoshop-grade JPEG (4:4:4, q97) instead of PNG — 5–8× lighter through the tunnel from the iPad;
+// only the selection is taken back from Photoshop's answer, so the frame's own pixels never come back from it
+async function jpegDataURL(c){ try{ const b=await jpegBlob(c); return await new Promise((res,rej)=>{ const f=new FileReader(); f.onload=()=>res(f.result); f.onerror=rej; f.readAsDataURL(b); }); }
+  catch(e){ console.warn('jpegDataURL → png', e); return dataURL(c,'image/png'); } }
 const psErr=e=>{ const m=/"error":\s*"([^"]+)"/.exec(e && e.message || ''); return m ? m[1] : e && e.message || String(e); };
 async function psFill(g, P){
   const words=genWords(g); let id=null;
@@ -554,7 +558,7 @@ async function psFill(g, P){
   const m=mk(w,h), mx=ctx2(m); mx.imageSmoothingQuality='high'; mx.drawImage(g.selMask||sel.mask,0,0,w,h); // the selection's own alpha — the bridge reads it as the mask
   const rect=[Math.floor(P.r.x*k), Math.floor(P.r.y*k), Math.max(1,Math.round(P.r.w*k)), Math.max(1,Math.round(P.r.h*k))];
   try{
-    const j=await (await sdFetch('/psfill/job',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({img:dataURL(img,'image/png'), mask:dataURL(m,'image/png'), prompt:words, rect, who:IS_DESK?'ПК':'iPad'})},120000)).json();
+    const j=await (await sdFetch('/psfill/job',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({img:await jpegDataURL(img), mask:dataURL(m,'image/png'), prompt:words, rect, who:IS_DESK?'ПК':'iPad'})},120000)).json();
     id=j.id; let since=0, last='';
     const t0=Date.now();
     for (;;){
@@ -1095,7 +1099,7 @@ async function bridgePick(force){
   if (BR.busy) return BR.busy; if (!force && Date.now()-BR.at<20000) return BR.base;
   BR.busy=(async()=>{ const cand=[BR.local, clean(genCfg.sdUrl), clean(genCfg.sdRemote)].filter((u,i,a)=>u && a.indexOf(u)===i); let got='';
     for (const u of cand){ try{ const ctl=new AbortController(), T=setTimeout(()=>ctl.abort(),2500); const j=await (await fetch(u+'/bridge/ping',{signal:ctl.signal, cache:'no-store'})).json(); clearTimeout(T);
-        if (j && j.ok){ got=u; BR.cats=j.cats|0; if (j.remote && clean(j.remote)!==clean(genCfg.sdRemote)){ genCfg.sdRemote=clean(j.remote); genSave(); toast('Запомнила адрес компьютера для связи из любой сети (Tailscale)',3000); } break; } }catch(e){} }
+        if (j && j.ok){ got=u; BR.cats=j.cats|0; BR.pult=j.pult|0; BR.pres=j.presence|0; if (j.remote && clean(j.remote)!==clean(genCfg.sdRemote)){ genCfg.sdRemote=clean(j.remote); genSave(); toast('Запомнила адрес компьютера для связи из любой сети (Tailscale)',3000); } break; } }catch(e){} }
     if (got!==BR.base){ const prev=BR.base; BR.base=got; if (got && prev!==undefined && BR.at) toast(got===clean(genCfg.sdRemote) && got!==clean(genCfg.sdUrl) ? 'Компьютер на связи через Tailscale' : 'Компьютер на связи по домашней сети',1800); if (typeof CLOUD!=='undefined') CLOUD.via=null; if (typeof PC!=='undefined'){ PC.alive=null; PC.failAt=0; } }
     BR.at=Date.now(); BR.busy=null; try{ catsStatusPaint(); }catch(_){} return got; })();
   return BR.busy; }

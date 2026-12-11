@@ -100,7 +100,7 @@ async function idGo(){
   const t0=Date.now(), label=idLabel();
   try{
     const img=idFrame();
-    const r=await sdFetch('/ideo/job',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({img:dataURL(img,'image/jpeg',0.95), prompt, snapback:I.snap, seed:Math.floor(Math.random()*2147483647)})},120000);
+    const r=await sdFetch('/ideo/job',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({img:await jpegDataURL(img), prompt, snapback:I.snap, seed:Math.floor(Math.random()*2147483647)})},120000);
     const j=await r.json(); if (!r.ok || !j.id) throw new Error(j.error||('мост ответил '+r.status));
     I.job=j.id; let res=null;
     for (;;){
