@@ -11,7 +11,7 @@
 import hashlib, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REF = re.compile(r'((?:src|href)=")((?:js|css)/[\w.-]+\.(?:js|css))\?v=([0-9a-z]+)(")')
+REF = re.compile(r'((?:src|href)=")((?:js|css)/[\w.-]+\.(?:js|css))(?:\?v=([0-9a-z]+))?(")')  # 11.12: и без метки — новый файл тоже получает метку
 
 def digest(path):
     return hashlib.sha1(open(os.path.join(ROOT, path), 'rb').read()).hexdigest()[:8]
