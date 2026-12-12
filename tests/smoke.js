@@ -1601,12 +1601,12 @@ const steps = [
         applySelPoly([[0, 0], [400, 0], [400, 400], [0, 400]]); b.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true }));
         r.inv = !!L.mask && a(200, 200) === 0 && a(800, 800) === 255 && !sel; L.mask = null;
         b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await new Promise(res => setTimeout(res, 700));
-        b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); b.click(); r.long = !!L.mask && a(10, 10) === 0 && $('#lyCtx').hidden;
+        b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); b.click(); r.long = IS_DESK ? (!!L.mask && a(10, 10) === 255) : (!!L.mask && a(10, 10) === 0 && $('#lyCtx').hidden);
         L.mask = null; b.click(); r.white = !!L.mask && a(10, 10) === 255;
         L.mask = null; doc.editMask = false; doc.active = doc.layers.indexOf(L); deleteLayer(); return r; });
       check(r.black && r.undo, 'Alt+клик не дал чёрную маску или отмена её не убрала');
       check(r.inv, 'с выделением маска не инвертированная (выделенное должно скрыться)');
-      check(r.long, 'долгое нажатие не дало чёрную маску (или открыло меню)');
+      check(r.long, 'долгое нажатие: на iPad — чёрная маска, на ПК — обычный клик, белая (№233)');
       check(r.white, 'обычный клик должен давать белую маску');
   }},
 

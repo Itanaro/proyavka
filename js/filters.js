@@ -972,7 +972,7 @@ function filtBuild(){
       if (P){ b.textContent=P.name; b.title='«'+P.name+'» — нажми, чтобы применить; '+(IS_DESK?'правый клик':'удержание')+' — перезаписать, переименовать, удалить'; if (f.preset===i) b.className='on'; }
       else { b.textContent='＋'; b.className='empty'; b.title='Пустая ячейка '+(i+1)+' — сохранить сюда текущие настройки'; }
       let hold=null, held=false;
-      b.addEventListener('pointerdown', e=>{ if (e.pointerType==='mouse') return; held=false; clearTimeout(hold); hold=setTimeout(()=>{ held=true; softPresetMenu(i); }, 500); });
+      b.addEventListener('pointerdown', e=>{ if (e.pointerType==='mouse' || IS_DESK) return; held=false; /* №233 on PC a pen pressed a little longer must not open the menu — there it is the right click */ clearTimeout(hold); hold=setTimeout(()=>{ held=true; softPresetMenu(i); }, 500); });
       for (const ev of ['pointerup','pointercancel','pointerleave']) b.addEventListener(ev, ()=>clearTimeout(hold));
       b.addEventListener('contextmenu', e=>{ e.preventDefault(); if (e.pointerType && e.pointerType!=='mouse') return; softPresetMenu(i); });
       b.onclick=()=>{ if (held){ held=false; return; } P ? softPresetLoad(i) : softPresetSave(i, true); };

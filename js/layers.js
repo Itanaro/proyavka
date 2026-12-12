@@ -722,7 +722,7 @@ $('#lyDup').onclick=dupLayer; $('#lyDel').onclick=deleteLayer; $('#lyMore').oncl
 $('#lyMerge').onclick=mergeDown; 
 /* №192 Alt+click (PC) or a long press (iPad) on «+ Маска» — the mask comes black, like Photoshop */
 { const b=$('#lyMask'); let t=0, fired=false; const stop=()=>{ clearTimeout(t); t=0; };
-  b.addEventListener('pointerdown',()=>{ fired=false; stop(); if (!doc || AL().mask) return; t=setTimeout(()=>{ t=0; if (!AL().mask){ fired=true; toggleMask(true); try{navigator.vibrate&&navigator.vibrate(15);}catch(e){} } },550); });
+  b.addEventListener('pointerdown',()=>{ fired=false; stop(); if (!doc || AL().mask || IS_DESK) return; /* №233 PC: Alt+click; a slow pen tap must not make a black mask */ t=setTimeout(()=>{ t=0; if (!AL().mask){ fired=true; toggleMask(true); try{navigator.vibrate&&navigator.vibrate(15);}catch(e){} } },550); });
   for (const ev of ['pointerup','pointerleave','pointercancel']) b.addEventListener(ev,stop);
   b.addEventListener('contextmenu',e=>{ if (fired||t) e.preventDefault(); });
   b._lpFired=()=>{ const f=fired; fired=false; return f; };
