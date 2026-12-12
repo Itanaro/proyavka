@@ -1031,6 +1031,18 @@ const steps = [
       check(r.four === 4, 'кнопка не добавилась'); check(r.back === 'rect,lasso,sdq', 'кнопка не убралась: ' + r.back); check(r.swap === 'liquify', 'значок не заменился');
   }},
 
+  { name: '№232 Островок: кнопки нажимаются пером (с проскальзыванием) и мышью — ровно один раз', desk: true, run: async page => {
+      const at = await page.evaluate(() => { window.__isl = { on: island.on, runs: [], f: islandRun }; island.on = true; islandBuild(); islandRun = k => __isl.runs.push(k);
+        const b = document.querySelectorAll('#island .ib')[1], r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+      const s = await page.context().newCDPSession(page), ev = (type, x, y, o = {}) => s.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, pointerType: 'pen', ...o });
+      await ev('mouseMoved', at.x, at.y, { button: 'none' }); await ev('mousePressed', at.x, at.y, { buttons: 1, force: 0.5 });
+      await ev('mouseMoved', at.x + 7, at.y + 9, { buttons: 1, force: 0.6 }); await ev('mouseMoved', at.x + 11, at.y + 12, { buttons: 1, force: 0.6 }); await ev('mouseReleased', at.x + 11, at.y + 12, { buttons: 0 });
+      await page.waitForTimeout(150); const pen = await page.evaluate(() => __isl.runs.length);
+      await page.waitForTimeout(750); await page.mouse.click(at.x, at.y); await page.waitForTimeout(150); const mouse = await page.evaluate(() => __isl.runs.length);
+      await page.evaluate(() => { islandRun = __isl.f; island.on = __isl.on; islandBuild(); });
+      check(pen === 1, 'перо с проскальзыванием 15 px нажало ' + pen + ' раз(а), а надо 1'); check(mouse === 2, 'мышь нажала ' + (mouse - pen) + ' раз(а), а надо 1');
+  }},
+
   { name: 'Островок: значок «Резкость · экшен» в плитках, нажатие — группа «Резкость»', run: async page => {
       const r = await page.evaluate(async () => { const out = {};
         islandMenu(2, 300, 300); const tile = [...document.querySelectorAll('#lyCtx .igrid .it')].find(b => (b.title || '').startsWith('Резкость · экшен'));

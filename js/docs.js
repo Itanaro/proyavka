@@ -1628,18 +1628,24 @@ function islandMenu(i, cx, cy){ // №114: a grid of tiles with icons; add / rem
   row('Спрятать островок', ()=>{ island.on=false; islandSave(); islandBuild(); toast('Островок спрятан — вернуть: кнопка с капсулой вверху справа',2600); });
   closePops('lyCtx'); m.hidden=false; const rr=m.getBoundingClientRect(); m.style.left=Math.max(8, Math.min(cx, innerWidth-rr.width-8))+'px'; m.style.top=Math.max(8, Math.min(cy-rr.height/2, innerHeight-rr.height-8))+'px'; }
 function islandWire(el){
-  let d=null, hold=null, lastTap=0;
+  let d=null, hold=null, lastTap=0, lastRun=0;
+  // №232 a pen tap slips a few pixels (on a Wacom 8 px is under a millimetre): moving only cancels the hold-menu, the button still
+  // fires if the pen comes up over it, like a native button. A click without our pointerup (pen driver / Safari lost it) fires too
+  const fire=b=>{ lastRun=Date.now(); islandRun(b.dataset.k); };
+  el.addEventListener('click', e=>{ const b=e.target.closest('.ib'); if (!b || hold || Date.now()-lastRun<700 || e.button>0) return; fire(b); });
   el.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); const b=e.target.closest('.ib'); if (b) islandMenu(b.dataset.i, e.clientX, e.clientY); });
   el.addEventListener('pointerdown', e=>{ e.stopPropagation(); if (e.button>0) return; const b=e.target.closest('.ib'), g=e.target.closest('.grip');
     if (b){ hold={id:e.pointerId, b, x:e.clientX, y:e.clientY, fired:false, T:setTimeout(()=>{ if (hold){ hold.fired=true; islandMenu(b.dataset.i, hold.x, hold.y); } }, 520)}; return; }
     if (!g) return; const r=el.getBoundingClientRect(), st=$('#stage').getBoundingClientRect();
     d={id:e.pointerId, dx:e.clientX-r.left, dy:e.clientY-r.top, st, moved:false, x0:e.clientX, y0:e.clientY}; try{ el.setPointerCapture(e.pointerId); }catch(_){} e.preventDefault(); });
   el.addEventListener('pointermove', e=>{
-    if (hold && e.pointerId===hold.id && Math.hypot(e.clientX-hold.x, e.clientY-hold.y)>8){ clearTimeout(hold.T); hold=null; }
+    if (hold && e.pointerId===hold.id && !hold.moved && Math.hypot(e.clientX-hold.x, e.clientY-hold.y)>(e.pointerType==='mouse'?8:16)){ clearTimeout(hold.T); hold.moved=true; }
     if (!d || e.pointerId!==d.id) return; if (!d.moved && Math.hypot(e.clientX-d.x0, e.clientY-d.y0)<3) return; d.moved=true; el.classList.add('drag');
     const x=e.clientX-d.st.left-d.dx, y=e.clientY-d.st.top-d.dy; island.x=x/d.st.width; island.y=y/d.st.height; islandPlace(); });
   const up=e=>{
-    if (hold && e.pointerId===hold.id){ clearTimeout(hold.T); const h=hold; hold=null; if (!h.fired && e.type==='pointerup') islandRun(h.b.dataset.k); return; }
+    if (hold && e.pointerId===hold.id){ clearTimeout(hold.T); const h=hold; hold=null; if (h.fired){ lastRun=Date.now(); return; }
+      const over=document.elementFromPoint(e.clientX, e.clientY), ob=over && over.closest && over.closest('.ib');
+      if (e.type==='pointerup' && (ob===h.b || !h.moved)) fire(h.b); return; }
     if (!d || e.pointerId!==d.id) return; const moved=d.moved; d=null; el.classList.remove('drag');
     if (moved){ islandSave(); return; } const now=Date.now(); if (now-lastTap<380){ island.v=!island.v; islandSave(); islandBuild(); lastTap=0; } else lastTap=now; };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); }
