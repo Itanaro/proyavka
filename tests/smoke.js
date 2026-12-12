@@ -1871,8 +1871,8 @@ const steps = [
         filt.t.size = 0.6; filtPreview(); out.size = stat(filt.prev, 50, 50, W, H).sd > 20; filt.t.size = 0; filtPreview();
         const prevCopy = mk(doc.w, doc.h); ctx2(prevCopy).drawImage(filt.prev, 0, 0);
         const pd = ctx2(prevCopy, { willReadFrequently: true }).getImageData(50, 50, 30, 30).data.join();
-        const u0 = undoStack.length; await filtApply(); await nextFrame();
-        out.applied = !filt && undoStack.length === u0 + 1 && A.ctx.getImageData(50, 50, 30, 30).data.join() === pd; // the preview is the result
+        const top0 = undoStack[undoStack.length - 1]; await filtApply(); await nextFrame(); // the history is capped (80 steps / memory): after a long run its length stays put, so look at the top step
+        out.applied = !filt && undoStack[undoStack.length - 1] !== top0 && A.ctx.getImageData(50, 50, 30, 30).data.join() === pd; // the preview is the result
         out.alphaKept = A.ctx.getImageData(10, 10, 1, 1).data[3] === 0 && stat(A.canvas, 50, 50, W, H).a;
         out.remembered = JSON.parse(localStorage.getItem('proyavka.noise')).dist === 'g';
         undo(); out.undo = stat(A.canvas, 50, 50, W, H).sd === 0;
@@ -1890,9 +1890,9 @@ const steps = [
         filtClose(); out.sepCancel = doc.layers.length === nL && !doc.layers.includes(T) && AL() === A;
         filtOpen('noise'); await nextFrame(); out.sepRemembered = !filt.t.sep; // not applied — the choice is not kept
         [...$('#filtbar').querySelectorAll('.seg button')].find(b => b.textContent === 'Отдельным слоем').click(); await nextFrame();
-        const uS = undoStack.length; await filtApply(); await nextFrame();
+        const uS = undoStack[undoStack.length - 1]; await filtApply(); await nextFrame();
         const N = doc.layers[doc.layers.indexOf(A) + 1];
-        out.sepApply = doc.layers.length === nL + 1 && N && N.name === 'Шум' && N.blend === 'overlay' && N.clip && AL() === N && undoStack.length === uS + 1 && stat(A.canvas, 50, 50, W, H).sd === 0 && Math.abs(stat(N.canvas, 50, 50, W, H).m - 128) < 4;
+        out.sepApply = doc.layers.length === nL + 1 && N && N.name === 'Шум' && N.blend === 'overlay' && N.clip && AL() === N && undoStack[undoStack.length - 1] !== uS && stat(A.canvas, 50, 50, W, H).sd === 0 && Math.abs(stat(N.canvas, 50, 50, W, H).m - 128) < 4;
         undo(); out.sepUndo = doc.layers.length === nL && !doc.layers.includes(N);
         doc.active = doc.layers.indexOf(A); try { localStorage.removeItem('proyavka.noise'); } catch (_) {}
         // №178 the tool window stands next to the open AI Edit panel, and goes back when it closes
@@ -1931,6 +1931,28 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Пресеты софт-фокуса: не так — ' + k);
   }},
 
+  { name: '№230: пресеты Софт-фокуса общие для айпада и ПК (через мост)', run: async page => {
+      const r = await page.evaluate(async stub => {
+        const out = {}, B = stub + '/k/test', keep = [genCfg.sdUrl, BR.base, BR.at, BR.prefs], n0 = doc.layers.length, act0 = doc.active;
+        const A = newLayer('Т·синх'); A.ctx.fillStyle = '#555'; A.ctx.fillRect(0, 0, doc.w, doc.h); insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); layersChanged();
+        try {
+          genCfg.sdUrl = B; BR.base = B; BR.at = Date.now(); BR.prefs = 1;
+          // «the other device» saved a newer set on the PC
+          const T = Date.now() + 1e7; await fetch(B + '/prefs/softpresets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: T, v: [null, { name: 'С айпада', v: { temp: 0.95 } }, null, null, null] }) });
+          localStorage.setItem('proyavka.softPresets', JSON.stringify([{ name: 'Старый', v: {} }, null, null, null, null])); localStorage.setItem('proyavka.softPresetsT', '5');
+          filtOpen('soft'); await nextFrame(); await softSync(); await nextFrame();
+          const names = () => [...$('#filtbar').querySelectorAll('.sfpre button')].map(b => b.textContent);
+          out.pulled = names()[1] === 'С айпада' && names()[0] === '＋' && +localStorage.getItem('proyavka.softPresetsT') === T;
+          // a save here goes up to the PC
+          filt.t.temp = 0.1; await softPresetSave(3, false);
+          let rem = {}; for (let k = 0; k < 60; k++) { rem = await (await fetch(B + '/prefs/softpresets')).json(); if (rem.v && rem.v[3]) break; await new Promise(r => setTimeout(r, 50)); } // the push goes after the sync that is already running
+          out.pushed = rem.v && rem.v[3] && rem.v[3].v.temp === 0.1 && rem.v[1].name === 'С айпада' && rem.t > T - 1e7;
+          filtClose();
+        } finally { genCfg.sdUrl = keep[0]; BR.base = keep[1]; BR.at = keep[2]; BR.prefs = keep[3]; try { localStorage.removeItem('proyavka.softPresets'); localStorage.removeItem('proyavka.softPresetsT'); } catch (_) {} }
+        doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.min(act0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; }, STUB);
+      for (const [k, v] of Object.entries(r)) check(v, 'Общие пресеты: не так — ' + k);
+  }},
+
   { name: '№191: Фильтры → Софт-фокус (мягкость, сияние, температура)', run: async page => {
       const r = await page.evaluate(async () => {
         const out = {}, n0 = doc.layers.length, act0 = doc.active, sel0 = sel;
@@ -1958,8 +1980,8 @@ const steps = [
           veDown(h, sp(doc.w / 2, doc.h / 2)); veMove(sp(doc.w / 2 + doc.w * 0.1, doc.h / 2)); veUp(); out.veMoved = Math.abs(filt.t.ve.cx - 0.6) < 0.01;
           veDown(hh, sp(doc.w * 0.8, doc.h / 2)); veMove(sp(doc.w * 0.6 + doc.w * 0.2, doc.h / 2)); veUp(); out.veWidth = Math.abs(filt.t.ve.a - 0.2) < 0.01; }
         filt.t.vig = 0; filt.t.ve = { cx: 0.5, cy: 0.5, a: 0.2, b: 0.24 };
-        filt.t.temp = 0.8; const u0 = undoStack.length; await filtApply(); await nextFrame();
-        const a = px(A.canvas, 30, 30); out.applied = !filt && undoStack.length === u0 + 1 && a[0] > a[2] + 3;
+        filt.t.temp = 0.8; const top0 = undoStack[undoStack.length - 1]; await filtApply(); await nextFrame();
+        const a = px(A.canvas, 30, 30); out.applied = !filt && undoStack[undoStack.length - 1] !== top0 && a[0] > a[2] + 3;
         out.remembered = JSON.parse(localStorage.getItem('proyavka.soft')).temp === 0.8;
         undo(); const b = px(A.canvas, 30, 30); out.undo = b[0] === 64 && b[2] === 64;
         filtOpen('soft'); await nextFrame(); out.reopened = filt.t.temp === 0.8;

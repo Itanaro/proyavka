@@ -806,7 +806,18 @@ const SOFT_KEYS=['amt','r','glow','temp','tint','sat','vig'];
    right click / long press — overwrite with the current, rename, delete. */
 const SOFT_PRESETS=5;
 function softPresetsGet(){ let a=null; try{ a=JSON.parse(localStorage.getItem('proyavka.softPresets')||'null'); }catch(_){} a=Array.isArray(a)?a.slice(0,SOFT_PRESETS):[]; while (a.length<SOFT_PRESETS) a.push(null); return a; }
-function softPresetsPut(a){ try{ localStorage.setItem('proyavka.softPresets', JSON.stringify(a)); return true; }catch(_){ toast('Не получилось сохранить пресет — память браузера занята'); return false; } }
+function softPresetsPut(a, t){ try{ localStorage.setItem('proyavka.softPresets', JSON.stringify(a)); localStorage.setItem('proyavka.softPresetsT', String(t||Math.max(Date.now(), (+localStorage.getItem('proyavka.softPresetsT')||0)+1))); }catch(_){ /* a change is always newer than what was last seen, even if the iPad's clock is behind the PC's */ toast('Не получилось сохранить пресет — память браузера занята'); return false; }
+  if (!t) softSync(); return true; }
+/* №230 the presets are shared by the iPad and the PC through the bridge (/prefs/softpresets): the newer set wins as a whole.
+   Pulled when «Софт-фокус» opens, pushed after every change; without the PC each device keeps working with its own copy. */
+let softSyncing=null, softSyncAgain=false;
+function softSync(){ if (softSyncing){ softSyncAgain=true; return softSyncing; } if ( typeof sdBase!=='function' || !sdBase() || !(BR.prefs|0)) return softSyncing; softSyncing=(async()=>{
+  try{ const a=softPresetsGet(); let lt=+localStorage.getItem('proyavka.softPresetsT')||0; if (!lt && a.some(Boolean)) lt=1; // presets made before №230 still go up
+    const r=await (await sdFetch('/prefs/softpresets',{},6000)).json(), rt=+r.t||0;
+    if (rt>lt && Array.isArray(r.v)){ softPresetsPut(r.v.slice(0,SOFT_PRESETS), rt); if (filt && filt.kind==='soft') filtBuild(); }
+    else if (lt>rt) await sdFetch('/prefs/softpresets',{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({v:a, t:lt})},8000);
+  }catch(e){ console.warn('soft presets sync', e); }
+  finally{ softSyncing=null; if (softSyncAgain){ softSyncAgain=false; softSync(); } } })(); return softSyncing; }
 const softSnap = t => { const v={ve:Object.assign({},t.ve)}; for (const k of SOFT_KEYS) v[k]=t[k]; return v; };
 async function softPresetSave(i, ask){ const f=filt; if (!f || f.kind!=='soft') return; const a=softPresetsGet(), old=a[i];
   let name = old ? old.name : 'Пресет '+(i+1);
@@ -910,6 +921,7 @@ function filtOpen(kind){
     if (filt.t.sep) noiseSepOn(filt);
     if (useSel){ filt.maskC=mk(box.w,box.h); ctx2(filt.maskC).drawImage(sel.mask,-box.x,-box.y); }
     filtBuild(); $('#filtbar').hidden=false; filtPreview(); updateSelBar(); return; }
+  if (kind==='soft') softSync();
   if (kind==='soft') try{ const o=JSON.parse(localStorage.getItem('proyavka.soft')||'null'); if (o){ for (const k of SOFT_KEYS) if (typeof o[k]==='number') filt.t[k]=o[k]; if (o.ve && typeof o.ve.a==='number') filt.t.ve=Object.assign({}, filt.t.ve, o.ve); } }catch(_){}
   const G=FILT_GPU && fglGet(), gpu=G && !G.soft, pk=Math.min(1,(gpu && IS_DESK ? 2048 : 1200)/Math.max(box.w,box.h)); filt.pk=pk; /* №218 on the PC's video card the live preview is sharper */ filt.pw=Math.max(1,Math.round(box.w*pk)); filt.ph=Math.max(1,Math.round(box.h*pk));
   const pc=mk(filt.pw,filt.ph), px=ctx2(pc,{willReadFrequently:true}); px.imageSmoothingQuality='high'; px.drawImage(L.canvas,box.x,box.y,box.w,box.h,0,0,filt.pw,filt.ph);

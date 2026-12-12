@@ -779,6 +779,24 @@ def _psf_add(j, raw, x, y, w, h, comp, tw=0, th=0):
 # Мост сам ничего не включает: он только передаёт нажатие тумблера в Проявке пульту на этом ПК (её рука, как щелчок в пульте).
 PULT_DIR = os.path.join(os.path.dirname(HERE), 'sd-pult')
 PULT_PORT = 7867
+PREFS_DIR = os.path.join(HERE, 'prefs')
+def prefs_api(name, method, body):  # 12.12: one JSON per name; the newer write (by its t) wins as a whole
+    if not _re.fullmatch(r'[a-z0-9_-]{1,40}', name or ''): return 400, {'error': 'bad name'}
+    fp = os.path.join(PREFS_DIR, name + '.json'); cur = {'v': None, 't': 0}
+    try:
+        with open(fp, encoding='utf-8') as fh: cur = json.load(fh)
+    except Exception: pass
+    if method == 'POST':
+        try:
+            j = json.loads(body.decode('utf-8') or '{}'); t = float(j.get('t') or 0)
+            if t > float(cur.get('t') or 0):
+                cur = {'v': j.get('v'), 't': t}; os.makedirs(PREFS_DIR, exist_ok=True)
+                with open(fp + '.part', 'w', encoding='utf-8') as fh: json.dump(cur, fh, ensure_ascii=False)
+                os.replace(fp + '.part', fp)
+        except Exception as e:
+            p('prefs:', e); return 500, {'error': str(e)}
+    return 200, cur
+
 PULT_ACT = {('sd', '1'): '/api/on', ('sd', '0'): '/api/off', ('ps', '1'): '/api/ps/on', ('ps', '0'): '/api/ps/off',
             ('ideo', '1'): '/api/ideo/on', ('ideo', '0'): '/api/ideo/off'}
 def pult_call(path, post=False, timeout=4):
@@ -1022,7 +1040,7 @@ class H(BaseHTTPRequestHandler):
             return self.reply(403, json.dumps({'error': 'нужен адрес с ключом моста'}, ensure_ascii=False).encode())
         path = self.path[len(PREFIX):]
         if path == '/bridge/ping':
-            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 3, 'lama': direct_state('lama'), 'psfill': _psf_alive(), 'pult': 1, 'presence': 1}, ensure_ascii=False).encode())
+            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 3, 'lama': direct_state('lama'), 'psfill': _psf_alive(), 'pult': 1, 'presence': 1, 'prefs': 1}, ensure_ascii=False).encode())
         if path == '/proyavka/note':  # 03.12: Проявка сообщает о сбое видеочасти — в журнал вместе с видеопамятью
             n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(min(n, 4000)) if n else b''
             try:
@@ -1067,6 +1085,12 @@ class H(BaseHTTPRequestHandler):
                 else: code, r = 404, {'error': 'нет такого'}
             except Exception as e:
                 p('Ideogram — ошибка:', e); code, r = 500, {'error': str(e)}
+            return self.reply(code, json.dumps(r, ensure_ascii=False).encode())
+        if path.startswith('/prefs/'):  # 12.12: общие настройки Проявки для айпада и ПК (пресеты Софт-фокуса)
+            n = int(self.headers.get('Content-Length') or 0)
+            if n > 200000: return self.reply(413, b'{"error":"too big"}')
+            body = self.rfile.read(n) if n else b''
+            code, r = prefs_api(urllib.parse.urlsplit(path).path[len('/prefs/'):], self.command, body)
             return self.reply(code, json.dumps(r, ensure_ascii=False).encode())
         if path.startswith('/pult/') or path == '/presence':  # 11.12: лампочки и тумблеры пульта; айпад ↔ ПК вживую
             n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(min(n, 20000)) if n else b''
