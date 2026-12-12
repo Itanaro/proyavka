@@ -1049,10 +1049,38 @@ const steps = [
       const r = await page.evaluate(() => { const b = () => { const e = document.getElementById('busy'); return !!e && !e.hidden; };
         busyLite = true; busy(true, 'Нейросеть дорисовывает…'); const quiet = !b(); busy(true, 'Загружаю нейросеть удаления… 3 из 28 МБ · тап — отменить'); const dl = b(); busy(false); busyLite = false;
         const c = mk(200, 200), x = ctx2(c); x.fillStyle = '#ff3b30'; x.fillRect(0, 0, 200, 200);
-        inpaintPend = { c, r: { x: 500, y: 700, w: 200, h: 200 }, doc, t0: performance.now(), t: 0 }; renderOverlay();
+        inpaintPendAdd(c, { x: 500, y: 700, w: 200, h: 200 }); renderOverlay();
         const [sx, sy] = toScr(600, 800), d = ox.getImageData(Math.round(sx * dpr), Math.round(sy * dpr), 1, 1).data[3]; inpaintPendEnd(); renderOverlay();
         return { quiet, dl, mark: d > 0 }; });
       check(r.quiet, 'при удалении кистью экран затемнился'); check(r.dl, 'скачивание модели должно быть видно'); check(r.mark, 'мазок не мерцает на месте, пока считается');
+  }},
+
+  { name: '№231 «Убрать» на панели выделения: всё видимое, слой сверху, без затемнения', run: async page => {
+      const r = await page.evaluate(async () => { const out = {}, n0 = doc.layers.length, a0 = doc.active, h0 = undoStack.length;
+        const L = newLayer('верх для теста'); L.ctx.fillStyle = '#2050e0'; L.ctx.fillRect(300, 300, 200, 200); insertLayer(L, doc.layers.length);
+        doc.active = 0; layersChanged(); const act = doc.active, src = AL().ctx.getImageData(0, 0, doc.w, doc.h).data.slice(0, 400000);
+        const gf = generateFill; let seen = null, busyShown = false;
+        generateFill = async (rr, D, soft) => { seen = D; const e = document.getElementById('busy'); busyShown = !!e && !e.hidden;
+          const G = new Uint8ClampedArray(rr.w * rr.h * 4); for (let i = 0; i < G.length; i += 4) { G[i] = 40; G[i + 1] = 200; G[i + 2] = 60; G[i + 3] = 255; } return G; };
+        try {
+          S.selMode = 'new'; applySelPoly([[350, 350], [450, 350], [450, 450], [350, 450]]);
+          inpaintFromSel(); out.pulse = !!inpaintPend && inpaintPend.marks.length === 1; await removalQ;
+          const T = doc.layers[doc.layers.length - 1]; out.top = T.name === '✦ Убрано' && !T.parent; out.active = doc.active === act;
+          // the network got the blue top layer too (everything visible), not only the active one
+          out.sawTop = !!seen && (() => { for (let i = 0; i < seen.length; i += 4) if (seen[i + 2] > 200 && seen[i] < 60) return true; return false; })();
+          out.px = Array.from(T.ctx.getImageData(400, 400, 1, 1).data); out.busy = !busyShown; out.ended = !inpaintPend;
+          const same = AL().ctx.getImageData(0, 0, doc.w, doc.h).data.slice(0, 400000); out.srcKept = same.every((v, i) => v === src[i]);
+          // second run in a row: no switching, the patch gathers on the same layer
+          const nL = doc.layers.length; applySelPoly([[600, 600], [700, 600], [700, 700], [600, 700]]); inpaintFromSel(); await removalQ;
+          out.again = doc.layers.length === nL && doc.layers[doc.layers.length - 1].ctx.getImageData(650, 650, 1, 1).data[3] > 200;
+          deselect();
+        } finally { generateFill = gf; }
+        while (undoStack.length > h0) undo(); doc.active = a0; layersChanged(); out.back = doc.layers.length === n0; return out; });
+      check(r.pulse, 'нет мерцания на выделенном, пока считается'); check(r.busy, 'экран затемнился (плашка на весь экран)'); check(r.ended, 'мерцание не погасло');
+      check(r.top, 'результат не лёг слоем «✦ Убрано» на самый верх'); check(r.active, 'активный слой сменился');
+      check(r.sawTop, 'нейросеть не увидела верхний видимый слой — взяла только активный');
+      check(r.px[1] === 200 && r.px[3] === 255, 'заплатки нет на слое: ' + r.px); check(r.srcKept, 'исходный слой изменился');
+      check(r.again, 'второй прогон не лёг на тот же слой'); check(r.back, 'отмена не вернула слои');
   }},
 
   { name: 'Удаление нейросетью: зерно возвращается в заплатку', run: async page => {

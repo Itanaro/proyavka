@@ -466,25 +466,43 @@ function writeFill(r, D, G, soft, name, LT, allT){ const ALL = allT===undefined 
   }
   markDirty(); requestRender();
 }
+/* №231 the selection-bar removal: the patch (G through the soft hole) goes onto the top «✦ Убрано» layer — the sources stay untouched.
+   The next run reads everything visible again, this layer included, so runs follow one another with nothing to switch or merge;
+   while that layer is still on top and plain, the patches gather on it (each run — its own undo step) */
+const REMOVED_NAME='✦ Убрано';
+function writeFillTop(r, G, soft){ setTimeout(()=>{ clearTimeout(saveT); saveT=setTimeout(autosave,1500); },0);
+  const N=r.w*r.h, pc=mk(r.w,r.h), px=ctx2(pc), im=px.createImageData(r.w,r.h), d=im.data;
+  for (let i=0;i<N;i++){ const j=i*4; d[j]=G[j]; d[j+1]=G[j+1]; d[j+2]=G[j+2]; d[j+3]=soft[i]; } px.putImageData(im,0,0);
+  const T=doc.layers[doc.layers.length-1];
+  if (T && T.removed && T.name===REMOVED_NAME && !T.parent && shown(T) && T.opacity===1 && T.blend==='source-over' && !T.smart && T.kind!=='adj' && !isGroup(T) && !(T.mask&&T.mask.enabled)){
+    const before=grab(T.canvas,r); T.ctx.drawImage(pc, r.x, r.y); pushHist(pxEntry(T.canvas,r.x,r.y,r.w,r.h,before)); T.dirty=true; thumbSoon(T);
+  } else {
+    const L=newLayer(REMOVED_NAME); L.removed=true; L.ctx.drawImage(pc, r.x, r.y);
+    const act=doc.active; insertLayer(L, doc.layers.length); L.parent=null; // always at the very top, outside any group
+    if (doc.layers[act]){ doc.active=act; layersChanged(); } // the layer she works on stays selected
+  }
+  markDirty(); requestRender();
+}
 /* №126 removals go one after another (a series of quick strokes queues up), and each result goes back to the document and layer
    it was taken from — work goes on while it computes, so the active layer or tab may have changed meanwhile. */
 let removalQ=Promise.resolve(), removalN=0;
-function runRemoval(holeDoc, bb, method, name, lite){ removalN++;
-  const p=removalQ.then(()=>runRemoval0(holeDoc, bb, method, name, lite)).catch(e=>console.error(e)).finally(()=>{ removalN--; if (lite && !removalN) inpaintPendEnd(); });
+function runRemoval(holeDoc, bb, method, name, lite, top){ removalN++;
+  const p=removalQ.then(()=>runRemoval0(holeDoc, bb, method, name, lite, top)).catch(e=>console.error(e)).finally(()=>{ removalN--; if (lite && !removalN) inpaintPendEnd(); });
   removalQ=p; return p; }
-async function runRemoval0(holeDoc, bb, method, name, lite){
+async function runRemoval0(holeDoc, bb, method, name, lite, top){
+  // top: №231 «Убрать» on the selection bar — reads everything visible, the patch goes onto the «✦ Убрано» layer at the very top
   if (method==='ai'){ trimHistory(100); retouchCache=null; wandCache=null; } // holeDoc(x,y region reader): Uint8 alpha over bb
   if (!doc) return;
-  if (!S.retouchAll && !pixelOnly()) return;
-  if (!S.retouchAll && !shown(AL())){ toast('Слой скрыт'); return; }
-  const D0=doc, L0=S.retouchAll ? null : AL(), all=!!S.retouchAll;
+  if (!top && !S.retouchAll && !pixelOnly()) return;
+  if (!top && !S.retouchAll && !shown(AL())){ toast('Слой скрыт'); return; }
+  const D0=doc, L0=(top||S.retouchAll) ? null : AL(), all=!!S.retouchAll;
   inpaintBusy=true; if (lite) busyLite=true;
   try{
     const side=Math.max(bb.w,bb.h);
     // №125 how thick is the hole? hairs and thin strokes go tile by tile at full scale, wide areas through one crop
     let thin=false;
     if (method==='ai'){ const r0=clipRect(bb.x-2, bb.y-2, bb.w+4, bb.h+4), a0=holeDoc(r0), din=distOut(a0, r0.w, r0.h, v=>v===0);
-      let mx=0; for (let i=0;i<din.length;i++) if (a0[i] && din[i]>mx) mx=din[i]; thin = !!lite && mx>0 && mx<=100; } // brush strokes only: a selected object keeps the wider halo
+      let mx=0; for (let i=0;i<din.length;i++) if (a0[i] && din[i]>mx) mx=din[i]; thin = !!lite && !top && mx>0 && mx<=100; } // brush strokes only: a selected object keeps the wider halo
     const mg = thin ? 160 : Math.round(Math.max(48, side*(method==='ai'?0.9:0.7)));
     const r=clipRect(bb.x-mg, bb.y-mg, bb.w+2*mg, bb.h+2*mg), N=r.w*r.h;
     const raw=holeDoc(r);
@@ -496,11 +514,12 @@ async function runRemoval0(holeDoc, bb, method, name, lite){
     } else { // grow a little and soften: covers halos and hides the seam
       const grow=Math.max(2, Math.round(side*0.03)); soft=edgeProcess(raw, r.w, r.h, 0, 3, grow); }
     let any=false; for (let i=0;i<N;i+=5) if (soft[i]>20){ any=true; break; } if(!any){ return; }
-    const D=destPixels(r);
+    const D=top ? ctx2(compositeRegion(r,r.w,r.h),{willReadFrequently:true}).getImageData(0,0,r.w,r.h).data : destPixels(r);
     busy(true, method==='ai'?'Нейросеть дорисовывает…':'Заполняю…'); await nextFrame();
     const G=await generateFill(r, D, soft, method, opt);
     busy(false);
     if (doc!==D0 || (L0 && !D0.layers.includes(L0))){ toast(name+': документ или слой сменился — результат не вставлен',3000); return; }
+    if (top){ writeFillTop(r, G, soft); return; }
     // fresh pixels outside the hole: a stroke painted meanwhile next to it stays
     writeFill(r, all ? destPixels(r) : regionPixels(L0.canvas, r.x, r.y, r.w, r.h), G, soft, name, L0, all);
   }catch(err){ console.error(err); busy(false);
@@ -508,18 +527,18 @@ async function runRemoval0(holeDoc, bb, method, name, lite){
   finally{ inpaintBusy=false; if (lite) busyLite=false; requestRender(); }
 }
 /* №112 while the brush removal is computing, its red mark stays on the picture and gently pulses — no dimmed screen */
-let inpaintPend=null;
+let inpaintPend=null; // {marks:[{c,r,doc}], t0, t}
 function inpaintPendEnd(){ if (inpaintPend){ clearInterval(inpaintPend.t); inpaintPend=null; requestOverlay(); } }
-function inpaintPendDraw(){ const p=inpaintPend; if (!p || p.doc!==doc) return; const m=viewM();
+function inpaintPendAdd(c, r){ if (!inpaintPend) inpaintPend={marks:[], t0:performance.now(), t:setInterval(()=>requestOverlay(), 50)}; inpaintPend.marks.push({c, r, doc}); requestOverlay(); }
+function inpaintPendDraw(){ const p=inpaintPend; if (!p) return; const m=viewM();
   ox.save(); ox.setTransform(dpr*m[0],dpr*m[1],dpr*m[2],dpr*m[3],dpr*m[4],dpr*m[5]); ox.imageSmoothingEnabled=true;
-  ox.globalAlpha=0.32+0.22*Math.sin((performance.now()-p.t0)/260); ox.drawImage(p.c, p.r.x, p.r.y); ox.restore(); ox.setTransform(dpr,0,0,dpr,0,0); }
+  ox.globalAlpha=0.32+0.22*Math.sin((performance.now()-p.t0)/260); for (const k of p.marks) if (k.doc===doc) ox.drawImage(k.c, k.r.x, k.r.y); ox.restore(); ox.setTransform(dpr,0,0,dpr,0,0); }
 function inpaintFromStroke(st, r){
   // read the stroke as the hole (limited by the selection, if any) before the buffer is reused
   const sc=mk(r.w,r.h), sx=ctx2(sc,{willReadFrequently:true}); sx.drawImage(strokeBuf, r.x,r.y,r.w,r.h, 0,0,r.w,r.h);
   if (sel){ sx.globalCompositeOperation='destination-in'; sx.drawImage(sel.mask, r.x,r.y,r.w,r.h, 0,0,r.w,r.h); }
   const a=sx.getImageData(0,0,r.w,r.h).data, bb=r;
-  inpaintPendEnd(); { const mc=mk(r.w,r.h), mx=ctx2(mc); mx.drawImage(sc,0,0); mx.globalCompositeOperation='source-in'; mx.fillStyle='#ff3b30'; mx.fillRect(0,0,r.w,r.h);
-    inpaintPend={c:mc, r, doc, t0:performance.now(), t:setInterval(()=>requestOverlay(), 50)}; }
+  { const mc=mk(r.w,r.h), mx=ctx2(mc); mx.drawImage(sc,0,0); mx.globalCompositeOperation='source-in'; mx.fillStyle='#ff3b30'; mx.fillRect(0,0,r.w,r.h); inpaintPendAdd(mc, r); }
   const reader=rr=>{ const out=new Uint8Array(rr.w*rr.h); for (let y=0;y<r.h;y++){ const yy=y+r.y-rr.y; if(yy<0||yy>=rr.h) continue; for (let x=0;x<r.w;x++){ const xx=x+r.x-rr.x; if(xx<0||xx>=rr.w) continue; out[yy*rr.w+xx]=a[(y*r.w+x)*4+3]>25?255:0; } } return out; };
   requestRender();
   runRemoval(reader, bb, st.inpaint==='remove'?'ai':'pm', st.inpaint==='remove'?'Удаление':'Восстановление', true);
@@ -644,8 +663,12 @@ async function objLift(){
 function inpaintFromSel(){
   if (!sel){ toast('Сначала выдели то, что убрать'); return; }
   const b=selBBox(); if(!b.w||!b.h){ toast('Пустое выделение'); return; }
-  const reader=rr=>{ const d=regionPixels(sel.mask, rr.x, rr.y, rr.w, rr.h), out=new Uint8Array(rr.w*rr.h); for(let i=0;i<out.length;i++) out[i]=d[i*4+3]>100?255:0; return out; };
-  runRemoval(reader, b, 'ai', 'Удаление');
+  // №231 the selection is read now (it may change while the queue runs); no dimmed screen — the selected area pulses red, work goes on
+  const mc=mk(b.w,b.h), mx=ctx2(mc,{willReadFrequently:true}); mx.drawImage(sel.mask, b.x,b.y,b.w,b.h, 0,0,b.w,b.h);
+  const a=mx.getImageData(0,0,b.w,b.h).data; mx.globalCompositeOperation='source-in'; mx.fillStyle='#ff3b30'; mx.fillRect(0,0,b.w,b.h); inpaintPendAdd(mc, b);
+  const reader=rr=>{ const out=new Uint8Array(rr.w*rr.h); for (let y=0;y<b.h;y++){ const yy=y+b.y-rr.y; if(yy<0||yy>=rr.h) continue; for (let x=0;x<b.w;x++){ const xx=x+b.x-rr.x; if(xx<0||xx>=rr.w) continue; out[yy*rr.w+xx]=a[(y*b.w+x)*4+3]>100?255:0; } } return out; };
+  requestRender();
+  runRemoval(reader, b, 'ai', 'Удаление', true, true);
 }
 /* ============ dodge / burn / blur / sharpen: the effect is computed tile by tile only where the brush goes,
    then revealed through the brush (same compositing path as the clone stamp, offset 0) ============ */
