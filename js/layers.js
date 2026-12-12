@@ -339,14 +339,14 @@ function attachLayerDrag(row, L){
   let timer=null, drag=null, start=null;
   row.addEventListener('pointerdown', e=>{
     if (e.target.closest('.eye') || (e.pointerType==='mouse' && e.button!==0)) return;
-    start={x:e.clientX,y:e.clientY,id:e.pointerId, mouse:e.pointerType==='mouse' && e.button===0};
+    start={x:e.clientX,y:e.clientY,id:e.pointerId, mouse:(e.pointerType==='mouse' || (IS_DESK && e.pointerType==='pen')) && e.button===0, pen:e.pointerType==='pen'}; // №234 a PC pen drags like the mouse
     clearTimeout(timer); if (start.mouse) return; // the mouse drags right away (below), no press-and-hold
     timer=setTimeout(()=>{ drag={over:null}; layerDragging=true; row.classList.add('lift'); try{ row.setPointerCapture(start.id); }catch(_){} }, 320);
   });
   row.addEventListener('pointermove', e=>{
     if (!start) return;
     if (!drag){ const d=Math.hypot(e.clientX-start.x, e.clientY-start.y);
-      if (start.mouse){ if (d>5 && (e.buttons&1)){ drag={over:null}; layerDragging=true; row.classList.add('lift'); try{ row.setPointerCapture(start.id); }catch(_){} } else return; } // mouse: press and pull, like Photoshop
+      if (start.mouse){ if (d>(start.pen?10:5) && (e.buttons&1)){ drag={over:null}; layerDragging=true; row.classList.add('lift'); try{ row.setPointerCapture(start.id); }catch(_){} } else return; } // mouse: press and pull, like Photoshop
       else { if (d>8){ clearTimeout(timer); start=null; } return; } }
     e.preventDefault();
     const rows=[...document.querySelectorAll('#lyList .ly')]; rows.forEach(r=>r.classList.remove('dropa','dropb'));

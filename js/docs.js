@@ -1633,21 +1633,31 @@ function islandWire(el){
   // fires if the pen comes up over it, like a native button. A click without our pointerup (pen driver / Safari lost it) fires too
   const fire=b=>{ lastRun=Date.now(); islandRun(b.dataset.k); };
   el.addEventListener('click', e=>{ const b=e.target.closest('.ib'); if (!b || hold || Date.now()-lastRun<700 || e.button>0) return; fire(b); });
-  el.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); const b=e.target.closest('.ib'); if (b) islandMenu(b.dataset.i, e.clientX, e.clientY); });
+  el.addEventListener('dragstart', e=>e.preventDefault());
+  el.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); if (d) return; const b=e.target.closest('.ib'); if (b) islandMenu(b.dataset.i, e.clientX, e.clientY); });
   el.addEventListener('pointerdown', e=>{ e.stopPropagation(); if (e.button>0) return; const b=e.target.closest('.ib'), g=e.target.closest('.grip');
     if (b){ hold={id:e.pointerId, b, x:e.clientX, y:e.clientY, fired:false, T:setTimeout(()=>{ if (hold){ hold.fired=true; islandMenu(b.dataset.i, hold.x, hold.y); } }, 520)}; return; }
     if (!g) return; const r=el.getBoundingClientRect(), st=$('#stage').getBoundingClientRect();
     d={id:e.pointerId, dx:e.clientX-r.left, dy:e.clientY-r.top, st, moved:false, x0:e.clientX, y0:e.clientY}; try{ el.setPointerCapture(e.pointerId); }catch(_){} e.preventDefault(); });
+  // №234 dragging by the grip with a PC pen: Windows Ink may cancel the pointer when the pen is held still (its own press-and-hold),
+  // and the moves then stop coming to the island. The drag is followed on the window too, and if the pointer is cancelled
+  // the island keeps following the pen (hover moves) until the next touch or click puts it down
+  const dragTo=e=>{ const x=e.clientX-d.st.left-d.dx, y=e.clientY-d.st.top-d.dy; island.x=x/d.st.width; island.y=y/d.st.height; islandPlace(); };
+  const dragEnd=()=>{ const moved=d.moved; d=null; el.classList.remove('drag'); if (moved) islandSave(); return moved; };
+  addEventListener('pointermove', e=>{ if (!d || (e.pointerId!==d.id && !d.follow)) return; if (e.pointerType==='touch' && d.follow) return;
+    if (!d.moved && Math.hypot(e.clientX-d.x0, e.clientY-d.y0)<3) return; d.moved=true; el.classList.add('drag'); dragTo(e); }, true);
+  addEventListener('pointerdown', e=>{ if (d && d.follow){ e.stopPropagation(); e.preventDefault(); dragTo(e); dragEnd(); } }, true);
+  addEventListener('pointerup', e=>{ if (d && !d.follow && e.pointerId===d.id && !el.contains(e.target)) up(e); }, true);
   el.addEventListener('pointermove', e=>{
     if (hold && e.pointerId===hold.id && !hold.moved && Math.hypot(e.clientX-hold.x, e.clientY-hold.y)>(e.pointerType==='mouse'?8:16)){ clearTimeout(hold.T); hold.moved=true; }
-    if (!d || e.pointerId!==d.id) return; if (!d.moved && Math.hypot(e.clientX-d.x0, e.clientY-d.y0)<3) return; d.moved=true; el.classList.add('drag');
-    const x=e.clientX-d.st.left-d.dx, y=e.clientY-d.st.top-d.dy; island.x=x/d.st.width; island.y=y/d.st.height; islandPlace(); });
+    });
   const up=e=>{
     if (hold && e.pointerId===hold.id){ clearTimeout(hold.T); const h=hold; hold=null; if (h.fired){ lastRun=Date.now(); return; }
       const over=document.elementFromPoint(e.clientX, e.clientY), ob=over && over.closest && over.closest('.ib');
       if (e.type==='pointerup' && (ob===h.b || !h.moved)) fire(h.b); return; }
-    if (!d || e.pointerId!==d.id) return; const moved=d.moved; d=null; el.classList.remove('drag');
-    if (moved){ islandSave(); return; } const now=Date.now(); if (now-lastTap<380){ island.v=!island.v; islandSave(); islandBuild(); lastTap=0; } else lastTap=now; };
+    if (!d || e.pointerId!==d.id || d.follow) return;
+    if (e.type==='pointercancel' && e.pointerType==='pen'){ d.follow=true; el.classList.add('drag'); return; } // see №234 above
+    if (dragEnd()) return; const now=Date.now(); if (now-lastTap<380){ island.v=!island.v; islandSave(); islandBuild(); lastTap=0; } else lastTap=now; };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); }
 addEventListener('resize', ()=>setTimeout(islandPlace,60));
 $('#bIsland').onclick=()=>{ island.on=!island.on; islandSave(); islandBuild(); islandSync(); toast(island.on?'Островок показан — тяни за точки, правый клик по кнопке — поменять':'Островок спрятан',1800); };

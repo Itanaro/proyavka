@@ -1043,6 +1043,44 @@ const steps = [
       check(pen === 1, 'перо с проскальзыванием 15 px нажало ' + pen + ' раз(а), а надо 1'); check(mouse === 2, 'мышь нажала ' + (mouse - pen) + ' раз(а), а надо 1');
   }},
 
+  { name: '№234 Островок: перетаскивание за точки пером, в том числе когда Windows обрывает касание', desk: true, run: async page => {
+      const pos = () => page.evaluate(() => { const r = document.querySelector('#island').getBoundingClientRect(); return { x: r.x, y: r.y }; });
+      const g = await page.evaluate(() => { window.__isl2 = { on: island.on, x: island.x, y: island.y, v: island.v }; island.on = true; island.x = island.y = null; islandBuild();
+        const r = document.querySelector('#island .grip').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+      const s = await page.context().newCDPSession(page), ev = (type, x, y, o = {}) => s.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, pointerType: 'pen', ...o });
+      const p0 = await pos(); await ev('mouseMoved', g.x, g.y, { button: 'none' }); await ev('mousePressed', g.x, g.y, { buttons: 1, force: 0.5 });
+      for (let i = 1; i <= 8; i++) await ev('mouseMoved', g.x - 25 * i, g.y - 10 * i, { buttons: 1, force: 0.5 });
+      await ev('mouseReleased', g.x - 200, g.y - 80, { buttons: 0 }); const p1 = await pos();
+      // Windows Ink press-and-hold: the pen is cancelled — the island keeps following the pen and the next touch puts it down
+      const r = await page.evaluate(async () => { const gr = document.querySelector('#island .grip').getBoundingClientRect(), x = gr.x + 7, y = gr.y + 17, el = document.querySelector('#island'), o = { bubbles: true, pointerId: 77, pointerType: 'pen', isPrimary: true };
+        const b0 = el.getBoundingClientRect().x;
+        document.querySelector('#island .grip').dispatchEvent(new PointerEvent('pointerdown', { ...o, clientX: x, clientY: y, buttons: 1 }));
+        el.dispatchEvent(new PointerEvent('pointercancel', { ...o, clientX: x, clientY: y }));
+        document.getElementById('ovl').dispatchEvent(new PointerEvent('pointermove', { ...o, clientX: x - 150, clientY: y, buttons: 0 }));
+        const b1 = el.getBoundingClientRect().x, n = undoStack.length;
+        document.getElementById('ovl').dispatchEvent(new PointerEvent('pointerdown', { ...o, clientX: x - 150, clientY: y, buttons: 1 }));
+        document.getElementById('ovl').dispatchEvent(new PointerEvent('pointerup', { ...o, clientX: x - 150, clientY: y, buttons: 0 }));
+        document.getElementById('ovl').dispatchEvent(new PointerEvent('pointermove', { ...o, clientX: x - 400, clientY: y, buttons: 0 }));
+        const b2 = el.getBoundingClientRect().x; Object.assign(island, __isl2); islandSave(); islandBuild();
+        return { follow: b0 - b1 > 140, placed: Math.abs(b2 - b1) < 1, noStroke: undoStack.length === n }; });
+      check(p0.x - p1.x > 150, 'пером за точки островок не поехал: ' + p0.x + ' → ' + p1.x);
+      check(r.follow, 'после обрыва касания островок не следует за пером'); check(r.placed, 'касание не поставило островок на место');
+      check(r.noStroke, 'касание, которым ставят островок, нарисовало на холсте');
+  }},
+
+  { name: '№234 Слои: пером на ПК строка слоя тащится сразу, как мышью', desk: true, run: async page => {
+      const g = await page.evaluate(() => { window.__ly = { n: doc.layers.length, h: undoStack.length }; for (const nm of ['Пер-А', 'Пер-Б']) insertLayer(newLayer(nm), doc.layers.length); showLayers(true); layersChanged();
+        const rows = [...document.querySelectorAll('#lyList .ly')], a = rows.find(r => doc.layers[+r.dataset.idx].name === 'Пер-Б'), b = rows.find(r => doc.layers[+r.dataset.idx].name === 'Пер-А');
+        const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(); return { x: ra.x + ra.width / 2, y: ra.y + ra.height / 2, ty: rb.y + rb.height * 0.85 }; });
+      const s = await page.context().newCDPSession(page), ev = (type, x, y, o = {}) => s.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, pointerType: 'pen', ...o });
+      await ev('mouseMoved', g.x, g.y, { button: 'none' }); await ev('mousePressed', g.x, g.y, { buttons: 1, force: 0.5 });
+      for (let i = 1; i <= 6; i++) await ev('mouseMoved', g.x, g.y + (g.ty - g.y) * i / 6, { buttons: 1, force: 0.5 });
+      await ev('mouseReleased', g.x, g.ty, { buttons: 0 }); await page.waitForTimeout(100);
+      const r = await page.evaluate(() => { const i = n => doc.layers.findIndex(L => L.name === n), ok = i('Пер-Б') < i('Пер-А');
+        while (undoStack.length > __ly.h) undo(); layersChanged(); return { ok, back: doc.layers.length === __ly.n }; });
+      check(r.ok, 'пером строка слоя не перетащилась'); check(r.back, 'отмена не вернула слои');
+  }},
+
   { name: 'Островок: значок «Резкость · экшен» в плитках, нажатие — группа «Резкость»', run: async page => {
       const r = await page.evaluate(async () => { const out = {};
         islandMenu(2, 300, 300); const tile = [...document.querySelectorAll('#lyCtx .igrid .it')].find(b => (b.title || '').startsWith('Резкость · экшен'));
