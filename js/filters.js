@@ -801,6 +801,27 @@ let filt=null, filtRaf=0;
 const FILT_DEF={blur:{r:0.25}, sharp:{amt:0.5, r:0.2, thr:0}, lens:{r:0.35, bright:0.45, thr:0.7, blades:0, grain:0, cat:0}, noise:{amt:noiseT(10), dist:'g', mono:false, size:0, seed:1, sep:false},
   soft:{amt:0.45, r:0.45, glow:0.35, temp:0.5, tint:0.5, sat:0.5, vig:0, ve:{cx:0.5, cy:0.5, a:0.2, b:0.24}}};
 const SOFT_KEYS=['amt','r','glow','temp','tint','sat','vig'];
+/* №229 up to five «Софт-фокус» presets: every slider + the vignette oval. Kept on this device (localStorage), like the last settings.
+   Empty slot — tap saves what is on the sliders now (asks a name); a filled one — tap applies it;
+   right click / long press — overwrite with the current, rename, delete. */
+const SOFT_PRESETS=5;
+function softPresetsGet(){ let a=null; try{ a=JSON.parse(localStorage.getItem('proyavka.softPresets')||'null'); }catch(_){} a=Array.isArray(a)?a.slice(0,SOFT_PRESETS):[]; while (a.length<SOFT_PRESETS) a.push(null); return a; }
+function softPresetsPut(a){ try{ localStorage.setItem('proyavka.softPresets', JSON.stringify(a)); return true; }catch(_){ toast('Не получилось сохранить пресет — память браузера занята'); return false; } }
+const softSnap = t => { const v={ve:Object.assign({},t.ve)}; for (const k of SOFT_KEYS) v[k]=t[k]; return v; };
+async function softPresetSave(i, ask){ const f=filt; if (!f || f.kind!=='soft') return; const a=softPresetsGet(), old=a[i];
+  let name = old ? old.name : 'Пресет '+(i+1);
+  if (ask){ const n=await askText('Название пресета', name); if (!n) return; name=n.slice(0,40); }
+  if (filt!==f) return; a[i]={name, v:softSnap(f.t)}; if (!softPresetsPut(a)) return; f.preset=i; filtBuild(); toast('«'+name+'» сохранён в ячейку '+(i+1),1600); }
+function softPresetLoad(i){ const f=filt, P=softPresetsGet()[i]; if (!f || f.kind!=='soft' || !P) return; const t=f.t, v=P.v||{};
+  for (const k of SOFT_KEYS) if (typeof v[k]==='number') t[k]=v[k]; else t[k]=FILT_DEF.soft[k];
+  t.ve = v.ve && typeof v.ve.a==='number' ? Object.assign({}, v.ve) : JSON.parse(JSON.stringify(FILT_DEF.soft.ve));
+  f.preset=i; filtBuild(); filtPreview(); requestOverlay(); }
+function softPresetMenu(i){ const P=softPresetsGet()[i]; if (!P){ softPresetSave(i, true); return; }
+  dialog('<h3></h3>', [['Применить', ()=>softPresetLoad(i), true],
+    ['Перезаписать текущими', ()=>{ softPresetSave(i, false); }, false, 'положить сюда то, что сейчас на ползунках'],
+    ['Переименовать', ()=>{ (async()=>{ const n=await askText('Название пресета', P.name); if (!n) return; const a=softPresetsGet(); if (!a[i]) return; a[i].name=n.slice(0,40); softPresetsPut(a); if (filt && filt.kind==='soft') filtBuild(); })(); }],
+    ['Удалить', ()=>{ const a=softPresetsGet(); a[i]=null; softPresetsPut(a); if (filt && filt.kind==='soft'){ if (filt.preset===i) filt.preset=null; filtBuild(); } }, 'dg'],
+    ['Отмена', null]], {list:true}).querySelector('h3').textContent='Пресет '+(i+1)+' · «'+P.name+'»'; }
 const lensPx = r => 1+r*r*0.035*Math.max(doc.w,doc.h);
 const filtSigma = (kind,t) => kind==='blur' ? 0.3+t.r*t.r*60 : kind==='soft' ? 1+t.r*t.r*150 : 0.4+t.r*4;        // px at full size
 function filtProcess(d, W, H, kind, t, sig, wts, geo, keep){ // RGBA bytes in place; wts: per-pixel blend (selection), null = 1
@@ -933,7 +954,20 @@ function filtBuild(){
     const rs=document.createElement('div'); rs.className='er'; rs.innerHTML='<label></label><div class="seg"><button>Сбросить</button><button>Только цвет</button></div><span></span>';
     const [b0,b1]=rs.querySelectorAll('button'); b1.title='убрать мягкость и сияние — останутся температура, оттенок, насыщенность и виньетка';
     b0.onclick=()=>{ Object.assign(t, JSON.parse(JSON.stringify(FILT_DEF.soft))); filtBuild(); filtPreview(); requestOverlay(); };
-    b1.onclick=()=>{ t.amt=0; t.glow=0; filtBuild(); filtPreview(); }; box.append(rs); }
+    b1.onclick=()=>{ t.amt=0; t.glow=0; filtBuild(); filtPreview(); }; box.append(rs);
+    const pr=document.createElement('div'); pr.className='er sfpre'; pr.innerHTML='<label>Пресеты</label><div class="seg"></div><span></span>'; const ps=softPresetsGet();
+    ps.forEach((P,i)=>{ const b=document.createElement('button'); b.dataset.i=i;
+      if (P){ b.textContent=P.name; b.title='«'+P.name+'» — нажми, чтобы применить; '+(IS_DESK?'правый клик':'удержание')+' — перезаписать, переименовать, удалить'; if (f.preset===i) b.className='on'; }
+      else { b.textContent='＋'; b.className='empty'; b.title='Пустая ячейка '+(i+1)+' — сохранить сюда текущие настройки'; }
+      let hold=null, held=false;
+      b.addEventListener('pointerdown', e=>{ if (e.pointerType==='mouse') return; held=false; clearTimeout(hold); hold=setTimeout(()=>{ held=true; softPresetMenu(i); }, 500); });
+      for (const ev of ['pointerup','pointercancel','pointerleave']) b.addEventListener(ev, ()=>clearTimeout(hold));
+      b.addEventListener('contextmenu', e=>{ e.preventDefault(); if (e.pointerType && e.pointerType!=='mouse') return; softPresetMenu(i); });
+      b.onclick=()=>{ if (held){ held=false; return; } P ? softPresetLoad(i) : softPresetSave(i, true); };
+      pr.children[1].append(b); });
+    const ph=document.createElement('div'); ph.className='aih'; ph.style.cssText='font-size:11px;color:var(--muted);padding:0 2px 6px';
+    ph.textContent='＋ — сохранить текущие настройки; имя — применить; '+(IS_DESK?'правый клик':'удержание')+' — перезаписать, переименовать, удалить';
+    box.insertBefore(ph, box.children[1]); box.insertBefore(pr, ph); } // presets right under the title
   else { row('Сила','amt',x=>Math.round(x*250)+'%'); row('Радиус','r',pxf); row('Порог','thr',x=>Math.round(x*40)); }
   const foot=document.createElement('div'); foot.className='eb'; const sp=document.createElement('span'); sp.style.flex='1';
   const c=document.createElement('button'); c.textContent='Отмена'; c.onclick=()=>filtClose();

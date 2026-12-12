@@ -1909,6 +1909,28 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Шум: не так — ' + k);
   }},
 
+  { name: '№229: Софт-фокус — пять пресетов: сохранить, применить, переименовать, удалить', run: async page => {
+      const r = await page.evaluate(async () => {
+        const out = {}, n0 = doc.layers.length, act0 = doc.active, sel0 = sel; try { localStorage.removeItem('proyavka.softPresets'); localStorage.removeItem('proyavka.soft'); } catch (_) {}
+        const A = newLayer('Т·пресет'); A.ctx.fillStyle = '#555'; A.ctx.fillRect(0, 0, doc.w, doc.h); insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); layersChanged(); sel = null;
+        filtOpen('soft'); await nextFrame(); if (!filt) return { open: false };
+        const btns = () => [...$('#filtbar').querySelectorAll('.sfpre button')];
+        out.five = btns().length === 5 && btns().every(b => b.classList.contains('empty'));
+        filt.t.temp = 0.9; filt.t.vig = 0.4; filt.t.ve = { cx: 0.3, cy: 0.6, a: 0.15, b: 0.2 }; await softPresetSave(1, false);
+        out.saved = btns()[1].textContent === 'Пресет 2' && btns()[1].classList.contains('on') && JSON.parse(localStorage.getItem('proyavka.softPresets'))[1].v.temp === 0.9;
+        [...$('#filtbar').querySelectorAll('.seg button')].find(b => b.textContent === 'Сбросить').click(); out.reset = filt.t.temp === 0.5;
+        btns()[1].click(); await nextFrame(); out.loaded = filt.t.temp === 0.9 && filt.t.vig === 0.4 && filt.t.ve.cx === 0.3 && btns()[1].classList.contains('on');
+        filtClose(); filtOpen('soft'); await nextFrame(); out.kept = btns()[1].textContent === 'Пресет 2' && btns()[0].classList.contains('empty');
+        // rename + delete through the menu (right click)
+        btns()[1].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); await nextFrame();
+        const dlg = [...document.querySelectorAll('.scrim .dlg')].pop(); out.menu = !!dlg && dlg.textContent.includes('Перезаписать текущими') && dlg.textContent.includes('Удалить');
+        [...dlg.querySelectorAll('button')].find(b => b.textContent.startsWith('Удалить')).click(); await nextFrame();
+        out.deleted = btns()[1].classList.contains('empty') && JSON.parse(localStorage.getItem('proyavka.softPresets'))[1] === null;
+        filtClose(); try { localStorage.removeItem('proyavka.softPresets'); localStorage.removeItem('proyavka.soft'); } catch (_) {}
+        sel = sel0; doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.min(act0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'Пресеты софт-фокуса: не так — ' + k);
+  }},
+
   { name: '№191: Фильтры → Софт-фокус (мягкость, сияние, температура)', run: async page => {
       const r = await page.evaluate(async () => {
         const out = {}, n0 = doc.layers.length, act0 = doc.active, sel0 = sel;
