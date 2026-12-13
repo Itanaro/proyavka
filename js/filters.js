@@ -705,14 +705,18 @@ void main(){ ivec2 q=ivec2(gl_FragCoord.xy), hi=size-1; vec4 s=vec4(0.0);
 uniform float amt, thr, am, gl, vg, vgEl, rsp, cx, cy, rx, ry, mr, mg, mb, sat, sa, tc; uniform vec3 geo;
 float B(float v){ return (clamp(roundEven(v),0.0,255.0)+0.25)/255.0; }
 uniform int dith; uniform ivec2 dof;
-float N(ivec2 q, int c){ uint h=uint(q.x+dof.x)*73856093u ^ uint(q.y+dof.y)*19349663u ^ uint(c)*83492791u; h^=h>>16; h*=0x7feb352du; h^=h>>15; h*=0x846ca68bu; h^=h>>16;
-  return float(h&0xffffu)/65536.0+float(h>>16)/65536.0-1.0; }
+// №243/245 dither, the same arithmetic as ditherPut() on the processor
+float H32(ivec2 q, uint s){ uint n=(uint(q.x+dof.x)*0x8da6b343u)^(uint(q.y+dof.y)*0xd8163841u)^(s*0xcb1ab31fu);
+  n^=n>>16; n*=0x7feb352du; n^=n>>15; n*=0x846ca68bu; n^=n>>16; return float(n>>8)/16777216.0; }
+float SN(float v){ float r=floor(v+0.5); return abs(v-r)<0.002 ? r : v; }
+vec4 DT(vec3 c, float a, ivec2 q){ float A=clamp(floor(SN(a)+H32(q,1u)),0.0,255.0); if (A<0.5) return vec4(B(0.0));
+  float u=H32(q,2u), f=a/255.0, s=255.0/A; vec3 P=vec3(SN(c.r*f),SN(c.g*f),SN(c.b*f)); P=clamp(floor(P+u),0.0,A)*s;
+  return vec4(B(P.r),B(P.g),B(P.b),B(A)); }
 void main(){ ivec2 q=ivec2(gl_FragCoord.xy); vec4 d=vec4(texelFetch(src,q,0)); float k = hasW==1 ? float(texelFetch(wt,q,0).r)/255.0 : 1.0;
   if (k<0.004){ o=vec4(B(d.r),B(d.g),B(d.b),B(d.a)); return; }
   vec4 b=texelFetch(bl,q,0);
   if (kind==0){ float a=b.a, ia=a>0.5?255.0/a:0.0; vec4 n=d+(vec4(b.rgb*ia, a)-d)*k;
-    if (dith==1 && n.a>0.0){ n.rgb+=vec3(N(q,0),N(q,1),N(q,2)); if (n.a<254.5) n.a+=N(q,3); }
-    o=vec4(B(n.r),B(n.g),B(n.b),B(n.a)); return; }
+    o = dith==1 ? DT(n.rgb,n.a,q) : vec4(B(n.r),B(n.g),B(n.b),B(n.a)); return; }
   if (d.a==0.0){ o=vec4(B(d.r),B(d.g),B(d.b),0.0); return; }
   float ia=255.0/d.a; vec3 ch=d.rgb*(d.a/255.0);
   if (kind==1){ vec3 n=d.rgb; for (int c=0;c<3;c++){ float v=ch[c], df=v-b[c]; if (abs(df*ia)<thr) continue; float nv=clamp((v+amt*df)*ia,0.0,255.0); n[c]=d[c]+(nv-d[c])*k; }
@@ -724,7 +728,7 @@ void main(){ ivec2 q=ivec2(gl_FragCoord.xy); vec4 d=vec4(texelFetch(src,q,0)); f
     float qv = vgEl>0.5 ? (rsp>0.001 && rr>1.0 ? min(1.0,(rr-1.0)/rsp) : 0.0) : min(1.0,rr*0.7071); c*=1.0-vg*qv*qv*(1.6-0.6*qv); }
   if (tc>0.5){ float L0=dot(c,vec3(0.299,0.587,0.114)); c*=vec3(mr,mg,mb); float L1=dot(c,vec3(0.299,0.587,0.114)); if (L1>0.001) c*=L0/L1;
     if (sa!=0.0) c=L0+(c-L0)*sat; }
-  vec3 n=d.rgb+(clamp(c,0.0,255.0)-d.rgb)*k; o=vec4(B(n.r),B(n.g),B(n.b),B(d.a)); }`),
+  vec3 n=d.rgb+(clamp(c,0.0,255.0)-d.rgb)*k; o = dith==1 ? DT(n,d.a,q) : vec4(B(n.r),B(n.g),B(n.b),B(d.a)); }`),
     };
     const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
@@ -842,12 +846,20 @@ function softPresetMenu(i){ const P=softPresetsGet()[i]; if (!P){ softPresetSave
 const lensPx = r => 1+r*r*0.035*Math.max(doc.w,doc.h);
 const filtSigma = (kind,t) => kind==='blur' ? 0.3+t.r*t.r*60 : kind==='soft' ? 1+t.r*t.r*150 : 0.4+t.r*4;        // px at full size
 /* №243 dither after the Gaussian blur: a very transparent brush blurred wide leaves an alpha slope of only a few 8-bit levels
-   that shows as stripes on a flat background. ±1 level of noise (triangular, fixed by the document pixel, the same on the
-   processor and the video card) breaks the stripes the way the gradient's «Дизеринг» does; invisible otherwise. */
-function filtDitherOff(kind, geo){ if (kind!=='blur') return null; geo=geo||{ox:0,oy:0}; return [Math.round(geo.ox)|0, Math.round(geo.oy)|0]; }
-function ditherN(x, y, c){ let h=(Math.imul(x>>>0,73856093) ^ Math.imul(y>>>0,19349663) ^ Math.imul(c,83492791))>>>0;
-  h^=h>>>16; h=Math.imul(h,0x7feb352d)>>>0; h^=h>>>15; h=Math.imul(h,0x846ca68b)>>>0; h^=h>>>16;
-  return (h&0xffff)/65536+(h>>>16)/65536-1; }
+   that shows as stripes on a flat background. №245: the float result is rounded up or down at random (a fixed noise tied to
+   the document pixel, so the processor, the video card, bands and redo give the same bytes) — the average stays exact and the
+   steps dissolve into invisible grain, like the gradient's «Дизеринг». It is done in the premultiplied form the canvas keeps
+   (colour·opacity): at 1–3 % opacity the colour's own contribution is dithered too, not only the opacity (№243 added noise to
+   the unpremultiplied colour, which the canvas then rounded away). Values already whole (an untouched opaque area, an empty
+   one) stay exactly as they were — no grain on a flat background. Also in «Софт-фокус» (its halo and vignette). */
+function filtDitherOff(kind, geo){ if (kind!=='blur' && kind!=='soft') return null; geo=geo||{ox:0,oy:0,s:1}; const s=geo.s||1; return [Math.round(geo.ox/s)|0, Math.round(geo.oy/s)|0]; }
+function dith32(x,y,s){ let n=(Math.imul(x,0x8da6b343)^Math.imul(y,0xd8163841)^Math.imul(s,0xcb1ab31f))>>>0;
+  n^=n>>>16; n=Math.imul(n,0x7feb352d)>>>0; n^=n>>>15; n=Math.imul(n,0x846ca68b)>>>0; n^=n>>>16; return (n>>>8)/16777216; }
+const dSnap = v => { const r=Math.floor(v+0.5); return Math.abs(v-r)<0.002 ? r : v; };
+function ditherPut(d, j, r, g, b, a, x, y){ // r,g,b unpremultiplied 0..255, a 0..255, floats → bytes (d: Uint8ClampedArray, rounds half to even)
+  const A=Math.min(255,Math.max(0,Math.floor(dSnap(a)+dith32(x,y,1)))); if (!A){ d[j]=d[j+1]=d[j+2]=d[j+3]=0; return; }
+  const u=dith32(x,y,2), f=a/255, s=255/A, P=v=>Math.min(A,Math.max(0,Math.floor(dSnap(v*f)+u)))*s;
+  d[j]=P(r); d[j+1]=P(g); d[j+2]=P(b); d[j+3]=A; }
 function filtProcess(d, W, H, kind, t, sig, wts, geo, keep){ // RGBA bytes in place; wts: per-pixel blend (selection), null = 1
   if (filtGL(d, W, H, kind, t, sig, wts, geo, keep)) return; // №218 the video card; the same picture
   const N=W*H, ch=[0,1,2,3].map(()=>new Float32Array(N));
@@ -855,9 +867,8 @@ function filtProcess(d, W, H, kind, t, sig, wts, geo, keep){ // RGBA bytes in pl
   if (kind==='blur'){ const bl=ch.map(f=>gauss(Float32Array.from(f),W,H,sig)), dz=filtDitherOff(kind,geo);
     for (let i=0;i<N;i++){ const k=wts?wts[i]:1; if (k<0.004) continue; const a=bl[3][i], ia=a>0.5?255/a:0, j=i*4;
       const v=[d[j]+(bl[0][i]*ia-d[j])*k, d[j+1]+(bl[1][i]*ia-d[j+1])*k, d[j+2]+(bl[2][i]*ia-d[j+2])*k, d[j+3]+(a-d[j+3])*k];
-      if (dz && v[3]>0){ const x=i%W, y=(i-x)/W; for (let c=0;c<3;c++) v[c]+=ditherN(x+dz[0],y+dz[1],c); if (v[3]<254.5) v[3]+=ditherN(x+dz[0],y+dz[1],3); }
-      d[j]=v[0]; d[j+1]=v[1]; d[j+2]=v[2]; d[j+3]=v[3]; } }
-  else if (kind==='soft'){ softProcess(d,N,ch,W,H,t,sig,wts,geo); }
+      if (dz){ const x=i%W; ditherPut(d, j, v[0], v[1], v[2], v[3], x+dz[0], (i-x)/W+dz[1]); } else { d[j]=v[0]; d[j+1]=v[1]; d[j+2]=v[2]; d[j+3]=v[3]; } } }
+  else if (kind==='soft'){ softProcess(d,N,ch,W,H,t,sig,wts,geo,filtDitherOff(kind,geo)); }
   else { const bl=[0,1,2].map(c=>gauss(Float32Array.from(ch[c]),W,H,sig)), amt=t.amt*2.5, thr=t.thr*40;
     for (let i=0;i<N;i++){ const k=wts?wts[i]:1, a=d[i*4+3]; if (k<0.004 || !a) continue; const ia=255/a, j=i*4;
       for (let c=0;c<3;c++){ const v=ch[c][i], diff=v-bl[c][i]; if (Math.abs(diff*ia)<thr) continue; const nv=clamp((v+amt*diff)*ia,0,255); d[j+c]+=(nv-d[j+c])*k; } } }
@@ -878,7 +889,7 @@ function softParams(t){ // №218 shared by the processor and the video card
   let rmax=1; if (el) for (const [X,Y] of [[0,0],[doc.w,0],[0,doc.h],[doc.w,doc.h]]) rmax=Math.max(rmax, Math.hypot((X-cx)/rx,(Y-cy)/ry));
   const rsp=rmax-1;
   return {am, gl, tk, tn, sa, mr, mg, mb, sat, vg, el, cx, cy, rx, ry, rsp}; }
-function softProcess(d,N,ch,W,H,t,sig,wts,geo){
+function softProcess(d,N,ch,W,H,t,sig,wts,geo,dz){
   const bl=ch.map(f=>gauss(Float32Array.from(f),W,H,sig)), {am, gl, tk, tn, sa, mr, mg, mb, sat, vg, el, cx, cy, rx, ry, rsp}=softParams(t);
   geo=geo||{ox:0, oy:0, s:1};
   for (let i=0;i<N;i++){ const k=wts?wts[i]:1, a=d[i*4+3]; if (k<0.004 || !a) continue; const j=i*4, ia=255/a, ba=bl[3][i];
@@ -892,7 +903,8 @@ function softProcess(d,N,ch,W,H,t,sig,wts,geo){
     if (tk || tn || sa){ const L0=0.299*r+0.587*g+0.114*b; r*=mr; g*=mg; b*=mb;
       const L1=0.299*r+0.587*g+0.114*b; if (L1>0.001){ const s=L0/L1; r*=s; g*=s; b*=s; }
       if (sa){ r=L0+(r-L0)*sat; g=L0+(g-L0)*sat; b=L0+(b-L0)*sat; } }
-    d[j]+=(clamp(r,0,255)-d[j])*k; d[j+1]+=(clamp(g,0,255)-d[j+1])*k; d[j+2]+=(clamp(b,0,255)-d[j+2])*k; }
+    const R=d[j]+(clamp(r,0,255)-d[j])*k, G=d[j+1]+(clamp(g,0,255)-d[j+1])*k, Bv=d[j+2]+(clamp(b,0,255)-d[j+2])*k;
+    if (dz){ const x=i%W; ditherPut(d, j, R, G, Bv, a, x+dz[0], (i-x)/W+dz[1]); } else { d[j]=R; d[j+1]=G; d[j+2]=Bv; } }
 }
 /* №194 the vignette's untouched zone: an ellipse on the canvas while «Софт-фокус» is open and «Виньетка» > 0.
    Drag inside — move; the four squares — width / height; the outline — size. Stored as fractions of the document. */

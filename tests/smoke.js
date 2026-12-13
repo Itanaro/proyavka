@@ -855,7 +855,8 @@ const steps = [
         doc.layers.push(L); doc.active = doc.layers.length - 1; layersChanged();
         filtOpen('blur'); filt.t.r = 0.6; await filtApply();
         const d = L.ctx.getImageData(0, 0, doc.w, doc.h).data, y = doc.h / 2 | 0; let edges = 0, maxRun = 0, run = 1;
-        for (let i = 1; i < doc.w; i++) { const j = (y * doc.w + i) * 4 + 3; if (!d[j] || !d[j - 4]) { run = 1; continue; } if (d[j] !== d[j - 4]) { edges++; maxRun = Math.max(maxRun, run); run = 1; } else run++; }
+        const A = i => d[(y * doc.w + Math.max(0, Math.min(doc.w - 1, i))) * 4 + 3]; // №245: a flat plateau stays flat (no grain), only runs on a slope count
+        for (let i = 1; i < doc.w; i++) { const j = (y * doc.w + i) * 4 + 3; if (!d[j] || !d[j - 4]) { run = 1; continue; } if (d[j] !== d[j - 4]) { edges++; if (Math.abs(A(i - run - 60) - A(i + 60)) >= 2) maxRun = Math.max(maxRun, run); run = 1; } else run++; }
         out.edges = edges; out.maxRun = maxRun; out.corner = d[3] + d[(doc.w - 1) * 4 + 3]; // empty corners stay empty
         undo(); doc.layers.splice(doc.layers.indexOf(L), 1); doc.active = Math.min(a0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; });
       check(/rgba\(0, 0, 0, 0\)|transparent/.test(r.grpBg), 'у строки группы остался свой фон: ' + r.grpBg);

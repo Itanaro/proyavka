@@ -349,6 +349,27 @@ const steps = [
         return bad; });
       check(!res.length, res.join(' ‖ '));
   }},
+  { name: '№245: Гаусс по очень прозрачному акценту на тёмном ровном фоне — без полос (дизеринг в предумноженном виде), процессор = видеокарта, ровный непрозрачный слой не тронут', run: async page => {
+      const res = await page.evaluate(async () => { const bad = [], W = 900, H = 600;
+        createDoc(W, H); const bg = doc.layers[0]; bg.ctx.fillStyle = 'rgb(46,45,43)'; bg.ctx.fillRect(0, 0, W, H);
+        const L = newLayer('акцент'); doc.layers.push(L); doc.active = doc.layers.length - 1; layersChanged();
+        const x = L.ctx; x.globalAlpha = 0.03; x.fillStyle = 'rgb(120,210,140)'; for (let i = 0; i < 4; i++) { x.beginPath(); x.arc(250 + i * 90, 260 + i * 30, 130, 0, 7); x.fill(); } x.globalAlpha = 1;
+        const shots = [];
+        for (const mode of [false, 'force']) { FILT_GPU = mode; filtOpen('blur'); filt.t.r = 0.8; await filtApply(); FILT_GPU = true;
+          shots.push(ctx2(flatten(1), { willReadFrequently: true }).getImageData(0, 0, W, H).data); undo(); }
+        let max = 0; for (let i = 0; i < shots[0].length; i++) max = Math.max(max, Math.abs(shots[0][i] - shots[1][i]));
+        if (fglGet() && max > 1) bad.push('видеокарта и процессор расходятся до ' + max);
+        const d = shots[0], M = []; for (let X = 0; X + 24 <= W; X += 4) { let s = 0; for (let y = 268; y < 292; y++) for (let xx = X; xx < X + 24; xx++) s += d[(y * W + xx) * 4 + 1]; M.push(s / 576); }
+        let rough = 0; for (let i = 1; i < M.length - 1; i++) rough = Math.max(rough, Math.abs(M[i - 1] - 2 * M[i] + M[i + 1]));
+        if (rough > 0.09) bad.push('полосы остались: ступенька среднего ' + rough.toFixed(2) + ' уровня (без дизеринга ~0,22, №243 ~0,11, должно < 0,09)');
+        // ровный непрозрачный слой: Гаусс не должен его зашумить
+        doc.active = 0; const b0 = ctx2(bg.canvas, { willReadFrequently: true }).getImageData(0, 0, W, H).data.slice();
+        filtOpen('blur'); filt.t.r = 0.8; await filtApply(); const b1 = ctx2(bg.canvas, { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+        let ch = 0; for (let i = 0; i < b0.length; i++) if (b0[i] !== b1[i]) ch++; undo();
+        if (ch) bad.push('ровный фон после Гаусса изменился в ' + ch + ' байтах');
+        return bad; });
+      check(!res.length, res.join(' ‖ '));
+  }},
 ];
 
 module.exports = steps;
