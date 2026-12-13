@@ -196,7 +196,7 @@ async function openFilesAsDocs(files){
       else continue;
       if (f._h) docBindFile(doc, f._h);
       if (f._pc){ catsBind(doc, f._pc, f.name); doc.pcDirty=false; } // №132
-      layersChanged(); requestRender(); markDirty(); n++;
+      layersChanged(); requestRender(); markDirty(); doc.unsaved=!!f._clip; n++; // №238: opened from a file — nothing to lose until the first edit
     }catch(err){ console.error(err); toast('Не открылся '+f.name+': '+(err.message==='mem'?'не хватает памяти':'формат не прочитался'),4000); }
   }
   busy(false); if (n>1) toast('Открыто документов: '+n+' — они во вкладках сверху',2600); else if (n===1) toast('Открыт '+files[files.length-1].name,1600);
@@ -351,7 +351,7 @@ document.addEventListener('paste', e=>{
   if (aip && aip.detail && !aip.busy){ if (own){ e.preventDefault(); detailRefAdd(clipCopy(clip.ref||clip.c)); if (sel) deselect(); toast('Реф @img'+(detailRefs.length+1)+' из скопированного'+(clip.ref&&clip.ref._under?' · фон — слои под ним':''),1600); return; } if (f){ e.preventDefault(); detailRefFile([f]); return; } }
   if (inField) return;
   if (refOver && doc && $('#refwin') && !$('#refwin').hidden && (f || own)){ e.preventDefault(); if (f) refAddFiles([new File([f],'Из буфера.png',{type:f.type})]); else refAdd(clipCopy(clip.ref||clip.c),'Из буфера'); return; } // №104
-  if (homeOn){ if (f && !acctNeedsLogin()){ e.preventDefault(); openFilesAsDocs([new File([f], 'Из буфера.'+((f.type.split('/')[1]||'png').replace('jpeg','jpg')), {type:f.type})]); } return; } // №86: a picture pasted on the home screen opens as a document
+  if (homeOn){ if (f && !acctNeedsLogin()){ e.preventDefault(); { const cf=new File([f], 'Из буфера.'+((f.type.split('/')[1]||'png').replace('jpeg','jpg')), {type:f.type}); cf._clip=true; openFilesAsDocs([cf]); } } return; } // №86: a picture pasted on the home screen opens as a document
   if (own){ e.preventDefault(); pasteClip(); return; }
   if (f){ e.preventDefault(); placeFile(f); } });
 function flatten(scale=1, white){
@@ -519,7 +519,7 @@ async function saveFileDesk(name, data, again){ // straight into a folder on dis
   const types={'.psd':{'image/vnd.adobe.photoshop':['.psd']}, '.png':{'image/png':['.png']}, '.jpg':{'image/jpeg':['.jpg','.jpeg']}, '.zip':{'application/zip':['.zip']}};
   let h = saveFile.handle || (again && doc && doc.fileHandle && doc.fileHandle.name.toLowerCase().endsWith(ext) ? doc.fileHandle : null);
   if (!h){ h=await window.showSaveFilePicker({suggestedName:name, id:'proyavka-save', ...startInDoc(), types:[{description:name.split('.').pop().toUpperCase(), accept:types[ext]||{'application/octet-stream':[ext]}}]}); if (doc && ext==='.psd') docBindFile(doc, h); }
-  const w=await h.createWritable(); await w.write(blob); await w.close(); toast('Сохранено: '+h.name,1500);
+  const w=await h.createWritable(); await w.write(blob); await w.close(); toast('Сохранено: '+h.name,1500); return true;
 }
 /* PC: Ctrl+Shift+S — «Сохранить как»: the system dialog with PSD / PNG / JPEG in its type list; the chosen type decides the format.
    Ctrl+S — writes the same file again in its format (the first time — the same dialog). */
@@ -544,19 +544,21 @@ async function saveAsDesk(again){
   try{ await exportImg(kind); } finally{ saveFile.handle=null; }
   if (kind!=='psd' && doc.layers.filter(L=>!isGroup(L)).length>1) setTimeout(()=>toast('Сохранено: '+h.name+' — '+kind.toUpperCase()+' без слоёв (слои — в PSD)',2600),1600);
 }
+const savedKind = name => /\.psd$/i.test(name) || (/\.(png|jpe?g)$/i.test(name) && doc && !docLayered()); // №238
 async function saveFile(name, data){
-  if (IS_DESK && !nativeApp){ try{ return await saveFileDesk(name, data, saveFile.again); }catch(e){ if (e && e.name==='AbortError'){ toast('Сохранение отменено'); return; } console.warn('desk save', e); } }
-  if (nativeApp){ try{ await nativeSave(name, data); }catch(e){ console.error(e); toast('Не удалось передать файл'); } return; }
+  const D=doc, n0=D?(D.editN|0):0, ok=()=>{ if (D && savedKind(name)) docSavedMark(D, n0); };
+  if (IS_DESK && !nativeApp){ try{ if (await saveFileDesk(name, data, saveFile.again)) ok(); return; }catch(e){ if (e && e.name==='AbortError'){ toast('Сохранение отменено'); return; } console.warn('desk save', e); } }
+  if (nativeApp){ try{ await nativeSave(name, data); ok(); }catch(e){ console.error(e); toast('Не удалось передать файл'); } return; }
   await dlReady;
   if (!dl){
     const blob = data instanceof Blob ? data : new Blob([data]);
     const file = new File([blob], name, {type: blob.type || 'application/octet-stream'});
-    try{ if (navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file]}); toast('Готово: '+name); return; } }
+    try{ if (navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file]}); ok(); toast('Готово: '+name); return; } }
     catch(e){ if (e && e.name==='AbortError'){ toast('Сохранение отменено'); return; } }
     const u=URL.createObjectURL(blob), a=document.createElement('a'); a.href=u; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),60000);
-    toast('Сохранено: '+name); return;
+    ok(); toast('Сохранено: '+name); return;
   }
-  try{ await dl.save({filename:name, data}); toast('Сохранено: '+name); }
+  try{ await dl.save({filename:name, data}); ok(); toast('Сохранено: '+name); }
   catch(e){ if(e&&e.code==='declined') toast('Сохранение отменено'); else toast('Не сохранилось: '+(e&&e.message||'ошибка'),4000); }
 }
 async function exportImg(kind){
@@ -762,7 +764,7 @@ function deliverDialog(){
 }
 async function deliverGo(name, zip){ // zip (№131, iPad): both files in one .zip — Telegram turns a shared .psd / .png into a squeezed photo
   name=(name||safeName()).replace(/[\\/:*?"<>|]+/g,'_').trim()||safeName();
-  let dir=null;
+  let dir=null; const D=doc, n0=D.editN|0; // №238: delivered — the cut is in a PSD
   if (deliverDesk()){ try{ dir=await deliverDir(false) || await deliverDir(true); }catch(e){ if (e&&e.name==='AbortError') toast('Сдача отменена'); else toast('Папка недоступна: '+e.message,3000); return; } }
   busy(true,'Собираю PSD и PNG…'); await nextFrame();
   let files;
@@ -777,10 +779,10 @@ async function deliverGo(name, zip){ // zip (№131, iPad): both files in one .z
   busy(false);
   try{
     if (dir){ for (const [n,b] of files){ const fh=await dir.getFileHandle(n,{create:true}), w=await fh.createWritable(); await w.write(b); await w.close(); }
-      toast('Сдано в «'+dir.name+'»: '+files.map(f=>f[0]).join(' + '),3200); return; }
+      docSavedMark(D, n0); toast('Сдано в «'+dir.name+'»: '+files.map(f=>f[0]).join(' + '),3200); return; }
     await dlReady;
     if (!nativeApp && !dl){ const F=files.map(([n,b])=>new File([b],n,{type:b.type}));
-      if (navigator.canShare && navigator.canShare({files:F})){ try{ await navigator.share({files:F}); toast('Готово: '+files.map(f=>f[0]).join(' + '),2600); return; }catch(e){ if (e&&e.name==='AbortError'){ toast('Сдача отменена'); return; } } } }
+      if (navigator.canShare && navigator.canShare({files:F})){ try{ await navigator.share({files:F}); docSavedMark(D, n0); toast('Готово: '+files.map(f=>f[0]).join(' + '),2600); return; }catch(e){ if (e&&e.name==='AbortError'){ toast('Сдача отменена'); return; } } } }
     for (const [n,b] of files) await saveFile(n,b);
   }catch(e){ console.error(e); toast('Не записалось: '+(e.message||'ошибка'),4000); }
 }

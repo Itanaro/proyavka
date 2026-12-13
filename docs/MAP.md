@@ -168,7 +168,7 @@ python3 tools/map.py градиент     # русское название са
 **Хранение и запуск**
 - `prefs & autosave` + `documents library` — IndexedDB, `d:<id>:…`.
 - `№87 accounts` — заготовка входа (выключена), **`autosave` / `restore`** тоже живут здесь.
-- `№86 home screen` — «Начало», `closeToHome`; №134 «Недавние» — `recentHide`, `recentClearAsk`, `recentVisible` (скрытые — localStorage `proyavka.recentHide`).
+- `№86 home screen` — «Начало», `closeToHome`; №134 «Недавние» — `recentHide`, `recentClearAsk`, `recentVisible` (скрытые — localStorage `proyavka.recentHide`). №238 «Очистить память» — `cleanAsk`, `cleanPlan`, `cleanRun`, `docInFile`; метка «в файле» — `doc.unsaved` (`pcTouch` ставит, `docSavedMark` снимает).
 - `storage diagnostics`, `boot`.
 
 ## Сквозные правила кода (на них уже обжигались)

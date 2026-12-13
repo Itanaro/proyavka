@@ -506,3 +506,9 @@ body.desk .dlgcp .cpf button i{opacity:0} body.desk .dlgcp .cpf button:hover i{o
 #rail .tb.sdq b{font-size:8.5px;font-weight:600;letter-spacing:.04em;opacity:.75} #rail .tb.sdq span{font-size:12px;font-weight:600}
 #rail #bSdq2{margin-top:auto} body:not(.desk) #rail #bLayers2{margin-top:4px!important}
 body.desk #rail #bSdq2{margin-top:0}
+/* №238 «Очистить память» */
+#home .hdev{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap} #home .hdev .hclean{color:var(--muted);font-size:12.5px;font-weight:500;padding:0;background:none;border:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer} #home .hdev .hclean:hover{color:var(--fg)}
+.dlg label.cln{display:flex;gap:10px;align-items:flex-start;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer} .dlg label.cln input{margin-top:3px;flex:none}
+.dlg label.cln b{display:block;font-weight:600;color:var(--fg)} .dlg label.cln small{display:block;margin-top:3px;color:var(--muted);font-size:12.5px;line-height:1.4} .dlg label.cln.warn small{color:var(--fg)}
+.dlg .clk{color:var(--muted);font-size:12.5px}
+.dlg .actions .pri.dg{background:var(--danger);color:#fff} .dlg .actions button:disabled{opacity:.5}
