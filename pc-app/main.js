@@ -1,5 +1,5 @@
 // «Проявка» для ПК: своё окно, свой мост к Automatic1111 и нейросетям, сохранение файлов прямо на диск
-const { app, BrowserWindow, nativeTheme, shell, session, dialog, Menu, screen } = require('electron');
+const { app, BrowserWindow, nativeTheme, shell, session, dialog, Menu, screen, ipcMain } = require('electron');
 const path = require('path'), fs = require('fs'), net = require('net'), https = require('https'), { spawn, execFile } = require('child_process');
 
 const URL_APP = process.env.PROYAVKA_URL || 'https://itanaro.github.io/proyavka/?pc=1';
@@ -26,7 +26,34 @@ function memSample() {
 }
 function crashLog(what) { log('⚠ ' + what); log('   память сейчас: ' + memSample()); log('   замеры до сбоя: ' + MEM.slice(-6, -1).join(' | ')); }
 app.on('child-process-gone', (e, d) => crashLog(`упал процесс «${d.type === 'GPU' ? 'видеочасть' : d.type}»${d.name ? ' (' + d.name + ')' : ''}: ${d.reason}, код ${d.exitCode}`));
-if (!app.requestSingleInstanceLock()) { log('уже запущена — показываю её окно'); app.quit(); }
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) { log('уже запущена — передаю ей файлы и выхожу'); app.quit(); }
+
+// №237: файлы из Windows — двойной клик по .psd / «Открыть с помощью» / перетаскивание на ярлык.
+// Путь приходит в командной строке; если Проявка уже открыта — Windows запускает вторую, та отдаёт путь первой и выходит.
+const OPEN_EXT = /\.(psd|png|jpe?g|webp|gif|bmp|tiff?|avif)$/i;
+const filesFromArgv = argv => (argv || []).slice(1).filter(a => a && !a.startsWith('-') && OPEN_EXT.test(a) && (() => { try { return fs.statSync(a).isFile(); } catch (e) { return false; } })()).map(a => path.resolve(a));
+const pending = [], tokens = new Map(); let tokenN = 0, pageReady = false;
+// открытые так файлы помним (только пути), чтобы после перезапуска Ctrl+S писал в тот же файл; чужие пути страница не получит
+const KNOWN = path.join(exeDir, 'opened-files.json');
+let known = []; try { known = JSON.parse(fs.readFileSync(KNOWN, 'utf8')); if (!Array.isArray(known)) known = []; } catch (e) {}
+function remember(p) { const k = p.toLowerCase(); known = [p, ...known.filter(x => x.toLowerCase() !== k)].slice(0, 300); try { fs.writeFileSync(KNOWN, JSON.stringify(known)); } catch (e) {} }
+function grant(p) { for (const [t, q] of tokens) if (q.toLowerCase() === p.toLowerCase()) return t; const t = 'f' + (++tokenN) + '-' + Date.now().toString(36); tokens.set(t, p); return t; }
+function queueFiles(list) {
+  if (!list.length) return;
+  for (const p of list) { pending.push(p); remember(p); log('открыть файл:', path.basename(p)); }
+  if (win && !win.isDestroyed() && pageReady) win.webContents.send('pv-files');
+}
+const fromPage = e => win && !win.isDestroyed() && e.sender === win.webContents && /^https:\/\/itanaro\.github\.io\/|^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(e.senderFrame ? e.senderFrame.url : e.sender.getURL());
+ipcMain.handle('pv-files-take', e => { if (!fromPage(e)) return []; pageReady = true; return pending.splice(0).map(p => ({ token: grant(p), name: path.basename(p), path: p })); });
+ipcMain.handle('pv-file-read', async (e, t) => { const p = fromPage(e) && tokens.get(t); if (!p) throw new Error('нет доступа к файлу'); return fs.promises.readFile(p); });
+ipcMain.handle('pv-file-write', async (e, t, buf) => {
+  const p = fromPage(e) && tokens.get(t); if (!p) throw new Error('нет доступа к файлу');
+  const tmp = p + '.proyavka-tmp'; // сначала рядом, потом подменой: оборвётся запись — старый файл цел
+  await fs.promises.writeFile(tmp, Buffer.from(buf)); await fs.promises.rename(tmp, p); log('сохранено в файл:', path.basename(p)); return true;
+});
+ipcMain.handle('pv-file-revive', (e, p) => { if (!fromPage(e) || typeof p !== 'string' || !known.some(x => x.toLowerCase() === p.toLowerCase()) || !fs.existsSync(p)) return null; return { token: grant(p), name: path.basename(p), path: p }; });
+
 
 function portOpen(port) {
   return new Promise(res => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); res(true); }); s.once('error', () => res(false)); setTimeout(() => { s.destroy(); res(false); }, 800); });
@@ -90,9 +117,10 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1600, height: 1000, show: true, backgroundColor: '#121317', title: 'Проявка',
     icon: path.join(__dirname, 'icon.png'), autoHideMenuBar: true,
-    webPreferences: { spellcheck: false, backgroundThrottling: false }
+    webPreferences: { spellcheck: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') }
   });
   win.maximize();
+  win.webContents.on('did-start-navigation', (e, url, inPlace, isMain) => { const main = isMain === undefined ? e && e.isMainFrame : isMain, same = e && e.isSameDocument !== undefined ? e.isSameDocument : inPlace; if (main && !same) pageReady = false; }); // перезагрузка — страница заберёт файлы заново
   // the page tells by this mark that the shell can place the second screen
   win.webContents.setUserAgent(win.webContents.getUserAgent() + ' ProyavkaShell/2');
   win.webContents.setWindowOpenHandler(({ url, frameName }) => {
@@ -133,9 +161,11 @@ function createWindow() {
   });
 }
 
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('second-instance', (e, argv) => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } queueFiles(filesFromArgv(argv)); });
 app.whenReady().then(async () => {
+  if (!gotLock) return;
   log('готово к работе');
+  queueFiles(filesFromArgv(process.argv));
   // a proper Windows shortcut on the desktop (made by Windows itself), and one taskbar identity for pinning
   if (process.platform === 'win32') {
     app.setAppUserModelId('Proyavka.App');

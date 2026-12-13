@@ -363,6 +363,33 @@ const steps = [
       check(await page.evaluate(() => doc.name) === 'Тест', 'не вернулась на вкладку «Тест»');
   }},
 
+  { name: 'ПК-программа: PSD двойным кликом открывается вкладкой, второй раз не дублируется, Ctrl+S пишет в тот же файл', desk: true, run: async page => {
+      const r = await page.evaluate(async () => {
+        const D0 = doc, nTabs = (D0.pristine = false, TABS.list.length), files = { 'D:/каты/Кат 1.psd': new Uint8Array(psdBuffer()) }, q = [], written = [];
+        let cb = null; const fake = { take: async () => q.splice(0), read: async t => files[t], write: async (t, b) => { written.push([t, b.byteLength]); files[t] = new Uint8Array(b); return true; },
+          revive: async p => files[p] ? { token: p, name: p.split('/').pop(), path: p } : null, onOpen: f => { cb = f; } };
+        window.proyavkaShell = fake; shellFilesBoot();
+        const until = async f => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
+        q.push({ token: 'D:/каты/Кат 1.psd', name: 'Кат 1.psd', path: 'D:/каты/Кат 1.psd' }); cb();
+        await until(() => TABS.list.length > nTabs); await shellBusy;
+        const out = { opened: TABS.list.length === nTabs + 1 && doc !== D0 && doc.name === 'Кат 1', bound: !!(doc.fileHandle && doc.fileHandle._shell) };
+        q.push({ token: 'D:/каты/Кат 1.psd', name: 'Кат 1.psd', path: 'D:/каты/Кат 1.psd' }); cb(); await new Promise(r => setTimeout(r, 300)); await shellBusy;
+        out.noDup = TABS.list.length === nTabs + 1;
+        await saveAsDesk(true); out.saved = written.length === 1 && written[0][0] === 'D:/каты/Кат 1.psd' && written[0][1] > 1000;
+        out.revive = !!((await fhRevive({ shellPath: 'D:/каты/Кат 1.psd', name: 'Кат 1.psd' })) || {})._shell && (await fhRevive({ shellPath: 'D:/нет.psd' })) === null;
+        out.startIn = !('startIn' in startInDoc());
+        tabClose(); await new Promise(r => setTimeout(r, 300)); const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0);
+        delete window.proyavkaShell; return out;
+      });
+      check(r.opened, 'файл из Windows не открылся новой вкладкой');
+      check(r.bound, 'открытый файл не привязан — Ctrl+S не попадёт в него');
+      check(r.noDup, 'тот же файл второй раз открылся ещё одной вкладкой');
+      check(r.saved, 'Ctrl+S не записал в тот же файл');
+      check(r.revive, 'после перезапуска файл не находится (или находится чужой)');
+      check(r.startIn, 'окно «Сохранить как» получает не настоящую папку — оно бы не открылось');
+      check(await page.evaluate(() => doc.name) === 'Тест', 'не вернулась на вкладку «Тест»');
+  }},
+
   { name: 'Открыть картинку: один слой, пустой слой не мешает Ctrl+S писать в PNG; перетаскивание отдаёт файл', run: async page => {
       const r = await page.evaluate(async () => {
         const c = document.createElement('canvas'); c.width = 320; c.height = 240; const x = c.getContext('2d'); x.fillStyle = '#c33'; x.fillRect(0, 0, 320, 240);

@@ -1435,7 +1435,7 @@ async function restore(id){
     uid=Math.max(uid, (m.uid||0)+1, ...D.layers.map(L=>L.id+1));
     D.active=clamp(m.active||0,0,D.layers.length-1);
     setCurDoc(id); dirtyDoc=false;
-    if (D.fileName) try{ D.fileHandle=(await idbGet(P+'fh'))||null; }catch(_){}
+    if (D.fileName) try{ D.fileHandle=await fhRevive(await idbGet(P+'fh')); }catch(_){}
     busy(false); fitView(); layersChanged(); updateSelBar(); requestRender(); toast('Открыт «'+D.name+'»');
     return true;
   }catch(e){ console.warn('restore',e); busy(false); doc=null; return false; }
@@ -1706,6 +1706,7 @@ if (crashedBefore){ const c=crashedBefore; memNote(`перезапуск · ин
   if (found) setTimeout(()=>toast('В памяти нашлись прежние картинки: «Файл → Мои документы», карточки «Найдено»',6000), 1500);
   if (!ok) homeShow(); // №98: no automatic empty canvas — the home screen (open a file / recent); a new one is «Файл → Новый» (Ctrl+N)
   tabsBoot();
+  shellFilesBoot(); // №237: PSD, открытые двойным кликом в Windows
   // the guard stays on until the restored document has been drawn and lived a few seconds: a crash on the first frames also counts
   setTimeout(()=>{ try{ localStorage.removeItem('proyavka.booting'); }catch(_){} pvLog('запуск прошёл'); }, 6000);
   if (crashed) setTimeout(()=>dialog('<h3>Прошлый запуск не удался</h3><p>Похоже, Проявка закрылась, пока восстанавливала документ. Я открыла чистый холст, а сохранённый документ не тронут.</p>',

@@ -518,7 +518,7 @@ async function saveFileDesk(name, data, again){ // straight into a folder on dis
   const blob = data instanceof Blob ? data : new Blob([data]); const ext=(name.match(/\.[a-z0-9]+$/i)||['.png'])[0].toLowerCase();
   const types={'.psd':{'image/vnd.adobe.photoshop':['.psd']}, '.png':{'image/png':['.png']}, '.jpg':{'image/jpeg':['.jpg','.jpeg']}, '.zip':{'application/zip':['.zip']}};
   let h = saveFile.handle || (again && doc && doc.fileHandle && doc.fileHandle.name.toLowerCase().endsWith(ext) ? doc.fileHandle : null);
-  if (!h){ h=await window.showSaveFilePicker({suggestedName:name, id:'proyavka-save', ...(doc && doc.fileHandle ? {startIn:doc.fileHandle} : {}), types:[{description:name.split('.').pop().toUpperCase(), accept:types[ext]||{'application/octet-stream':[ext]}}]}); if (doc && ext==='.psd') docBindFile(doc, h); }
+  if (!h){ h=await window.showSaveFilePicker({suggestedName:name, id:'proyavka-save', ...startInDoc(), types:[{description:name.split('.').pop().toUpperCase(), accept:types[ext]||{'application/octet-stream':[ext]}}]}); if (doc && ext==='.psd') docBindFile(doc, h); }
   const w=await h.createWritable(); await w.write(blob); await w.close(); toast('Сохранено: '+h.name,1500);
 }
 /* PC: Ctrl+Shift+S — «Сохранить как»: the system dialog with PSD / PNG / JPEG in its type list; the chosen type decides the format.
@@ -534,7 +534,7 @@ async function saveAsDesk(again){
     if (doc.layers.some(L=>L.mask)) why.push('маска'); if (doc.layers.some(L=>L.kind==='adj')) why.push('корр. слой'); if (doc.layers.some(isGroup)) why.push('группа');
     const fn=doc.fileHandle.name; toast('В '+fn+' не влезут слои ('+why.join(', ')+') — сохраню PSD рядом. Слей всё в один — и Ctrl+S запишет прямо в '+fn.split('.').pop().toUpperCase(),4200); }
   if (h && !(await filePerm(h))){ h=null; toast('Windows не дал записать в '+doc.fileHandle.name+' — выбери место, папка та же',2600); } // №127: say why the dialog opened
-  if (!h){ try{ h=await window.showSaveFilePicker({ suggestedName: safeName()+(doc.fileHandle && !toPsd ? (doc.fileHandle.name.match(/\.[a-z0-9]+$/i)||['.psd'])[0] : '.psd'), excludeAcceptAllOption:true, id:'proyavka-save', ...(doc.fileHandle ? {startIn:doc.fileHandle} : {}),
+  if (!h){ try{ h=await window.showSaveFilePicker({ suggestedName: safeName()+(doc.fileHandle && !toPsd ? (doc.fileHandle.name.match(/\.[a-z0-9]+$/i)||['.psd'])[0] : '.psd'), excludeAcceptAllOption:true, id:'proyavka-save', ...startInDoc(),
         types:[{description:'Photoshop PSD — со слоями', accept:{'image/vnd.adobe.photoshop':['.psd']}}, {description:'PNG — картинка с прозрачностью', accept:{'image/png':['.png']}}, {description:'JPEG — картинка', accept:{'image/jpeg':['.jpg','.jpeg']}}] }); }
     catch(e){ if (e && e.name==='AbortError') toast('Сохранение отменено'); else { console.warn(e); toast('Не открылось окно сохранения: '+e.message,3000); } return; } }
   const ext=(h.name.match(/\.[a-z0-9]+$/i)||['.psd'])[0].toLowerCase(), kind = ext==='.png' ? 'png' : (ext==='.jpg'||ext==='.jpeg') ? 'jpg' : 'psd';
@@ -1141,12 +1141,29 @@ function layerBlank(L){ // №127: a pixel layer with nothing on it (no mask, no
 function docLayered(){ const px=doc.layers.filter(L=>!isGroup(L) && !layerBlank(L)); return px.length>1 || doc.layers.some(L=>L.mask || L.kind==='adj' || isGroup(L)); }
 async function filePerm(h){ try{ if (!h.queryPermission) return true; const o={mode:'readwrite'}; if ((await h.queryPermission(o))==='granted') return true; return (await h.requestPermission(o))==='granted'; }catch(e){ return false; } }
 function docBindFile(D, h){ if (!D || !h) return; D.fileHandle=h; D.fileName=h.name; D.pc=null; // №161: saved somewhere else — it is that file now
-  idbPut({[PFX(D.id)+'fh']:h}).catch(e=>console.warn('handle not stored', e));
+  idbPut({[PFX(D.id)+'fh']:h._shell ? {shellPath:h.path, name:h.name} : h}).catch(e=>console.warn('handle not stored', e)); // №237: a file from Windows — only its path
   const t=TABS.list.find(x=>x.id===D.id); if (t) t.file=h.name;
   if (D===doc){ try{ setText('#docName span', docLabel(D)); }catch(_){} tabsRender(); markDirty(); } else D._metaDirty=true; }
 async function tabWithFile(h){ if (!h || !h.isSameEntry) return null;
-  for (const t of TABS.list){ let x=t.doc ? t.doc.fileHandle : null; if (!x && !t.doc) try{ x=await idbGet(PFX(t.id)+'fh'); }catch(_){}
+  for (const t of TABS.list){ let x=t.doc ? t.doc.fileHandle : null; if (!x && !t.doc) try{ x=await fhRevive(await idbGet(PFX(t.id)+'fh')); }catch(_){}
     try{ if (x && await x.isSameEntry(h)) return t; }catch(_){} } return null; }
+/* №237 PC app: files opened from Windows (double click on a .psd, «Открыть с помощью», a file dropped on the shortcut) open as tabs.
+   The shell hands over a token per file; this handle reads and writes through it, so Ctrl+S writes back into the same file. */
+const startInDoc=()=>doc && doc.fileHandle && !doc.fileHandle._shell ? {startIn:doc.fileHandle} : {};
+function shellHandle(t){ return { kind:'file', name:t.name, path:t.path, _shell:t.token,
+  async getFile(){ const b=await window.proyavkaShell.read(t.token); return new File([b], t.name, {type:/\.psd$/i.test(t.name)?'image/vnd.adobe.photoshop':/\.png$/i.test(t.name)?'image/png':/\.jpe?g$/i.test(t.name)?'image/jpeg':''}); },
+  async createWritable(){ const parts=[]; return { async write(d){ parts.push(d); }, async close(){ await window.proyavkaShell.write(t.token, await new Blob(parts).arrayBuffer()); } }; },
+  async queryPermission(){ return 'granted'; }, async requestPermission(){ return 'granted'; },
+  async isSameEntry(o){ return !!(o && o._shell && o.path && o.path.toLowerCase()===String(t.path).toLowerCase()); } }; }
+async function fhRevive(x){ if (!x || !x.shellPath) return x||null; if (!window.proyavkaShell) return null; try{ const t=await window.proyavkaShell.revive(x.shellPath); return t ? shellHandle(t) : null; }catch(_){ return null; } }
+async function shellFilesTake(){ if (!window.proyavkaShell) return;
+  if (acctNeedsLogin()){ toast('Войди в Проявку — и открой файл ещё раз',3000); return; }
+  let ts=[]; try{ ts=await window.proyavkaShell.take(); }catch(e){ console.warn('shell files', e); return; } if (!ts || !ts.length) return;
+  const fs=[]; for (const t of ts){ try{ const h=shellHandle(t), f=await h.getFile(); f._h=h; fs.push(f); }catch(e){ console.warn(e); toast('Не открылся '+t.name+': '+(e.message||'ошибка'),4000); } }
+  if (fs.length) await openFilesAsDocs(fs); }
+let shellBusy=Promise.resolve();
+function shellFilesBoot(){ if (!window.proyavkaShell) return; const go=()=>{ shellBusy=shellBusy.then(shellFilesTake).catch(()=>{}); };
+  window.proyavkaShell.onOpen(go); setTimeout(go, 300); }
 async function openDialog(){
   if (IS_DESK && window.showOpenFilePicker && !nativeApp){ let hs;
     try{ hs=await window.showOpenFilePicker({multiple:true, id:'proyavka-open', types:[{description:'PSD и картинки', accept:{'image/vnd.adobe.photoshop':['.psd'], 'image/*':['.png','.jpg','.jpeg','.webp','.gif','.bmp','.tif','.tiff','.avif']}}]}); }
