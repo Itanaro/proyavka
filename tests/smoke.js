@@ -836,7 +836,7 @@ const steps = [
       await page.evaluate(async () => { const P = await rcParse(), sh = (st, d) => st && { n: st.n, q: st.q.map((a, c) => a.map(v => clamp(v + d[c], 0, 255))) };
         const t = [{ name: 'Смуглая', zones: { skin: sh(P.stats.skin, [30, 5, -25]), pink: null, hair: sh(P.stats.hair, [-40, -40, -40]) } },
                    { name: 'Бледная', zones: { skin: sh(P.stats.skin, [-10, 10, 25]), pink: null, hair: sh(P.stats.hair, [40, 30, 0]) } }, null, null];
-        rcTypesSave(t); rcOpen(); });
+        localStorage.setItem('proyavka.recolor.adv', '1'); rcTypesSave(t); rcOpen(); rcol.on.hair = true; rcBuild(); });
       check(await page.evaluate(() => [...document.querySelectorAll('#rcbar .rct span')].slice(0, 2).every(e => e.textContent.startsWith('⚠ '))), 'старые типы (без Lab) не помечены ⚠');
       check(await page.evaluate(() => { const b = document.getElementById('rcbar'), r = b.getBoundingClientRect(); return !b.hidden && b.querySelectorAll('.rct:not(.rcpre)').length === 4 && b.querySelectorAll('.rct.empty').length === 2 && !!b.querySelector('.rct.rcpre') && r.left >= 0 && r.right <= innerWidth + 1; }),
         'панель перекраски не открылась или типы не показаны');
@@ -855,7 +855,7 @@ const steps = [
       const a = await page.evaluate(() => { const k = rcKids(); return { alive: rcAlive(), top: doc.layers[doc.layers.length - 1] === rcol.G, pass: rcol.G.blend === 'pass', name: rcol.G.name,
         kinds: k.map(L => adjType(L) + ':' + L._rc + ':' + !!L.mask + ':' + L.visible) }; });
       check(a.alive && a.top && a.pass && a.name === '✦ Перекраска · Смуглая', 'группа перекраски не та: ' + JSON.stringify(a));
-      check(a.kinds.join() === 'curves:skin:true:true,curves:pink:true:true,balance:skincb:true:false,curves:hair:true:true', 'слои перекраски не те: ' + JSON.stringify(a.kinds));
+      check(a.kinds.join() === 'curves:skin:true:true,balance:skincb:false:false,curves:pink:true:true,curves:hair:true:true', 'слои перекраски не те: ' + JSON.stringify(a.kinds));
       const p1 = await px(), dd = (u, v) => Math.abs(u[0] - v[0]) + Math.abs(u[1] - v[1]) + Math.abs(u[2] - v[2]);
       check(dd(p0.out, p1.out) <= 2, 'перекраска задела то, что вне зон (маски не держат): ' + JSON.stringify([p0.out, p1.out]));
       check(dd(p0.skin, p1.skin) > 8 && p1.skin[0] - p1.skin[2] > p0.skin[0] - p0.skin[2], 'кожа не потеплела: ' + JSON.stringify([p0.skin, p1.skin]));
@@ -863,7 +863,7 @@ const steps = [
       await page.evaluate(() => rcPickType(1));
       const p2 = await px();
       check(p2.skin[2] - p2.skin[0] > p1.skin[2] - p1.skin[0], 'смена типа не перекрасила ту же группу: ' + JSON.stringify([p1.skin, p2.skin]));
-      check(await page.evaluate(n => doc.layers.length - n === 5, n0), 'смена типа добавила слои вместо правки');
+      check(await page.evaluate(n => doc.layers.length - n === 6 && rcMasked().some(L => L._rc === 'skingrp' && isGroup(L) && L.mask), n0), 'смена типа добавила слои вместо правки (или нет группы «Кожа» с одной маской)');
       { await page.evaluate(() => { rcol.base = rcol.slot; rcRefresh(false); rcol._snap0 = null; }); const pb = await px(); // №239 «Она сейчас» = the wanted type → nothing to change
         await page.evaluate(() => { rcol.base = -1; rcRefresh(false); rcol._snap0 = null; }); const pa = await px();
         check(dd(pb.skin, p0.skin) <= 4 && dd(pb.hair, p0.hair) <= 4 && dd(pa.skin, p2.skin) <= 2, '«Она сейчас» (разница типов) считает не так: ' + JSON.stringify([p0.skin, pb.skin, p2.skin, pa.skin])); }
@@ -874,10 +874,26 @@ const steps = [
       const p3 = await px(); check(dd(p3.skin, p1.skin) <= 2, 'отмена смены типа не вернула прошлый цвет');
       await page.evaluate(() => undo());
       check(await page.evaluate(n => doc.layers.length === n && !rcAlive(), n0), 'отмена не убрала группу перекраски');
-      await page.evaluate(() => { rcClose(); rcParse = window.__rcP0; rcol = null; localStorage.removeItem('proyavka.recolor'); doc.layers.splice(doc.layers.indexOf(window.__rcL), 1); doc.active = Math.min(doc.active, doc.layers.length - 1); layersChanged(); requestRender(); });
+      await page.evaluate(() => { rcClose(); rcParse = window.__rcP0; rcol = null; localStorage.removeItem('proyavka.recolor'); localStorage.removeItem('proyavka.recolor.adv'); doc.layers.splice(doc.layers.indexOf(window.__rcL), 1); doc.active = Math.min(doc.active, doc.layers.length - 1); layersChanged(); requestRender(); });
       check(await page.evaluate(() => document.getElementById('rcbar').hidden), 'панель перекраски не закрылась');
   }},
 
+  { name: '№241 Фильтр → Тёмная кожа по выделению (её скрипт «Кожа VEAS»): выделение = маска группы, Кривые + Цветовой баланс, отмена', run: async page => {
+      const r = await page.evaluate(() => { deselect(); const n0 = doc.layers.length;
+        const L = newLayer('afro-тест'); L.ctx.fillStyle = '#d8a888'; L.ctx.fillRect(0, 0, doc.w, doc.h); doc.layers.push(L); doc.active = doc.layers.length - 1; layersChanged(); requestRender();
+        const pix = () => { const d = ctx2(flatten(1), { willReadFrequently: true }), g = (x, y) => Array.from(d.getImageData(x, y, 1, 1).data.slice(0, 3)); return [g(doc.w * 0.25 | 0, doc.h / 2 | 0), g(doc.w * 0.75 | 0, doc.h / 2 | 0)]; };
+        const p0 = pix(); afroApply(); const noSel = doc.layers.length === n0 + 1;
+        const m = mk(doc.w, doc.h), x = ctx2(m); x.fillStyle = '#fff'; x.fillRect(0, 0, doc.w / 2, doc.h); sel = { mask: m, polys: [], inverted: false, box: { x: 0, y: 0, w: doc.w / 2, h: doc.h } };
+        afroApply(); const G = AL(), kids = doc.layers.filter(k => k.parent === G), p1 = pix();
+        const out = { noSel, name: G.name, pass: G.blend === 'pass', mask: !!G.mask, kinds: kids.map(k => adjType(k) + ':' + !!k.mask).join(), cb: kids[1] && kids[1].adj.midtones.yellowBlue, sel: !!sel, p0, p1 };
+        undo(); undo(); out.back = doc.layers.length === n0 + 1 && !doc.layers.some(k => k.name === 'Кожа VEAS'); out.p2 = pix();
+        doc.layers.splice(doc.layers.indexOf(L), 1); doc.active = Math.min(doc.active, doc.layers.length - 1); deselect(true); layersChanged(); requestRender(); return out; });
+      const dd = (u, v) => Math.abs(u[0] - v[0]) + Math.abs(u[1] - v[1]) + Math.abs(u[2] - v[2]);
+      check(r.noSel, 'без выделения «Тёмная кожа» что-то сделала');
+      check(r.name === 'Кожа VEAS' && r.pass && r.mask && r.kinds === 'curves:false,balance:false' && r.cb === -14 && !r.sel, 'группа «Кожа VEAS» не та: ' + JSON.stringify(r));
+      check(r.p1[0][0] + r.p1[0][1] + r.p1[0][2] < r.p0[0][0] + r.p0[0][1] + r.p0[0][2] - 120 && dd(r.p1[1], r.p0[1]) <= 2, 'кожа в выделении не потемнела или задело вне выделения: ' + JSON.stringify([r.p0, r.p1]));
+      check(r.back && dd(r.p2[0], r.p0[0]) <= 2, 'отмена не вернула как было: ' + JSON.stringify(r));
+    } },
   { name: 'Рефы: клик по пустому окну открывает выбор файлов', run: async page => {
       await page.evaluate(() => { while (refsOf().length) refDel(0); refToggle(true); });
       await page.waitForSelector('#refwin .rempty');

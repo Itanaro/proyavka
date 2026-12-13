@@ -1034,7 +1034,7 @@ $('#bFilt').onclick=e=>{ e.stopPropagation(); closePops('filtmenu'); const m=$('
   const r=$('#bFilt').getBoundingClientRect(); m.style.left=Math.round(r.left)+'px'; m.hidden=false;
   const w=m.offsetWidth; if (r.left+w>innerWidth-8) m.style.left=Math.max(8,innerWidth-w-8)+'px'; };
 document.querySelectorAll('#filtmenu [data-f]').forEach(b=>b.onclick=()=>{ closePops(); if (!doc) return; const f=b.dataset.f;
-  ({mblur:()=>maskBlurOpen(), lens:()=>filtOpen('lens'), blur:()=>filtOpen('blur'), sharp:()=>filtOpen('sharp'), noise:()=>filtOpen('noise'), soft:()=>filtOpen('soft'), light:()=>lightOpen(), recolor:()=>rcOpen(), liq:()=>{ if (!panelBusy()) setTool('liquify'); }, act:()=>sharpAction(), depth:depthMenuOpen, copy:()=>cpApply(), copyset:()=>cpOpen()})[f](); });
+  ({mblur:()=>maskBlurOpen(), lens:()=>filtOpen('lens'), blur:()=>filtOpen('blur'), sharp:()=>filtOpen('sharp'), noise:()=>filtOpen('noise'), soft:()=>filtOpen('soft'), light:()=>lightOpen(), recolor:()=>rcOpen(), afro:()=>afroApply(), liq:()=>{ if (!panelBusy()) setTool('liquify'); }, act:()=>sharpAction(), depth:depthMenuOpen, copy:()=>cpApply(), copyset:()=>cpOpen()})[f](); });
 /* №156: копирайт на арт — подпись текстом (ник в Телеграме) или своим PNG, слоем «Копирайт» поверх всего, по умолчанию 50 %.
    Настраивается один раз («Фильтр → Копирайт: текст или PNG…»), дальше «Фильтр → Копирайт на арт» в одно нажатие.
    Повторное нажатие заменяет прежний слой «Копирайт» (не плодит копии); одна отмена. PNG хранится в этом браузере.

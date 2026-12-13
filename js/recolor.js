@@ -16,18 +16,34 @@ const RC_KEY='proyavka.recolor';
 function rcTypes(){ let t=null; try{ t=JSON.parse(localStorage.getItem(RC_KEY)||'null'); }catch(_){ } t=Array.isArray(t)?t:[]; while (t.length<4) t.push(null); return t.slice(0,4); }
 function rcTypesSave(t){ try{ localStorage.setItem(RC_KEY, JSON.stringify(t)); }catch(e){ toast('Не смогла сохранить тип: '+e.message,3000); } }
 const rcAlive=()=> !!(rcol && rcol.G && doc && doc.layers.includes(rcol.G));
-const rcKids=()=> rcAlive() ? doc.layers.filter(L=>L.parent===rcol.G && L._rc) : [];
+const rcKids=()=> rcAlive() ? doc.layers.filter(L=>L._rc && !isGroup(L) && isDesc(L,rcol.G)) : [];
+const rcMasked=()=> rcAlive() ? doc.layers.filter(L=>L._rc && isDesc(L,rcol.G)) : []; // №241 + the «Кожа» group that carries the one skin mask
+const rcMapFor=(L,P)=> L._rc==='skingrp' ? rcSkinAll(P) : L._rc==='skincb' ? null : P.maps[L._rc]; // the skin Curves keep a nearly white mask (skin without lips/nipples), so the lips' own Curves never stack on it
 
 /* ---- panel ---- */
 // №240 her Photoshop script «Кожа VEAS» (Кожа_афро.jsx): one fixed recipe over the skin mask — Curves RGB + Color Balance with Preserve Luminosity; hair untouched
 const RC_AFRO={name:'Тёмная кожа', curve:[[0,0],[60,20],[128,60],[200,140],[255,232]], cb:{shadows:[12,0,-8], midtones:[16,-2,-14], highlights:[4,0,-4]}};
 function rcPickPreset(){ const R=rcol; R.preset='afro'; R.slot=-1; R.tgt={}; R.from={};
-  if (rcAlive() && !rcKids().some(L=>L._rc==='skincb')){ rcGo(true); return; } // a group from before №240 has no «Подтон кожи» layer — mark again
+  if (rcAlive() && !rcMasked().some(L=>L._rc==='skingrp')){ rcGo(true); return; } // a group from before №241 — mark again into the new layout
   if (rcAlive()) rcRefresh(true); rcBuild(); }
+/* №241 her decision: the script itself, straight from «Фильтр» — the selection becomes the group's one mask, inside Curves + Color Balance of the script; no window, no types, no automatic skin search */
+function afroApply(){
+  if (!doc) return; if (!sel){ toast('Сначала выдели кожу героини (без волос и партнёра) — как для скрипта в Фотошопе',4000); return; }
+  if (typeof settle==='function' && !settle()) return;
+  const b=structSnap(), A=AL(), par=A ? (isGroup(A) && !A.collapsed ? A : A.parent) : null, idx = A ? (isGroup(A) && !A.collapsed ? doc.layers.indexOf(A) : doc.active+1) : doc.layers.length;
+  const G=newGroup('Кожа VEAS'); G.blend='pass'; G.parent=par; G.mask=newMask(G,true); G.collapsed=false;
+  const c=newAdj('curves','Тон кожи'); c.adj.rgb=RC_AFRO.curve.map(([i,o])=>({input:i, output:o})); c.parent=G; adjChanged(c);
+  const t=v=>({cyanRed:v[0], magentaGreen:v[1], yellowBlue:v[2]}), cb=newAdj('balance','Подтон кожи');
+  Object.assign(cb.adj, {shadows:t(RC_AFRO.cb.shadows), midtones:t(RC_AFRO.cb.midtones), highlights:t(RC_AFRO.cb.highlights), preserveLuminosity:true}); cb.parent=G; adjChanged(cb);
+  doc.layers.splice(idx,0,c,cb,G); doc.active=doc.layers.indexOf(G); doc.editMask=false;
+  const a=structSnap();
+  pushHist({undo(){ structLoad(b); layersChanged(); requestRender(); }, redo(){ structLoad(a); layersChanged(); requestRender(); }, bytes: doc.w*doc.h*4});
+  deselect(); thumbSoon(G); layersChanged(); requestRender(); markDirty();
+  toast('Готово: группа «Кожа VEAS». Силу — непрозрачностью группы, край — кистью по её маске',3600); }
 const rcBaseGet=()=>{ const t=localStorage.getItem(RC_KEY+'.base'), v = t===null||t==='' ? -1 : +t; return Number.isInteger(v)&&v>=0&&v<4 ? v : -1; }; // №239 who the heroine is now (her own type)
 function rcOpen(){
   if (!doc) return;
-  if (!rcol) rcol={G:null, parse:null, tgt:{}, from:{}, slot:-1, base:rcBaseGet(), k:0.6, str:1, on:{skin:true, pink:true, hair:true}, pick:null, busy:false};
+  if (!rcol) rcol={G:null, parse:null, tgt:{}, from:{}, slot:-1, preset:'afro', base:rcBaseGet(), k:0.6, str:1, on:{skin:true, pink:true, hair:false}, pick:null, busy:false, adv:localStorage.getItem(RC_KEY+'.adv')==='1'}; // №241 her script is the main path, hair only when she turns it on
   if (!rcAlive()){ const L=AL(), G=isGroup(L)&&L._rcG ? L : L&&L.parent&&L.parent._rcG ? L.parent : null; // she picked an older «✦ Перекраска» group — continue it
     rcol.G=G; if (G && G._rcState) Object.assign(rcol, JSON.parse(JSON.stringify(G._rcState))); }
   rcBuild(); $('#rcbar').hidden=false; dockPlace($('#rcbar'));
@@ -40,18 +56,20 @@ function rcBuild(){
   const head=document.createElement('div'); head.className='eh'; head.innerHTML='✦ Перекрасить героиню <span></span>';
   head.lastChild.textContent = R.busy ? R.busy : R.pick==='hairtap' ? 'тапай по волосам · Alt+тап — убрать лишнее' : R.pick ? 'тапни по картинке — возьму цвет: '+RC_ZONES.find(z=>z[0]===R.pick)[1].toLowerCase() : alive ? 'группа «'+R.G.name.replace(/^✦\s*/,'')+'»' : 'кожа и волосы в цвет другого типа';
   box.append(head);
+  { const b=btn('✦ '+RC_AFRO.name+' (как в ФШ)',()=>rcPickPreset()); b.className='rct rcpre'+(R.preset==='afro'?' on':'');
+    b.title='Твой скрипт «Кожа VEAS» из Фотошопа: Кривые RGB (0·0, 60·20, 128·60, 200·140, 255·232) и Цветовой баланс с сохранением светимости (тени +12 0 −8, средние +16 −2 −14, света +4 0 −4) под одной маской кожи. Волосы не трогает, типы не нужны. Насколько темнее — ползунок «Сила»';
+    const w=document.createElement('div'); w.className='rctypes'; b.style.gridColumn='1 / -1'; w.append(b); box.append(w); }
+  { const t=btn((R.adv?'▾':'▸')+' Типы и пипетка (дополнительно)',()=>{ R.adv=!R.adv; try{ localStorage.setItem(RC_KEY+'.adv', R.adv?'1':'0'); }catch(_){ } rcBuild(); },'rcadv'); box.append(t); }
   // types 1…4
-  const types=rcTypes(), tr=document.createElement('div'); tr.className='rctypes';
+  const types=rcTypes(), tr=document.createElement('div'); tr.className='rctypes'; const adv=R.adv;
   types.forEach((t,i)=>{ const b=btn('',()=>rcPickType(i)); b.className='rct'+(R.slot===i?' on':'')+(t?'':' empty');
     const sw=document.createElement('i'); for (const z of ['skin','hair']){ const s=document.createElement('b'); const c=t&&rcSwatch(t.zones[z]); if (c) s.style.background=c; sw.append(s); }
     const old = !!(t && t.zones && t.zones.skin && !t.zones.skin.lab); // №228 remembered before №227 — the sample may hold background and clothes
     const nm=document.createElement('span'); nm.textContent = t ? (old?'⚠ ':'')+(t.name||('Тип '+(i+1))) : 'Тип '+(i+1)+' · пусто'; b.append(sw,nm);
     b.title = !t ? 'Пусто — открой кадр с этой героиней и нажми «Запомнить как тип»' : old ? 'Запомнен старой версией — в образец мог попасть фон и одежда. Открой эталон и «Запомнить как тип…» в этот же номер' : 'Взять цвет этого типа';
     tr.append(b); });
-  { const b=btn('✦ '+RC_AFRO.name+' (как в ФШ)',()=>rcPickPreset()); b.className='rct rcpre'+(R.preset==='afro'?' on':''); b.style.gridColumn='1 / -1';
-    b.title='Твой скрипт «Кожа VEAS» из Фотошопа: Кривые RGB (0·0, 60·20, 128·60, 200·140, 255·232) и Цветовой баланс с сохранением светимости (тени +12 0 −8, средние +16 −2 −14, света +4 0 −4) по маске кожи. Волосы не трогает, типы не нужны. Сила — ползунок «Сила»'; tr.append(b); }
-  box.append(tr);
-  { const br=document.createElement('div'); br.className='er rcbase'; const lb=document.createElement('label'); lb.textContent='Она сейчас'; br.append(lb);
+  if (adv) box.append(tr);
+  if (adv){ const br=document.createElement('div'); br.className='er rcbase'; const lb=document.createElement('label'); lb.textContent='Она сейчас'; br.append(lb);
     const m=document.createElement('div'); m.className='rczm';
     const pickB=i=>{ R.base=i; try{ localStorage.setItem(RC_KEY+'.base', String(i)); }catch(_){ } if (rcAlive()) rcRefresh(true); rcBuild(); };
     const b0=btn('—',()=>pickB(-1),'chk'+(R.base<0?' on':'')); b0.title='Не знаю — беру цвет образца как есть (свет кадра и образца должен быть похож)'; m.append(b0);
@@ -60,7 +78,7 @@ function rcBuild(){
     br.title='Её родной тип в этом кадре. С ним перекраска переносит разницу «её тип → нужный тип» (как ретушёр: темнее во столько-то раз, теплее на столько-то), а не цвет образца напрямую — образец и кадр могут быть сняты при разном свете';
     box.append(br); }
   // zones
-  for (const [z,nm] of RC_ZONES){ const r=document.createElement('div'); r.className='er rcz';
+  if (adv) for (const [z,nm] of RC_ZONES){ const r=document.createElement('div'); r.className='er rcz';
     const lb=document.createElement('label'); lb.textContent=nm; r.append(lb);
     const mid=document.createElement('div'); mid.className='rczm';
     const on=btn(R.on[z]?'вкл':'выкл',()=>{ R.on[z]=!R.on[z]; rcRefresh(true); rcBuild(); },'chk'+(R.on[z]?' on':''));
@@ -75,14 +93,14 @@ function rcBuild(){
   const sl=(label,get,set,end)=>{ const r=document.createElement('div'); r.className='er'; r.innerHTML='<label></label><div></div><span class="v"></span>'; r.firstChild.textContent=label;
     const show=()=>{ r.lastChild.textContent=Math.round(get()*100)+'%'; };
     hslider(r.children[1], {min:0, max:1, get, set:x=>{ set(x); show(); }, start:()=>{ if (rcAlive() && !R._snap0) R._snap0=rcSnap(); }, end}); show(); box.append(r); };
-  sl('Светлота образца', ()=>R.k, x=>{ R.k=x; rcRefresh(false); }, ()=>rcRefresh(true));
+  if (adv) sl('Светлота образца', ()=>R.k, x=>{ R.k=x; rcRefresh(false); }, ()=>rcRefresh(true));
   sl('Сила', ()=>R.str, x=>{ R.str=x; if (rcAlive()){ R.G.opacity=x; requestRender(); } }, ()=>rcRefresh(true));
   if (!R.busy){ const g=document.createElement('div'); g.className='gh';
-    g.textContent = alive ? 'Это обычные Кривые с масками: маски правь кистью, кривые — щелчком по значку слоя. Тип, пипетка и ползунки меняют эту же группу.'
-      : 'Нейросеть только размечает кожу и волосы, цвет считает математика — объём, фактура и зерно остаются твои. '+(sel?'Есть выделение — перекрашу только в нём.':'Без выделения сама возьму «Выделить объект»; если в кадре двое — сначала выдели героиню.')+' «Светлота образца» — 0 %: свет кадра свой, 100 %: как на образце.';
+    g.textContent = alive ? 'Как в твоём скрипте: группа «Кожа» с одной маской на всю кожу — край правь кистью только по ней. Внутри — Кривые и Цветовой баланс.'
+      : 'Маска кожи — героиня целиком без волос, одним куском. '+(sel?'Есть выделение — героиню ищу внутри него, можно обводить свободно.':'Без выделения сама возьму «Выделить объект»; если в кадре двое — обведи героиню лассо.')+' Насколько темнее — «Сила».';
     box.append(g); }
   const foot=document.createElement('div'); foot.className='eb'; const sp=document.createElement('span'); sp.style.flex='1';
-  foot.append(btn('Запомнить как тип…', rcRemember));
+  if (adv) foot.append(btn('Запомнить как тип…', rcRemember));
   if (alive) foot.append(btn('Разметить заново', ()=>rcGo(true)));
   foot.append(sp, btn('Закрыть', rcClose));
   if (!alive) foot.append(btn('✦ Перекрасить', ()=>rcGo(false), 'pri'));
@@ -276,9 +294,9 @@ function rcZones(px, sm, acc, W, H){ // №227 inside her silhouette everything 
   const hair0=new Float32Array(N), keep=new Float32Array(N);
   for (let i=0;i<N;i++){ if (sm[i]<0.02) continue;
     const dS = gS ? gS.d2(i) : 0, dH = gH ? gH.d2(i) : 99;
-    let h=nHair[i]; if (gH && near[i]>0.04){ const c=rcS(12,4,dH)*rcS(-2,3,dS-dH); h=Math.max(h, c*Math.min(1, near[i]*4)); }
+    let h=nHair[i]; // №241 no growth by colour: a blonde's hair is skin-coloured in warm light and ate her shoulders
     hair0[i]=h*sm[i];
-    keep[i]=(1-rcS(8,16,dS))*(1-0.9*rcS(0.6,0.9,nCloth[i])*rcS(6,12,dS)); }
+    keep[i]=(1-rcS(14,30,dS))*(1-0.9*rcS(0.6,0.9,nCloth[i])*rcS(6,12,dS)); }
   const hair=rcGuided(gray, hair0, W,H, r, eps); for (let i=0;i<N;i++) hair[i]=rcS(0.2,0.8,hair[i])*sm[i];
   let kp=rcGuided(gray, keep, W,H, r, eps); const fill=rcBox(kp, W,H, 2*r); // solid skin: small holes close
   const skinBase=new Float32Array(N); for (let i=0;i<N;i++) skinBase[i]=Math.max(rcS(0.3,0.7,kp[i]), rcS(0.7,0.92,fill[i]))*sm[i];
@@ -336,12 +354,15 @@ async function rcGo(again){
   R.busy=false; if (rcol!==R || !doc) return;
   if (!P){ rcBuild(); toast(sel ? 'В выделении не нашла человека' : 'Не нашла в кадре человека',3000); return; }
   R.parse=P; R.hairPts=[]; if (R.pick==='hairtap') R.pick=null;
-  const kids=RC_ZONES.map(([z,nm])=>{ const L=newAdj('curves', nm); L._rc=z; L.mask=rcMaskOf(P.maps[z], P); return L; }); // bottom to top: Кожа, Губы и соски, Волосы
-  { const L=newAdj('balance','Подтон кожи'); L._rc='skincb'; L.mask=rcMaskOf(rcSkinAll(P), P); kids.splice(2,0,L); } // №240 the script's Color Balance, over all the skin
+  // №241 like her script: group «Кожа» with ONE mask (all the skin), inside Color Balance «Подтон кожи» without a mask; lips/nipples and hair keep small own masks
+  const mkA=(t,nm,z)=>{ const L=newAdj(t,nm); L._rc=z; const m=rcMapFor(L,P); L.mask = m ? rcMaskOf(m,P) : null; return L; };
+  const SG=newGroup('Кожа'); SG.blend='pass'; SG._rc='skingrp'; SG.mask=rcMaskOf(rcSkinAll(P), P); SG.collapsed=false;
+  const sk=[mkA('curves','Тон кожи','skin'), mkA('balance','Подтон кожи','skincb'), mkA('curves','Губы и соски','pink')], hr=mkA('curves','Волосы','hair');
+  const kids=[...sk, SG, hr]; sk.forEach(L=>L.parent=SG);
   const old=again && rcAlive() ? R.G : null, b=structSnap(), nm='✦ Перекраска'+(R.preset==='afro' ? ' · '+RC_AFRO.name : R.slot>=0 ? ' · '+((rcTypes()[R.slot]||{}).name||'Тип '+(R.slot+1)) : '');
   let G=old; if (!G){ G=newGroup(nm); G.blend='pass'; G._rcG=true; doc.layers.push(G); }
   else for (const x of doc.layers.filter(x=>isDesc(x,G))) doc.layers.splice(doc.layers.indexOf(x),1);
-  const gi=doc.layers.indexOf(G); kids.forEach(L=>L.parent=G); doc.layers.splice(gi,0,...kids);
+  const gi=doc.layers.indexOf(G); SG.parent=G; hr.parent=G; doc.layers.splice(gi,0,...kids);
   G.collapsed=false; G.name=old ? G.name : nm; R.G=G; doc.active=doc.layers.indexOf(G); doc.editMask=false;
   R._snap0=null; rcRefresh(false); R._snap0=null;
   const a=structSnap();
@@ -368,13 +389,13 @@ async function rcHairTap(dx,dy,neg){
     for (let y=0;y<H;y++) for (let x=0;x<W;x++){ const i=y*W+x, sx=Math.min(g.w-1, Math.floor((P.reg.x+(x+0.5)*P.reg.w/W)*g.k)), sy=Math.min(g.h-1, Math.floor((P.reg.y+(y+0.5)*P.reg.h/H)*g.k));
       h0[i]=1/(1+Math.exp(-m[sy*g.w+sx]*3)); const j=i*4; gray[i]=(0.299*P.px[j]+0.587*P.px[j+1]+0.114*P.px[j+2])/255; }
     const r=Math.max(2, Math.round(Math.max(W,H)*0.004)), hair=rcGuided(gray, h0, W,H, r, 1.5e-3); for (let i=0;i<N;i++) hair[i]=rcS(0.25,0.75,hair[i])*P.sm[i];
-    const mapsB=P.maps, statsB=P.stats, sampB=P.samp, kids=rcKids(), masksB=kids.map(L=>L.mask), adjB=rcSnap();
+    const mapsB=P.maps, statsB=P.stats, sampB=P.samp, kids=rcKids(), mk_=rcMasked(), masksB=mk_.map(L=>L.mask), adjB=rcSnap();
     P.maps={hair}; rcCompose(P, P.px, W, H);
-    kids.forEach(L=>{ L.mask=rcMaskOf(L._rc==='skincb' ? rcSkinAll(P) : P.maps[L._rc], P); }); rcRefresh(false); R._snap0=null;
-    const mapsA=P.maps, statsA=P.stats, sampA=P.samp, masksA=kids.map(L=>L.mask), adjA=rcSnap();
-    const set=(maps,stats,samp,masks,snap)=>{ P.maps=maps; P.stats=stats; P.samp=samp; kids.forEach((L,i)=>{ L.mask=masks[i]; const o=JSON.parse(snap)[i]; L.adj=o.adj; L.visible=o.v; adjChanged(L); thumbSoon(L); }); layersChanged(); requestRender(); };
-    pushHist({undo(){ set(mapsB,statsB,sampB,masksB,adjB); }, redo(){ set(mapsA,statsA,sampA,masksA,adjA); }, bytes: kids.length*doc.w*doc.h*4});
-    kids.forEach(L=>thumbSoon(L)); layersChanged(); requestRender(); markDirty();
+    mk_.forEach(L=>{ const m=rcMapFor(L,P); L.mask = m ? rcMaskOf(m,P) : null; }); rcRefresh(false); R._snap0=null;
+    const mapsA=P.maps, statsA=P.stats, sampA=P.samp, masksA=mk_.map(L=>L.mask), adjA=rcSnap();
+    const set=(maps,stats,samp,masks,snap)=>{ P.maps=maps; P.stats=stats; P.samp=samp; mk_.forEach((L,i)=>{ L.mask=masks[i]; thumbSoon(L); }); kids.forEach((L,i)=>{ const o=JSON.parse(snap)[i]; L.adj=o.adj; L.visible=o.v; adjChanged(L); thumbSoon(L); }); layersChanged(); requestRender(); };
+    pushHist({undo(){ set(mapsB,statsB,sampB,masksB,adjB); }, redo(){ set(mapsA,statsA,sampA,masksA,adjA); }, bytes: mk_.length*doc.w*doc.h*4});
+    mk_.forEach(L=>thumbSoon(L)); layersChanged(); requestRender(); markDirty();
   }catch(e){ console.error(e); if (e.message!=='cancel') toast('Волосы не выделились: '+(e.message||'ошибка'),4000); }
   busy(false); R.busy=false; R.pick='hairtap'; rcBuild(); }
 
