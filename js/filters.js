@@ -856,10 +856,23 @@ function filtDitherOff(kind, geo){ if (kind!=='blur' && kind!=='soft') return nu
 function dith32(x,y,s){ let n=(Math.imul(x,0x8da6b343)^Math.imul(y,0xd8163841)^Math.imul(s,0xcb1ab31f))>>>0;
   n^=n>>>16; n=Math.imul(n,0x7feb352d)>>>0; n^=n>>>15; n=Math.imul(n,0x846ca68b)>>>0; n^=n>>>16; return (n>>>8)/16777216; }
 const dSnap = v => { const r=Math.floor(v+0.5); return Math.abs(v-r)<0.002 ? r : v; };
-function ditherPut(d, j, r, g, b, a, x, y){ // r,g,b unpremultiplied 0..255, a 0..255, floats → bytes (d: Uint8ClampedArray, rounds half to even)
-  const A=Math.min(255,Math.max(0,Math.floor(dSnap(a)+dith32(x,y,1)))); if (!A){ d[j]=d[j+1]=d[j+2]=d[j+3]=0; return; }
-  const u=dith32(x,y,2), f=a/255, s=255/A, P=v=>Math.min(A,Math.max(0,Math.floor(dSnap(v*f)+u)))*s;
-  d[j]=P(r); d[j+1]=P(g); d[j+2]=P(b); d[j+3]=A; }
+function ditherPut(d, j, r, g, b, a, x, y, salt=0){ // r,g,b unpremultiplied 0..255, a 0..255, floats → bytes (d: Uint8ClampedArray, rounds half to even)
+  const A=Math.min(255,Math.max(0,Math.floor(dSnap(a)+dith32(x,y,1+salt)))); if (!A){ d[j]=d[j+1]=d[j+2]=d[j+3]=0; return; }
+  const u=dith32(x,y,2+salt), f=a/255, s=255/A;
+  let v=Math.floor(dSnap(r*f)+u); d[j]=(v<0?0:v>A?A:v)*s; v=Math.floor(dSnap(g*f)+u); d[j+1]=(v<0?0:v>A?A:v)*s; v=Math.floor(dSnap(b*f)+u); d[j+2]=(v<0?0:v>A?A:v)*s; d[j+3]=A; }
+/* №246 the same dither for a low-opacity brush stroke, the gradient on «Прозрачность»/«Непрозрачность» < 100 %:
+   the canvas would draw the piece at, say, 3 % and round every pixel to whole levels — a soft brush edge of 0…8 levels
+   of opacity became 8 rings. Here the piece is laid «Обычный» (source-over) or erased (destination-out) by hand in float
+   and dithered into the layer. reg: the piece (r.w×r.h, its alpha = how much), op: opacity 0..1; salt: a new noise per stroke
+   (many strokes over one place must not round the same way every time). */
+function ditherOver(tgt, reg, r, op, erase, salt){
+  const tx=ctx2(tgt,{willReadFrequently:true}), T=tx.getImageData(r.x,r.y,r.w,r.h), t=T.data, s=ctx2(reg,{willReadFrequently:true}).getImageData(0,0,r.w,r.h).data, W=r.w;
+  for (let i=0,j=0;j<t.length;i++,j+=4){ const sa=s[j+3]/255*op; if (sa<=0) continue; const x=i%W+r.x, y=((i/W)|0)+r.y, da=t[j+3]/255;
+    if (erase){ ditherPut(t,j,t[j],t[j+1],t[j+2],t[j+3]*(1-sa),x,y,salt); continue; }
+    const oa=sa+da*(1-sa), ks=sa/oa, kd=1-ks;
+    ditherPut(t,j, s[j]*ks+t[j]*kd, s[j+1]*ks+t[j+1]*kd, s[j+2]*ks+t[j+2]*kd, oa*255, x,y,salt); }
+  tx.putImageData(T,r.x,r.y); }
+const ditherSalt = () => 3+((Math.random()*1e6)|0)*2;
 function filtProcess(d, W, H, kind, t, sig, wts, geo, keep){ // RGBA bytes in place; wts: per-pixel blend (selection), null = 1
   if (filtGL(d, W, H, kind, t, sig, wts, geo, keep)) return; // №218 the video card; the same picture
   const N=W*H, ch=[0,1,2,3].map(()=>new Float32Array(N));
@@ -1068,7 +1081,7 @@ function mblurWrite(px){ // the mask itself shows the result: original alpha →
     for (let y=0;y<C.h;y++) f.set(a0.subarray((C.y+y)*W+C.x, (C.y+y)*W+C.x+C.w), y*C.w);
     gauss(f, C.w, C.h, px);
     for (let y=0;y<R.h;y++){ const gy=R.y+y, fo=(gy-C.y)*C.w-C.x, dofs=(gy-A.y)*A.w-A.x;
-      for (let x=R.x;x<R.x+R.w;x++){ const i=gy*W+x, kk=w?w[i]:1; if (kk<0.004) continue; d[(dofs+x)*4+3]=a0[i]+(f[fo+x]-a0[i])*kk; } } }
+      for (let x=R.x;x<R.x+R.w;x++){ const i=gy*W+x, kk=w?w[i]:1; if (kk<0.004) continue; d[(dofs+x)*4+3]=Math.floor(dSnap(a0[i]+(f[fo+x]-a0[i])*kk)+dith32(x,gy,7)); } } } // №246 dither
   ctx2(m.L.mask.canvas).putImageData(id, A.x, A.y); m.last=R; m.dirty = m.dirty ? rectUnion(m.dirty, A) : A; m.L.dirty=true; requestRender(); }
 function mblurPreview(){ mblurRaf=0; if (!mblur || mblur.shown===mblur.px) return; mblurWrite(mblur.px); }
 function maskBlurClose(cancel){ const m=mblur; if (!m) return; cancelAnimationFrame(mblurRaf); mblurRaf=0;

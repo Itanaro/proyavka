@@ -370,6 +370,26 @@ const steps = [
         return bad; });
       check(!res.length, res.join(' ‖ '));
   }},
+  { name: '№246: прозрачная мягкая кисть (3 %) и градиент «Основной → прозрачный» на 8 % — без колец и полос (дизеринг), отмена возвращает байт в байт', run: async page => {
+      const res = await page.evaluate(async () => { const bad = [], W = 1200, H = 900;
+        createDoc(W, H); const bg = doc.layers[0]; bg.ctx.fillStyle = 'rgb(46,45,43)'; bg.ctx.fillRect(0, 0, W, H);
+        const L = newLayer('акцент'); doc.layers.push(L); doc.active = doc.layers.length - 1; layersChanged(); fitView();
+        const keep = { tool: S.tool, color: S.color, opacity: S.opacity, flow: S.flow, hardness: S.hardness, toolSizes: S.toolSizes, pSize: S.pSize, pOpac: S.pOpac, gradMode: S.gradMode, gradType: S.gradType, gradDither: S.gradDither, smooth: S.smooth };
+        S.tool = 'brush'; S.color = '#78d28c'; S.opacity = 0.03; S.flow = 1; S.hardness = 0; S.toolSizes = { brush: 700 }; S.pSize = false; S.pOpac = false; S.smooth = 0; spriteKey = '';
+        const b0 = ctx2(L.canvas, { willReadFrequently: true }).getImageData(0, 0, W, H).data.slice();
+        strokeBegin(toScr(400, 450)); for (let k = 0; k <= 20; k++) strokeMove(...toScr(400 + k * 20, 450), 1, null); strokeEnd(false);
+        const L2 = newLayer('град'); doc.layers.push(L2); doc.active = doc.layers.length - 1; S.gradMode = 'fgtr'; S.gradType = 'linear'; S.gradDither = true; S.opacity = 0.08; gradApply({ x0: 0, y0: 800, x1: W, y1: 800 });
+        const d = ctx2(flatten(1), { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+        const rough = y0 => { const M = []; for (let X = 0; X + 24 <= W; X += 4) { let s = 0; for (let y = y0; y < y0 + 24; y++) for (let xx = X; xx < X + 24; xx++) s += d[(y * W + xx) * 4 + 1]; M.push(s / 576); } let r = 0; for (let i = 1; i < M.length - 1; i++) r = Math.max(r, Math.abs(M[i - 1] - 2 * M[i] + M[i + 1])); return r; };
+        const rb = rough(140), rg = rough(840);
+        if (rb > 0.09) bad.push('кисть 3 %: кольца, ступенька среднего ' + rb.toFixed(3) + ' (без дизеринга ~0,125)');
+        if (rg > 0.09) bad.push('градиент 8 %: полосы, ступенька среднего ' + rg.toFixed(3) + ' (без дизеринга ~0,125)');
+        undo(); doc.active = doc.layers.indexOf(L); undo(); const b1 = ctx2(L.canvas, { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+        let ch = 0; for (let i = 0; i < b0.length; i++) if (b0[i] !== b1[i]) ch++; if (ch) bad.push('после отмены мазка слой отличается в ' + ch + ' байтах');
+        Object.assign(S, keep); spriteKey = '';
+        return bad; });
+      check(!res.length, res.join(' ‖ '));
+  }},
 ];
 
 module.exports = steps;

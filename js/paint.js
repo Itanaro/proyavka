@@ -379,7 +379,9 @@ function strokeEnd(cancel){
     if (!c.heal){ if (st.lerp){ const tx0=ctx2(tgt); tx0.save(); tx0.globalAlpha=st.opacity; tx0.globalCompositeOperation='destination-out'; tx0.drawImage(reg,r.x,r.y); tx0.restore(); }
       rx.globalCompositeOperation='source-in'; rx.drawImage(c.src, -(r.x+c.ox), -(r.y+c.oy)); rx.globalCompositeOperation='source-over'; } }
   if (st.lerp && !st.clone){ const tx0=ctx2(tgt); tx0.save(); tx0.globalAlpha=st.opacity; tx0.globalCompositeOperation='destination-out'; tx0.drawImage(reg,r.x,r.y); tx0.restore(); }
-  const tx=ctx2(tgt); tx.save(); tx.globalAlpha=st.opacity*(st.lerpK??1); tx.globalCompositeOperation=st.lerp?'lighter':st.op; tx.drawImage(reg,r.x,r.y); tx.restore();
+  // №246 a see-through stroke («Непрозрачность» under ~40 %) is laid in float with dither — no rings on the soft edge
+  if (!st.lerp && st.target==='content' && st.opacity<0.4 && (st.op==='source-over'||st.op==='destination-out')) ditherOver(tgt, reg, r, st.opacity, st.op==='destination-out', ditherSalt());
+  else { const tx=ctx2(tgt); tx.save(); tx.globalAlpha=st.opacity*(st.lerpK??1); tx.globalCompositeOperation=st.lerp?'lighter':st.op; tx.drawImage(reg,r.x,r.y); tx.restore(); }
   pushHist(pxEntry(tgt, r.x,r.y,r.w,r.h, before));
   st.layer.dirty=true; thumbSoon(st.layer); requestRender();
 }
@@ -910,7 +912,7 @@ function edgeProcess(a, W, H, smooth, feather, shift){ // a: Uint8 alpha; radii 
     for (let i=0;i<g.length;i++){ const dd=Math.sqrt(g[i]); f[i] = exp ? Math.min(1,Math.max(0,R-dd+1))*255 : Math.min(1,Math.max(0,dd-R))*255; }
   }
   if (feather>=0.5) gauss(f,W,H,feather/2);
-  const out=new Uint8Array(W*H); for (let i=0;i<out.length;i++) out[i]=f[i]+0.5;
+  const out=new Uint8Array(W*H); for (let i=0;i<out.length;i++) out[i]=Math.min(255,Math.max(0,Math.floor(dSnap(f[i])+dith32(i%W,(i/W)|0,9)))); // №246 dither: a wide feather without steps
   return out;
 }
 const edgeVal = (t,max) => Math.round(Math.sign(t)*max*t*t);

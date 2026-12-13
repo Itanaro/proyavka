@@ -1235,12 +1235,14 @@ function gradStops(onMask){ // two colours as [r,g,b,a]
 function gradRender(g, r, onMask){ // the gradient over the rect r of the document, cut by the selection
   const c=mk(r.w,r.h), cx=ctx2(c,{willReadFrequently:true}), [A,B]=gradStops(onMask), css=q=>'rgba('+q[0]+','+q[1]+','+q[2]+','+q[3]+')';
   const x0=g.x0-r.x, y0=g.y0-r.y, x1=g.x1-r.x, y1=g.y1-r.y;
-  const gr = S.gradType==='radial' ? cx.createRadialGradient(x0,y0,0,x0,y0,Math.max(1,Math.hypot(x1-x0,y1-y0))) : cx.createLinearGradient(x0,y0,x1,y1);
-  gr.addColorStop(0,css(A)); gr.addColorStop(1,css(B)); cx.fillStyle=gr; cx.fillRect(0,0,r.w,r.h);
-  if (S.gradDither){ // a pinch of noise: no stripes on smooth skies and skin (Photoshop's «Дизеринг»)
-    const id=cx.getImageData(0,0,r.w,r.h), d=id.data; let z=(Math.random()*4294967296)>>>0;
-    for (let i=0;i<d.length;i+=4){ z^=z<<13; z^=z>>>17; z^=z<<5; const n=((z>>>0)/4294967296)-0.5; d[i]+=n; d[i+1]+=n; d[i+2]+=n; if (d[i+3]<255 && d[i+3]>0) d[i+3]+=n; }
+  if (S.gradDither){ // Photoshop's «Дизеринг»: no stripes on smooth skies and skin. №246: computed in float and dithered here,
+    // the opacity too («Основной → прозрачный» had only a few levels of it); before, noise of ±0.5 was rounded back away
+    const id=cx.createImageData(r.w,r.h), d=id.data, salt=ditherSalt(), dx=x1-x0, dy=y1-y0, L2=Math.max(1e-6,dx*dx+dy*dy), R=Math.max(1,Math.hypot(dx,dy)), rad=S.gradType==='radial';
+    for (let y=0,j=0;y<r.h;y++) for (let x=0;x<r.w;x++,j+=4){ const px=x+0.5-x0, py=y+0.5-y0, t=Math.min(1,Math.max(0, rad ? Math.hypot(px,py)/R : (px*dx+py*dy)/L2)), u=1-t;
+      ditherPut(d,j, A[0]*u+B[0]*t, A[1]*u+B[1]*t, A[2]*u+B[2]*t, (A[3]*u+B[3]*t)*255, x+r.x, y+r.y, salt); }
     cx.putImageData(id,0,0); }
+  else { const gr = S.gradType==='radial' ? cx.createRadialGradient(x0,y0,0,x0,y0,Math.max(1,Math.hypot(x1-x0,y1-y0))) : cx.createLinearGradient(x0,y0,x1,y1);
+    gr.addColorStop(0,css(A)); gr.addColorStop(1,css(B)); cx.fillStyle=gr; cx.fillRect(0,0,r.w,r.h); }
   if (sel){ cx.globalCompositeOperation='destination-in'; cx.drawImage(sel.mask,r.x,r.y,r.w,r.h,0,0,r.w,r.h); cx.globalCompositeOperation='source-over'; }
   return c; }
 function gradApply(g){
@@ -1251,6 +1253,7 @@ function gradApply(g){
     const gd=ctx2(G,{willReadFrequently:true}).getImageData(0,0,r.w,r.h).data, id=ctx2(tgt,{willReadFrequently:true}).getImageData(r.x,r.y,r.w,r.h), m=id.data;
     for (let i=0;i<m.length;i+=4){ const a=gd[i+3]/255*op; if (!a) continue; m[i]=m[i+1]=m[i+2]=255; m[i+3]=Math.round(m[i+3]*(1-a)+gd[i]*a); }
     t.putImageData(id,r.x,r.y); }
+  else if (S.gradDither && op<1) ditherOver(tgt, G, r, op, false, ditherSalt()); // №246 «Непрозрачность» below 100 % keeps the dither
   else { t.save(); t.globalAlpha=op; t.globalCompositeOperation='source-over'; t.drawImage(G,r.x,r.y); t.restore(); }
   pushHist(pxEntry(tgt,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); requestRender(); }
 function fillWith(hex){ // Alt+Backspace — main colour, Ctrl+Backspace — background colour; selection or the whole layer
