@@ -838,7 +838,7 @@ const steps = [
                    { name: 'Бледная', zones: { skin: sh(P.stats.skin, [-10, 10, 25]), pink: null, hair: sh(P.stats.hair, [40, 30, 0]) } }, null, null];
         rcTypesSave(t); rcOpen(); });
       check(await page.evaluate(() => [...document.querySelectorAll('#rcbar .rct span')].slice(0, 2).every(e => e.textContent.startsWith('⚠ '))), 'старые типы (без Lab) не помечены ⚠');
-      check(await page.evaluate(() => { const b = document.getElementById('rcbar'), r = b.getBoundingClientRect(); return !b.hidden && b.querySelectorAll('.rct').length === 4 && b.querySelectorAll('.rct.empty').length === 2 && r.left >= 0 && r.right <= innerWidth + 1; }),
+      check(await page.evaluate(() => { const b = document.getElementById('rcbar'), r = b.getBoundingClientRect(); return !b.hidden && b.querySelectorAll('.rct:not(.rcpre)').length === 4 && b.querySelectorAll('.rct.empty').length === 2 && !!b.querySelector('.rct.rcpre') && r.left >= 0 && r.right <= innerWidth + 1; }),
         'панель перекраски не открылась или типы не показаны');
       { const pt = await page.evaluate(() => { rcol.pick = 'skin'; rcBuild(); const c = Math.cos(view.r), s = Math.sin(view.r), r = stage.getBoundingClientRect(); let hit = null; // №228 the eyedropper really picks — mouse on PC, finger on the iPad
           for (let gy = 0.15; gy < 0.9 && !hit; gy += 0.1) for (let gx = 0.1; gx < 0.9 && !hit; gx += 0.1){ const x = gx * doc.w * view.s, y = gy * doc.h * view.s, X = r.left + view.x + x * c - y * s, Y = r.top + view.y + x * s + y * c, e = document.elementFromPoint(X, Y); if (e && e.id === 'ovl') hit = { x: X, y: Y }; }
@@ -855,7 +855,7 @@ const steps = [
       const a = await page.evaluate(() => { const k = rcKids(); return { alive: rcAlive(), top: doc.layers[doc.layers.length - 1] === rcol.G, pass: rcol.G.blend === 'pass', name: rcol.G.name,
         kinds: k.map(L => adjType(L) + ':' + L._rc + ':' + !!L.mask + ':' + L.visible) }; });
       check(a.alive && a.top && a.pass && a.name === '✦ Перекраска · Смуглая', 'группа перекраски не та: ' + JSON.stringify(a));
-      check(a.kinds.join() === 'curves:skin:true:true,curves:pink:true:true,curves:hair:true:true', 'слои перекраски не те: ' + JSON.stringify(a.kinds));
+      check(a.kinds.join() === 'curves:skin:true:true,curves:pink:true:true,balance:skincb:true:false,curves:hair:true:true', 'слои перекраски не те: ' + JSON.stringify(a.kinds));
       const p1 = await px(), dd = (u, v) => Math.abs(u[0] - v[0]) + Math.abs(u[1] - v[1]) + Math.abs(u[2] - v[2]);
       check(dd(p0.out, p1.out) <= 2, 'перекраска задела то, что вне зон (маски не держат): ' + JSON.stringify([p0.out, p1.out]));
       check(dd(p0.skin, p1.skin) > 8 && p1.skin[0] - p1.skin[2] > p0.skin[0] - p0.skin[2], 'кожа не потеплела: ' + JSON.stringify([p0.skin, p1.skin]));
@@ -863,10 +863,13 @@ const steps = [
       await page.evaluate(() => rcPickType(1));
       const p2 = await px();
       check(p2.skin[2] - p2.skin[0] > p1.skin[2] - p1.skin[0], 'смена типа не перекрасила ту же группу: ' + JSON.stringify([p1.skin, p2.skin]));
-      check(await page.evaluate(n => doc.layers.length - n === 4, n0), 'смена типа добавила слои вместо правки');
+      check(await page.evaluate(n => doc.layers.length - n === 5, n0), 'смена типа добавила слои вместо правки');
       { await page.evaluate(() => { rcol.base = rcol.slot; rcRefresh(false); rcol._snap0 = null; }); const pb = await px(); // №239 «Она сейчас» = the wanted type → nothing to change
         await page.evaluate(() => { rcol.base = -1; rcRefresh(false); rcol._snap0 = null; }); const pa = await px();
         check(dd(pb.skin, p0.skin) <= 4 && dd(pb.hair, p0.hair) <= 4 && dd(pa.skin, p2.skin) <= 2, '«Она сейчас» (разница типов) считает не так: ' + JSON.stringify([p0.skin, pb.skin, p2.skin, pa.skin])); }
+      { await page.evaluate(() => rcPickPreset()); const pf = await px(), cb = await page.evaluate(() => { const L = rcKids().find(L => L._rc === 'skincb'); return L.visible && L.adj.midtones.yellowBlue === -14 && rcol.G.name; }); // №240 her Photoshop script «Кожа VEAS»
+        check(cb && pf.skin[0] + pf.skin[1] + pf.skin[2] < p0.skin[0] + p0.skin[1] + p0.skin[2] - 60 && dd(pf.hair, p0.hair) <= 2 && dd(pf.out, p0.out) <= 2, '«Тёмная кожа (как в ФШ)» не так: ' + JSON.stringify([cb, p0, pf]));
+        await page.evaluate(() => undo()); const pu = await px(); check(dd(pu.skin, p2.skin) <= 2, 'отмена «Тёмной кожи» не вернула тип'); }
       await page.evaluate(() => undo());
       const p3 = await px(); check(dd(p3.skin, p1.skin) <= 2, 'отмена смены типа не вернула прошлый цвет');
       await page.evaluate(() => undo());

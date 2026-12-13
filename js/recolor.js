@@ -19,6 +19,11 @@ const rcAlive=()=> !!(rcol && rcol.G && doc && doc.layers.includes(rcol.G));
 const rcKids=()=> rcAlive() ? doc.layers.filter(L=>L.parent===rcol.G && L._rc) : [];
 
 /* ---- panel ---- */
+// №240 her Photoshop script «Кожа VEAS» (Кожа_афро.jsx): one fixed recipe over the skin mask — Curves RGB + Color Balance with Preserve Luminosity; hair untouched
+const RC_AFRO={name:'Тёмная кожа', curve:[[0,0],[60,20],[128,60],[200,140],[255,232]], cb:{shadows:[12,0,-8], midtones:[16,-2,-14], highlights:[4,0,-4]}};
+function rcPickPreset(){ const R=rcol; R.preset='afro'; R.slot=-1; R.tgt={}; R.from={};
+  if (rcAlive() && !rcKids().some(L=>L._rc==='skincb')){ rcGo(true); return; } // a group from before №240 has no «Подтон кожи» layer — mark again
+  if (rcAlive()) rcRefresh(true); rcBuild(); }
 const rcBaseGet=()=>{ const t=localStorage.getItem(RC_KEY+'.base'), v = t===null||t==='' ? -1 : +t; return Number.isInteger(v)&&v>=0&&v<4 ? v : -1; }; // №239 who the heroine is now (her own type)
 function rcOpen(){
   if (!doc) return;
@@ -43,13 +48,15 @@ function rcBuild(){
     const nm=document.createElement('span'); nm.textContent = t ? (old?'⚠ ':'')+(t.name||('Тип '+(i+1))) : 'Тип '+(i+1)+' · пусто'; b.append(sw,nm);
     b.title = !t ? 'Пусто — открой кадр с этой героиней и нажми «Запомнить как тип»' : old ? 'Запомнен старой версией — в образец мог попасть фон и одежда. Открой эталон и «Запомнить как тип…» в этот же номер' : 'Взять цвет этого типа';
     tr.append(b); });
+  { const b=btn('✦ '+RC_AFRO.name+' (как в ФШ)',()=>rcPickPreset()); b.className='rct rcpre'+(R.preset==='afro'?' on':''); b.style.gridColumn='1 / -1';
+    b.title='Твой скрипт «Кожа VEAS» из Фотошопа: Кривые RGB (0·0, 60·20, 128·60, 200·140, 255·232) и Цветовой баланс с сохранением светимости (тени +12 0 −8, средние +16 −2 −14, света +4 0 −4) по маске кожи. Волосы не трогает, типы не нужны. Сила — ползунок «Сила»'; tr.append(b); }
   box.append(tr);
   { const br=document.createElement('div'); br.className='er rcbase'; const lb=document.createElement('label'); lb.textContent='Она сейчас'; br.append(lb);
     const m=document.createElement('div'); m.className='rczm';
     const pickB=i=>{ R.base=i; try{ localStorage.setItem(RC_KEY+'.base', String(i)); }catch(_){ } if (rcAlive()) rcRefresh(true); rcBuild(); };
     const b0=btn('—',()=>pickB(-1),'chk'+(R.base<0?' on':'')); b0.title='Не знаю — беру цвет образца как есть (свет кадра и образца должен быть похож)'; m.append(b0);
     types.forEach((t,i)=>{ const b=btn(String(i+1),()=>pickB(i),'chk'+(R.base===i?' on':'')); if (!t) b.disabled=true; b.title = t ? 'Сейчас она — '+(t.name||('Тип '+(i+1)))+': перекраска возьмёт разницу между её типом и нужным, свет кадра не мешает' : 'Тип '+(i+1)+' пустой'; m.append(b); });
-    br.append(m); const v=document.createElement('span'); v.className='v'; const bt=R.base>=0&&types[R.base]; v.textContent = bt ? (bt.name||('Тип '+(R.base+1))) : 'как есть'; br.append(v);
+    br.append(m); const v=document.createElement('span'); v.className='v'; const bt=R.base>=0&&types[R.base]; v.textContent = bt ? (bt.name||('Тип '+(R.base+1))) : ''; br.append(v);
     br.title='Её родной тип в этом кадре. С ним перекраска переносит разницу «её тип → нужный тип» (как ретушёр: темнее во столько-то раз, теплее на столько-то), а не цвет образца напрямую — образец и кадр могут быть сняты при разном свете';
     box.append(br); }
   // zones
@@ -83,7 +90,7 @@ function rcBuild(){
 }
 function rcPickType(i){ const R=rcol, t=rcTypes()[i];
   if (!t){ toast('Тип '+(i+1)+' пустой: открой кадр с этой героиней, выдели её и нажми «Запомнить как тип…»',4200); return; }
-  R.slot=i; const nm=t.name||('Тип '+(i+1)); for (const [z] of RC_ZONES){ R.tgt[z]=t.zones[z]||null; R.from[z]=t.zones[z]?nm:''; }
+  R.slot=i; R.preset=null; const nm=t.name||('Тип '+(i+1)); for (const [z] of RC_ZONES){ R.tgt[z]=t.zones[z]||null; R.from[z]=t.zones[z]?nm:''; }
   if (rcAlive()) rcRefresh(true); rcBuild(); }
 
 /* ---- the eyedropper: a patch around the tap → that zone's target tones ---- */
@@ -92,7 +99,7 @@ function rcPickAt(dx,dy,alt){ const R=rcol; if (R.pick==='hairtap'){ rcHairTap(d
   const W=Math.min(r.w,96), H=Math.min(r.h,96), c=regionImage(r, W, H, rcAlive()?[R.G]:[]), d=ctx2(c,{willReadFrequently:true}).getImageData(0,0,W,H).data;
   const m=new Float32Array(W*H).fill(1), st=rcStats(d, m, W*H, 0.5);
   if (!st){ toast('Не взяла цвет — попробуй ещё раз',2000); rcBuild(); return; }
-  R.tgt[z]=st; R.from[z]='пипетка'; R.slot=-1; if (rcAlive()) rcRefresh(true); rcBuild(); toast('Цвет взят: '+RC_ZONES.find(q=>q[0]===z)[1].toLowerCase(),1300); }
+  R.tgt[z]=st; R.from[z]='пипетка'; R.slot=-1; if (R.preset){ R.preset=null; for (const [q] of RC_ZONES) if (q!==z && R.from[q]!=='пипетка'){ R.tgt[q]=null; R.from[q]=''; } } if (rcAlive()) rcRefresh(true); rcBuild(); toast('Цвет взят: '+RC_ZONES.find(q=>q[0]===z)[1].toLowerCase(),1300); }
 
 /* ---- colour maths: sRGB ↔ Lab ---- */
 const RC_LIN=(()=>{ const t=new Float32Array(256); for (let v=0;v<256;v++){ const c=v/255; t[v]=c<=0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055,2.4); } return t; })();
@@ -291,6 +298,7 @@ function rcCompose(P, px, W, H){ // hair → skin and lips/nipples around it; st
   P.maps={skin, pink, hair}; P.stats={}; P.samp={};
   for (const [z] of RC_ZONES) P.stats[z]=rcStats(px, P.maps[z], N, 0.6);
   return P; }
+const rcSkinAll=P=>{ const a=P.maps.skin, b=P.maps.pink, o=new Float32Array(a.length); for (let i=0;i<a.length;i++) o[i]=Math.min(1,a[i]+(b?b[i]:0)); return o; };
 function rcMaskOf(map, P){ // work-size zone → full-size layer mask
   const c=mk(P.W,P.H), x=ctx2(c), id=x.createImageData(P.W,P.H);
   for (let i=0;i<P.W*P.H;i++){ const j=i*4; id.data[j]=id.data[j+1]=id.data[j+2]=255; id.data[j+3]=Math.round(map[i]*255); } x.putImageData(id,0,0); // masks are white × alpha
@@ -301,7 +309,11 @@ function rcMaskOf(map, P){ // work-size zone → full-size layer mask
 const rcSampOf=z=>{ const P=rcol.parse; P.samp=P.samp||{}; if (!(z in P.samp)) P.samp[z]=rcSamp(P.px, P.maps[z], P.W*P.H); return P.samp[z]; };
 const rcSnap=()=>JSON.stringify(rcKids().map(L=>({adj:L.adj, v:L.visible})).concat([{o:rcol.G?rcol.G.opacity:1}]));
 function rcRefresh(commit){ const R=rcol; if (!rcAlive() || !R.parse) return; const before=R._snap0 || rcSnap();
-  for (const L of rcKids()){ const z=L._rc, own=!!(R.parse.stats[z] && R.tgt[z]), q = own || z!=='pink' ? z : 'skin'; // lips and nipples without their own sample follow the skin
+  for (const L of rcKids()){ const z=L._rc;
+    if (z==='skincb'){ const a=adjDefaults('balance'), on=R.preset==='afro'; if (on){ const t=v=>({cyanRed:v[0], magentaGreen:v[1], yellowBlue:v[2]}); a.shadows=t(RC_AFRO.cb.shadows); a.midtones=t(RC_AFRO.cb.midtones); a.highlights=t(RC_AFRO.cb.highlights); a.preserveLuminosity=true; }
+      L.adj=a; L.visible=!!(on && R.on.skin && R.parse.stats.skin); adjChanged(L); continue; }
+    if (R.preset==='afro'){ const a=adjDefaults('curves'); if (z!=='hair') a.rgb=RC_AFRO.curve.map(([i,o])=>({input:i, output:o})); L.adj=a; L.visible=z!=='hair' && !!(R.on[z==='pink'?'pink':'skin'] && R.parse.stats[z]); adjChanged(L); continue; }
+    const own=!!(R.parse.stats[z] && R.tgt[z]), q = own || z!=='pink' ? z : 'skin'; // lips and nipples without their own sample follow the skin
     const Sz=R.parse.stats[q], T=R.tgt[q];
     const B = R.base>=0 && R.from[q]!=='пипетка' ? (rcTypes()[R.base]||{zones:{}}).zones[q] : null; // №239 relative: her type → the wanted type, on top of this frame's light
     let Te=T, k=R.k; if (B && T && Sz){ const ls=rcLabOf(Sz), lt=rcLabOf(T), lb=rcLabOf(B), kk=Math.min(1.5, R.k/0.6);
@@ -312,12 +324,12 @@ function rcRefresh(commit){ const R=rcol; if (!rcAlive() || !R.parse) return; co
   R._snap0=null; const after=rcSnap(); if (after===before) return; const G=R.G, kids=rcKids();
   const set=s=>{ const o=JSON.parse(s); kids.forEach((L,i)=>{ L.adj=o[i].adj; L.visible=o[i].v; adjChanged(L); }); G.opacity=o[o.length-1].o; layersChanged(); requestRender(); };
   pushHist({undo(){ set(before); }, redo(){ set(after); }}); layersChanged(); markDirty(); }
-const rcState=()=>{ const R=rcol; return JSON.parse(JSON.stringify({tgt:R.tgt, from:R.from, slot:R.slot, base:R.base, k:R.k, str:R.str, on:R.on, parse:null})); };
+const rcState=()=>{ const R=rcol; return JSON.parse(JSON.stringify({tgt:R.tgt, from:R.from, slot:R.slot, preset:R.preset||null, base:R.base, k:R.k, str:R.str, on:R.on, parse:null})); };
 
 /* ---- one press: mark the zones → group of three Curves layers ---- */
 async function rcGo(again){
   const R=rcol; if (!doc || !R || R.busy) return;
-  if (!R.tgt.skin && !R.tgt.hair && !R.tgt.pink){ toast('Выбери тип героини или возьми цвет пипеткой',2600); return; }
+  if (!R.preset && !R.tgt.skin && !R.tgt.hair && !R.tgt.pink){ toast('Выбери тип героини или возьми цвет пипеткой',2600); return; }
   R.busy='размечаю…'; rcBuild(); let P=null;
   try{ P=await rcParse(); }
   catch(e){ busy(false); R.busy=false; rcBuild(); if (e.message!=='cancel'){ console.error(e); toast('Разметка не получилась: '+(e.message||'ошибка'),4500); } return; }
@@ -325,7 +337,8 @@ async function rcGo(again){
   if (!P){ rcBuild(); toast(sel ? 'В выделении не нашла человека' : 'Не нашла в кадре человека',3000); return; }
   R.parse=P; R.hairPts=[]; if (R.pick==='hairtap') R.pick=null;
   const kids=RC_ZONES.map(([z,nm])=>{ const L=newAdj('curves', nm); L._rc=z; L.mask=rcMaskOf(P.maps[z], P); return L; }); // bottom to top: Кожа, Губы и соски, Волосы
-  const old=again && rcAlive() ? R.G : null, b=structSnap(), nm='✦ Перекраска'+(R.slot>=0 ? ' · '+((rcTypes()[R.slot]||{}).name||'Тип '+(R.slot+1)) : '');
+  { const L=newAdj('balance','Подтон кожи'); L._rc='skincb'; L.mask=rcMaskOf(rcSkinAll(P), P); kids.splice(2,0,L); } // №240 the script's Color Balance, over all the skin
+  const old=again && rcAlive() ? R.G : null, b=structSnap(), nm='✦ Перекраска'+(R.preset==='afro' ? ' · '+RC_AFRO.name : R.slot>=0 ? ' · '+((rcTypes()[R.slot]||{}).name||'Тип '+(R.slot+1)) : '');
   let G=old; if (!G){ G=newGroup(nm); G.blend='pass'; G._rcG=true; doc.layers.push(G); }
   else for (const x of doc.layers.filter(x=>isDesc(x,G))) doc.layers.splice(doc.layers.indexOf(x),1);
   const gi=doc.layers.indexOf(G); kids.forEach(L=>L.parent=G); doc.layers.splice(gi,0,...kids);
@@ -357,7 +370,7 @@ async function rcHairTap(dx,dy,neg){
     const r=Math.max(2, Math.round(Math.max(W,H)*0.004)), hair=rcGuided(gray, h0, W,H, r, 1.5e-3); for (let i=0;i<N;i++) hair[i]=rcS(0.25,0.75,hair[i])*P.sm[i];
     const mapsB=P.maps, statsB=P.stats, sampB=P.samp, kids=rcKids(), masksB=kids.map(L=>L.mask), adjB=rcSnap();
     P.maps={hair}; rcCompose(P, P.px, W, H);
-    kids.forEach(L=>{ L.mask=rcMaskOf(P.maps[L._rc], P); }); rcRefresh(false); R._snap0=null;
+    kids.forEach(L=>{ L.mask=rcMaskOf(L._rc==='skincb' ? rcSkinAll(P) : P.maps[L._rc], P); }); rcRefresh(false); R._snap0=null;
     const mapsA=P.maps, statsA=P.stats, sampA=P.samp, masksA=kids.map(L=>L.mask), adjA=rcSnap();
     const set=(maps,stats,samp,masks,snap)=>{ P.maps=maps; P.stats=stats; P.samp=samp; kids.forEach((L,i)=>{ L.mask=masks[i]; const o=JSON.parse(snap)[i]; L.adj=o.adj; L.visible=o.v; adjChanged(L); thumbSoon(L); }); layersChanged(); requestRender(); };
     pushHist({undo(){ set(mapsB,statsB,sampB,masksB,adjB); }, redo(){ set(mapsA,statsA,sampA,masksA,adjA); }, bytes: kids.length*doc.w*doc.h*4});
