@@ -704,10 +704,15 @@ void main(){ ivec2 q=ivec2(gl_FragCoord.xy), hi=size-1; vec4 s=vec4(0.0);
       fin: prog(`uniform usampler2D src, wt; uniform sampler2D bl; uniform int kind, hasW;
 uniform float amt, thr, am, gl, vg, vgEl, rsp, cx, cy, rx, ry, mr, mg, mb, sat, sa, tc; uniform vec3 geo;
 float B(float v){ return (clamp(roundEven(v),0.0,255.0)+0.25)/255.0; }
+uniform int dith; uniform ivec2 dof;
+float N(ivec2 q, int c){ uint h=uint(q.x+dof.x)*73856093u ^ uint(q.y+dof.y)*19349663u ^ uint(c)*83492791u; h^=h>>16; h*=0x7feb352du; h^=h>>15; h*=0x846ca68bu; h^=h>>16;
+  return float(h&0xffffu)/65536.0+float(h>>16)/65536.0-1.0; }
 void main(){ ivec2 q=ivec2(gl_FragCoord.xy); vec4 d=vec4(texelFetch(src,q,0)); float k = hasW==1 ? float(texelFetch(wt,q,0).r)/255.0 : 1.0;
   if (k<0.004){ o=vec4(B(d.r),B(d.g),B(d.b),B(d.a)); return; }
   vec4 b=texelFetch(bl,q,0);
-  if (kind==0){ float a=b.a, ia=a>0.5?255.0/a:0.0; vec4 n=d+(vec4(b.rgb*ia, a)-d)*k; o=vec4(B(n.r),B(n.g),B(n.b),B(n.a)); return; }
+  if (kind==0){ float a=b.a, ia=a>0.5?255.0/a:0.0; vec4 n=d+(vec4(b.rgb*ia, a)-d)*k;
+    if (dith==1 && n.a>0.0){ n.rgb+=vec3(N(q,0),N(q,1),N(q,2)); if (n.a<254.5) n.a+=N(q,3); }
+    o=vec4(B(n.r),B(n.g),B(n.b),B(n.a)); return; }
   if (d.a==0.0){ o=vec4(B(d.r),B(d.g),B(d.b),0.0); return; }
   float ia=255.0/d.a; vec3 ch=d.rgb*(d.a/255.0);
   if (kind==1){ vec3 n=d.rgb; for (int c=0;c<3;c++){ float v=ch[c], df=v-b[c]; if (abs(df*ia)<thr) continue; float nv=clamp((v+amt*df)*ia,0.0,255.0); n[c]=d[c]+(nv-d[c])*k; }
@@ -767,6 +772,7 @@ function filtGL(d, W, H, kind, t, sig, wts, geo, keep){
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,s.A); gl.uniform1i(F.u('bl'),1);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,s.wt); gl.uniform1i(F.u('wt'),2);
     gl.uniform1i(F.u('hasW'), wts?1:0); gl.uniform1i(F.u('kind'), kind==='blur'?0:kind==='sharp'?1:2);
+    { const dz=filtDitherOff(kind,geo); gl.uniform1i(F.u('dith'), dz?1:0); gl.uniform2i(F.u('dof'), dz?dz[0]:0, dz?dz[1]:0); }
     if (kind==='sharp'){ gl.uniform1f(F.u('amt'), t.amt*2.5); gl.uniform1f(F.u('thr'), t.thr*40); }
     if (kind==='soft'){ const p=softParams(t); geo=geo||{ox:0,oy:0,s:1};
       gl.uniform1f(F.u('am'),p.am); gl.uniform1f(F.u('gl'),p.gl); gl.uniform1f(F.u('vg'),p.vg); gl.uniform1f(F.u('vgEl'),p.el?1:0); gl.uniform1f(F.u('rsp'),p.rsp);
@@ -835,13 +841,22 @@ function softPresetMenu(i){ const P=softPresetsGet()[i]; if (!P){ softPresetSave
     ['Отмена', null]], {list:true}).querySelector('h3').textContent='Пресет '+(i+1)+' · «'+P.name+'»'; }
 const lensPx = r => 1+r*r*0.035*Math.max(doc.w,doc.h);
 const filtSigma = (kind,t) => kind==='blur' ? 0.3+t.r*t.r*60 : kind==='soft' ? 1+t.r*t.r*150 : 0.4+t.r*4;        // px at full size
+/* №243 dither after the Gaussian blur: a very transparent brush blurred wide leaves an alpha slope of only a few 8-bit levels
+   that shows as stripes on a flat background. ±1 level of noise (triangular, fixed by the document pixel, the same on the
+   processor and the video card) breaks the stripes the way the gradient's «Дизеринг» does; invisible otherwise. */
+function filtDitherOff(kind, geo){ if (kind!=='blur') return null; geo=geo||{ox:0,oy:0}; return [Math.round(geo.ox)|0, Math.round(geo.oy)|0]; }
+function ditherN(x, y, c){ let h=(Math.imul(x>>>0,73856093) ^ Math.imul(y>>>0,19349663) ^ Math.imul(c,83492791))>>>0;
+  h^=h>>>16; h=Math.imul(h,0x7feb352d)>>>0; h^=h>>>15; h=Math.imul(h,0x846ca68b)>>>0; h^=h>>>16;
+  return (h&0xffff)/65536+(h>>>16)/65536-1; }
 function filtProcess(d, W, H, kind, t, sig, wts, geo, keep){ // RGBA bytes in place; wts: per-pixel blend (selection), null = 1
   if (filtGL(d, W, H, kind, t, sig, wts, geo, keep)) return; // №218 the video card; the same picture
   const N=W*H, ch=[0,1,2,3].map(()=>new Float32Array(N));
   for (let i=0;i<N;i++){ const a=d[i*4+3]/255; ch[0][i]=d[i*4]*a; ch[1][i]=d[i*4+1]*a; ch[2][i]=d[i*4+2]*a; ch[3][i]=d[i*4+3]; }
-  if (kind==='blur'){ const bl=ch.map(f=>gauss(Float32Array.from(f),W,H,sig));
+  if (kind==='blur'){ const bl=ch.map(f=>gauss(Float32Array.from(f),W,H,sig)), dz=filtDitherOff(kind,geo);
     for (let i=0;i<N;i++){ const k=wts?wts[i]:1; if (k<0.004) continue; const a=bl[3][i], ia=a>0.5?255/a:0, j=i*4;
-      d[j]+=(bl[0][i]*ia-d[j])*k; d[j+1]+=(bl[1][i]*ia-d[j+1])*k; d[j+2]+=(bl[2][i]*ia-d[j+2])*k; d[j+3]+=(a-d[j+3])*k; } }
+      const v=[d[j]+(bl[0][i]*ia-d[j])*k, d[j+1]+(bl[1][i]*ia-d[j+1])*k, d[j+2]+(bl[2][i]*ia-d[j+2])*k, d[j+3]+(a-d[j+3])*k];
+      if (dz && v[3]>0){ const x=i%W, y=(i-x)/W; for (let c=0;c<3;c++) v[c]+=ditherN(x+dz[0],y+dz[1],c); if (v[3]<254.5) v[3]+=ditherN(x+dz[0],y+dz[1],3); }
+      d[j]=v[0]; d[j+1]=v[1]; d[j+2]=v[2]; d[j+3]=v[3]; } }
   else if (kind==='soft'){ softProcess(d,N,ch,W,H,t,sig,wts,geo); }
   else { const bl=[0,1,2].map(c=>gauss(Float32Array.from(ch[c]),W,H,sig)), amt=t.amt*2.5, thr=t.thr*40;
     for (let i=0;i<N;i++){ const k=wts?wts[i]:1, a=d[i*4+3]; if (k<0.004 || !a) continue; const ia=255/a, j=i*4;

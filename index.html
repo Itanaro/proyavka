@@ -46,8 +46,8 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
   d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:99;background:#3a1d1d;color:#ffd7d0;font:13px/1.4 -apple-system,sans-serif;padding:10px 12px;border-radius:10px';
   d.textContent='Ошибка: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''); document.body&&document.body.appendChild(d); }catch(_){} });
 </script>
-<link rel="stylesheet" href="css/base.css?v=3b5ee4e0">
-<link rel="stylesheet" href="css/polish.css?v=5077cec3" id="polish">
+<link rel="stylesheet" href="css/base.css?v=8f83158a">
+<link rel="stylesheet" href="css/polish.css?v=7be94e75" id="polish">
 <link rel="stylesheet" href="css/themes.css?v=ab63eddc" id="themes">
 </head>
 <body>
@@ -399,10 +399,10 @@ if (typeof self!=='undefined' && typeof window==='undefined'){
 if (typeof module!=='undefined') module.exports={inpaint};
 
 </script>
-<script>const APP_VERSION='2026-12-13 · №242 остался только «Фильтр → Тёмная кожа»; «Применить маску» у группы — маска на слои внутри';</script>
+<script>const APP_VERSION='2026-12-13 · №243 группы в слоях без своего фона; Гаусс без полос (дизеринг)';</script>
 <script src="js/core.js?v=c96b2e87"></script>
 <script src="js/paint.js?v=f7ea053b"></script>
-<script src="js/filters.js?v=bc2c8b9a"></script>
+<script src="js/filters.js?v=23bf1b4e"></script>
 <script src="js/ai.js?v=c1875470"></script>
 <script src="js/adjust.js?v=f2e626a2"></script>
 <script src="js/retouch.js?v=bd66930b"></script>

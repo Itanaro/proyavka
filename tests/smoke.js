@@ -845,6 +845,23 @@ const steps = [
       check(dd(r.p3[1], r.p2[1]) <= 3 && dd(r.p3[0], r.p2[0]) > 60, 'новая чёрная маска группы не скрыла перекраску: ' + JSON.stringify([r.p2, r.p3]));
       check(r.back && dd(r.p4[0], r.p1[0]) <= 3 && r.redo, 'отмена/повтор не те: ' + JSON.stringify(r));
     } },
+  { name: '№243 Группа в слоях без своего фона; Гаусс с дизерингом — нет полос от прозрачной кисти и нет мусора на пустом', run: async page => {
+      const r = await page.evaluate(async () => { deselect(); const n0 = doc.layers.length, a0 = doc.active, out = {};
+        const G = newGroup('g243'); G.parent = null; doc.layers.push(G); doc.active = doc.layers.indexOf(a0 >= 0 ? doc.layers[a0] : G); layersChanged();
+        const row = [...document.querySelectorAll('#lyList .ly.grp')].find(e => !e.classList.contains('act'));
+        out.grpBg = row ? getComputedStyle(row).backgroundColor : 'нет строки';
+        doc.layers.splice(doc.layers.indexOf(G), 1);
+        const L = newLayer('d243'); const x = L.ctx; for (let i = 0; i < 6; i++) { x.fillStyle = 'rgba(90,200,120,0.04)'; x.beginPath(); x.arc(doc.w / 2 + i * 10, doc.h / 2, Math.min(doc.w, doc.h) / 5, 0, 7); x.fill(); }
+        doc.layers.push(L); doc.active = doc.layers.length - 1; layersChanged();
+        filtOpen('blur'); filt.t.r = 0.6; await filtApply();
+        const d = L.ctx.getImageData(0, 0, doc.w, doc.h).data, y = doc.h / 2 | 0; let edges = 0, maxRun = 0, run = 1;
+        for (let i = 1; i < doc.w; i++) { const j = (y * doc.w + i) * 4 + 3; if (!d[j] || !d[j - 4]) { run = 1; continue; } if (d[j] !== d[j - 4]) { edges++; maxRun = Math.max(maxRun, run); run = 1; } else run++; }
+        out.edges = edges; out.maxRun = maxRun; out.corner = d[3] + d[(doc.w - 1) * 4 + 3]; // empty corners stay empty
+        undo(); doc.layers.splice(doc.layers.indexOf(L), 1); doc.active = Math.min(a0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; });
+      check(/rgba\(0, 0, 0, 0\)|transparent/.test(r.grpBg), 'у строки группы остался свой фон: ' + r.grpBg);
+      check(r.edges > 60 && r.maxRun < 120, 'после Гаусса прозрачная заливка лежит полосами: ' + JSON.stringify(r));
+      check(r.corner === 0 && r.clean, 'дизеринг насорил на пустом месте или слой не убран: ' + JSON.stringify(r));
+    } },
   { name: 'Рефы: клик по пустому окну открывает выбор файлов', run: async page => {
       await page.evaluate(() => { while (refsOf().length) refDel(0); refToggle(true); });
       await page.waitForSelector('#refwin .rempty');
