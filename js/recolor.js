@@ -19,9 +19,10 @@ const rcAlive=()=> !!(rcol && rcol.G && doc && doc.layers.includes(rcol.G));
 const rcKids=()=> rcAlive() ? doc.layers.filter(L=>L.parent===rcol.G && L._rc) : [];
 
 /* ---- panel ---- */
+const rcBaseGet=()=>{ const t=localStorage.getItem(RC_KEY+'.base'), v = t===null||t==='' ? -1 : +t; return Number.isInteger(v)&&v>=0&&v<4 ? v : -1; }; // №239 who the heroine is now (her own type)
 function rcOpen(){
   if (!doc) return;
-  if (!rcol) rcol={G:null, parse:null, tgt:{}, from:{}, slot:-1, k:0.6, str:1, on:{skin:true, pink:true, hair:true}, pick:null, busy:false};
+  if (!rcol) rcol={G:null, parse:null, tgt:{}, from:{}, slot:-1, base:rcBaseGet(), k:0.6, str:1, on:{skin:true, pink:true, hair:true}, pick:null, busy:false};
   if (!rcAlive()){ const L=AL(), G=isGroup(L)&&L._rcG ? L : L&&L.parent&&L.parent._rcG ? L.parent : null; // she picked an older «✦ Перекраска» group — continue it
     rcol.G=G; if (G && G._rcState) Object.assign(rcol, JSON.parse(JSON.stringify(G._rcState))); }
   rcBuild(); $('#rcbar').hidden=false; dockPlace($('#rcbar'));
@@ -43,6 +44,14 @@ function rcBuild(){
     b.title = !t ? 'Пусто — открой кадр с этой героиней и нажми «Запомнить как тип»' : old ? 'Запомнен старой версией — в образец мог попасть фон и одежда. Открой эталон и «Запомнить как тип…» в этот же номер' : 'Взять цвет этого типа';
     tr.append(b); });
   box.append(tr);
+  { const br=document.createElement('div'); br.className='er rcbase'; const lb=document.createElement('label'); lb.textContent='Она сейчас'; br.append(lb);
+    const m=document.createElement('div'); m.className='rczm';
+    const pickB=i=>{ R.base=i; try{ localStorage.setItem(RC_KEY+'.base', String(i)); }catch(_){ } if (rcAlive()) rcRefresh(true); rcBuild(); };
+    const b0=btn('—',()=>pickB(-1),'chk'+(R.base<0?' on':'')); b0.title='Не знаю — беру цвет образца как есть (свет кадра и образца должен быть похож)'; m.append(b0);
+    types.forEach((t,i)=>{ const b=btn(String(i+1),()=>pickB(i),'chk'+(R.base===i?' on':'')); if (!t) b.disabled=true; b.title = t ? 'Сейчас она — '+(t.name||('Тип '+(i+1)))+': перекраска возьмёт разницу между её типом и нужным, свет кадра не мешает' : 'Тип '+(i+1)+' пустой'; m.append(b); });
+    br.append(m); const v=document.createElement('span'); v.className='v'; const bt=R.base>=0&&types[R.base]; v.textContent = bt ? (bt.name||('Тип '+(R.base+1))) : 'как есть'; br.append(v);
+    br.title='Её родной тип в этом кадре. С ним перекраска переносит разницу «её тип → нужный тип» (как ретушёр: темнее во столько-то раз, теплее на столько-то), а не цвет образца напрямую — образец и кадр могут быть сняты при разном свете';
+    box.append(br); }
   // zones
   for (const [z,nm] of RC_ZONES){ const r=document.createElement('div'); r.className='er rcz';
     const lb=document.createElement('label'); lb.textContent=nm; r.append(lb);
@@ -182,6 +191,7 @@ async function rcParse(){
   const R=rcol, hide=rcAlive()?[R.G]:[];
   // №223 the heroine's silhouette comes first: her selection, or «Выделить объект» (BiRefNet on the PC) — the small
   // network alone missed whole legs and arms on full-body frames and found nobody on dark ones
+  const own=!!sel; // №239 her own selection is a loose lasso «around her» — inside it the person is found again, the sofa and the wall stay out
   if (!sel){ const was=hide.map(L=>L.visible); hide.forEach(L=>L.visible=false);
     try{ await selectSubject(); } finally{ hide.forEach((L,i)=>L.visible=was[i]); requestRender(); }
     if (!sel){ busy(false); return null; } }
@@ -190,6 +200,10 @@ async function rcParse(){
   const img=regionImage(reg, W, H, hide), px=ctx2(img,{willReadFrequently:true}).getImageData(0,0,W,H).data;
   const sm=new Float32Array(N); { const c=mk(W,H), x=ctx2(c,{willReadFrequently:true}); x.imageSmoothingQuality='high'; x.drawImage(sel.mask, reg.x,reg.y,reg.w,reg.h, 0,0,W,H);
     const d=x.getImageData(0,0,W,H).data; for (let i=0;i<N;i++) sm[i]=d[i*4+3]/255; }
+  if (own){ busy(true,'Ищу героиню в выделении…'); await nextFrame();
+    try{ const sj=await rcSubjectOf(img, sm, W, H); if (sj){ let s0=0, s1=0; for (let i=0;i<N;i++){ s0+=sm[i]; s1+=sm[i]*sj[i]; }
+        if (s1>0.05*s0) for (let i=0;i<N;i++) sm[i]*=rcS(0.05,0.3,sj[i]); } }
+    catch(e){ console.warn('rc subject', e); } }
   let bx0=W,by0=H,bx1=-1,by1=-1; for (let y=0;y<H;y++) for (let x=0;x<W;x++) if (sm[y*W+x]>0.4){ if(x<bx0)bx0=x; if(x>bx1)bx1=x; if(y<by0)by0=y; if(y>by1)by1=y; }
   if (bx1<0){ busy(false); return null; }
   const sess=await rcNet(); busy(true,'Размечаю кожу и волосы…'); await nextFrame();
@@ -206,6 +220,20 @@ async function rcParse(){
   const P=rcZones(px, sm, acc, W, H); busy(false);
   return Object.assign({reg, W, H, px, sm}, P);
 }
+async function rcSubjectOf(img, sm, W, H){ // the people in the region (her loose lasso cuts off the partner): BiRefNet on the PC, else the device model; → 0..1 at W×H
+  const c=img;
+  const out=new Float32Array(W*H), back=(src,sw,sh)=>{ const o=mk(W,H), ox=ctx2(o,{willReadFrequently:true}); ox.imageSmoothingQuality='high'; ox.drawImage(src,0,0,sw,sh,0,0,W,H); const q=ox.getImageData(0,0,W,H).data; for (let i=0;i<W*H;i++) out[i]=q[i*4]/255; return out; };
+  const st=typeof PC!=='undefined' && PC.caps && PC.caps.subject;
+  if (st && st.status!=='error' && st.status!=='downloading' && await pcML()){
+    try{ const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.95)), ctl=new AbortController(), T=setTimeout(()=>ctl.abort(),240000); let r;
+      try{ r=await fetch(sdBase()+'/proyavka/subject',{method:'POST', headers:{'Content-Type':'image/jpeg'}, body:blob, signal:ctl.signal}); } finally{ clearTimeout(T); }
+      if (r.ok){ const bm=await createImageBitmap(await r.blob()); back(bm, bm.width, bm.height); bm.close&&bm.close(); return out; } }
+    catch(e){ console.warn('rc pc subject', e); } }
+  const sess=await loadSeg(), n=SEG_SIZE, s=mk(n,n), sx=ctx2(s,{willReadFrequently:true}); sx.imageSmoothingQuality='high'; sx.drawImage(c,0,0,n,n);
+  const p=sx.getImageData(0,0,n,n).data, inp=new Float32Array(3*n*n); for (let i=0,j=0;i<n*n;i++,j+=4){ inp[i]=p[j]/255-.5; inp[i+n*n]=p[j+1]/255-.5; inp[i+2*n*n]=p[j+2]/255-.5; }
+  const res=await sess.run({[sess.inputNames[0]]: new ort.Tensor('float32',inp,[1,3,n,n])}), y=res[sess.outputNames[0]].data; let mn=Infinity, mx=-Infinity; for (let i=0;i<n*n;i++){ if(y[i]<mn)mn=y[i]; if(y[i]>mx)mx=y[i]; }
+  if (!(mx>mn)) return null; const od=sx.createImageData(n,n); for (let i=0;i<n*n;i++){ const v=(y[i]-mn)/(mx-mn)*255; od.data[i*4]=od.data[i*4+1]=od.data[i*4+2]=v; od.data[i*4+3]=255; } sx.putImageData(od,0,0);
+  return back(s, n, n); }
 function rcLab(px, N){ const lin=new Float32Array(256); for (let v=0;v<256;v++){ const c=v/255; lin[v]=c<=0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055,2.4); }
   const f=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116, o=new Float32Array(N*3);
   for (let i=0;i<N;i++){ const j=i*4, R_=lin[px[j]], G_=lin[px[j+1]], B_=lin[px[j+2]];
@@ -275,13 +303,16 @@ const rcSnap=()=>JSON.stringify(rcKids().map(L=>({adj:L.adj, v:L.visible})).conc
 function rcRefresh(commit){ const R=rcol; if (!rcAlive() || !R.parse) return; const before=R._snap0 || rcSnap();
   for (const L of rcKids()){ const z=L._rc, own=!!(R.parse.stats[z] && R.tgt[z]), q = own || z!=='pink' ? z : 'skin'; // lips and nipples without their own sample follow the skin
     const Sz=R.parse.stats[q], T=R.tgt[q];
-    const sp=Sz && T ? rcSampOf(q) : null, a=adjDefaults('curves'); if (sp) Object.assign(a, rcFit(sp, Sz, T, R.k)); L.adj=a; L.visible=!!(R.on[z] && Sz && T); adjChanged(L); }
+    const B = R.base>=0 && R.from[q]!=='пипетка' ? (rcTypes()[R.base]||{zones:{}}).zones[q] : null; // №239 relative: her type → the wanted type, on top of this frame's light
+    let Te=T, k=R.k; if (B && T && Sz){ const ls=rcLabOf(Sz), lt=rcLabOf(T), lb=rcLabOf(B), kk=Math.min(1.5, R.k/0.6);
+      Te={lab:[clamp(ls[0]*Math.pow(Math.max(4,lt[0])/Math.max(4,lb[0]), kk),0,100), ls[1]+lt[1]-lb[1], ls[2]+lt[2]-lb[2]]}; k=1; }
+    const sp=Sz && T ? rcSampOf(q) : null, a=adjDefaults('curves'); if (sp) Object.assign(a, rcFit(sp, Sz, Te, k)); L.adj=a; L.visible=!!(R.on[z] && Sz && T); adjChanged(L); }
   R.G.opacity=R.str; R.G._rcState=rcState(); requestRender();
   if (!commit){ R._snap0=before; return; }
   R._snap0=null; const after=rcSnap(); if (after===before) return; const G=R.G, kids=rcKids();
   const set=s=>{ const o=JSON.parse(s); kids.forEach((L,i)=>{ L.adj=o[i].adj; L.visible=o[i].v; adjChanged(L); }); G.opacity=o[o.length-1].o; layersChanged(); requestRender(); };
   pushHist({undo(){ set(before); }, redo(){ set(after); }}); layersChanged(); markDirty(); }
-const rcState=()=>{ const R=rcol; return JSON.parse(JSON.stringify({tgt:R.tgt, from:R.from, slot:R.slot, k:R.k, str:R.str, on:R.on, parse:null})); };
+const rcState=()=>{ const R=rcol; return JSON.parse(JSON.stringify({tgt:R.tgt, from:R.from, slot:R.slot, base:R.base, k:R.k, str:R.str, on:R.on, parse:null})); };
 
 /* ---- one press: mark the zones → group of three Curves layers ---- */
 async function rcGo(again){

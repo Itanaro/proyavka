@@ -864,6 +864,9 @@ const steps = [
       const p2 = await px();
       check(p2.skin[2] - p2.skin[0] > p1.skin[2] - p1.skin[0], 'смена типа не перекрасила ту же группу: ' + JSON.stringify([p1.skin, p2.skin]));
       check(await page.evaluate(n => doc.layers.length - n === 4, n0), 'смена типа добавила слои вместо правки');
+      { await page.evaluate(() => { rcol.base = rcol.slot; rcRefresh(false); rcol._snap0 = null; }); const pb = await px(); // №239 «Она сейчас» = the wanted type → nothing to change
+        await page.evaluate(() => { rcol.base = -1; rcRefresh(false); rcol._snap0 = null; }); const pa = await px();
+        check(dd(pb.skin, p0.skin) <= 4 && dd(pb.hair, p0.hair) <= 4 && dd(pa.skin, p2.skin) <= 2, '«Она сейчас» (разница типов) считает не так: ' + JSON.stringify([p0.skin, pb.skin, p2.skin, pa.skin])); }
       await page.evaluate(() => undo());
       const p3 = await px(); check(dd(p3.skin, p1.skin) <= 2, 'отмена смены типа не вернула прошлый цвет');
       await page.evaluate(() => undo());
