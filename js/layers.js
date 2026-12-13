@@ -334,6 +334,8 @@ function layerRename(L){ if (!doc || !L) return; const i=doc.layers.indexOf(L); 
   inp.focus(); inp.select(); }
 /* press and hold a layer (Pencil or finger), then drag it up or down the list */
 let dragJustEnded=false, layerDragging=false;
+// №248 every drop mark at once (above / into a group / below) — before, «into» (dropi) was never cleared and left a trail of lit rows
+function clearLayerDropMarks(){ document.querySelectorAll('#lyList .ly.dropa, #lyList .ly.dropb, #lyList .ly.dropi, #lyList .ly.lift').forEach(r=>r.classList.remove('dropa','dropb','dropi','lift')); }
 // while a layer is being dragged, stop the list from scrolling under the Pencil or finger
 $('#lyList').addEventListener('touchmove', e=>{ if (layerDragging) e.preventDefault(); }, {passive:false});
 function attachLayerDrag(row, L){
@@ -350,7 +352,7 @@ function attachLayerDrag(row, L){
       if (start.mouse){ if (d>(start.pen?10:5) && (e.buttons&1)){ drag={over:null}; layerDragging=true; row.classList.add('lift'); try{ row.setPointerCapture(start.id); }catch(_){} } else return; } // mouse: press and pull, like Photoshop
       else { if (d>8){ clearTimeout(timer); start=null; } return; } }
     e.preventDefault();
-    const rows=[...document.querySelectorAll('#lyList .ly')]; rows.forEach(r=>r.classList.remove('dropa','dropb'));
+    const rows=[...document.querySelectorAll('#lyList .ly')]; rows.forEach(r=>{ if (r!==row) r.classList.remove('dropa','dropb','dropi'); });
     let target=null, zone='above'; drag.over=null;
     for (const r of rows){ if (r===row) continue; const b=r.getBoundingClientRect(); if (e.clientY>=b.top && e.clientY<=b.bottom){ target=r; const f=(e.clientY-b.top)/b.height;
         zone = r.classList.contains('grp') ? (f<.3?'above':f>.7&&r.dataset.col==='1'?'below':'into') : (f<.5?'above':'below'); break; } }
@@ -360,7 +362,7 @@ function attachLayerDrag(row, L){
     const list=$('#lyList'), lb=list.getBoundingClientRect(); if (e.clientY<lb.top+30) list.scrollTop-=12; else if (e.clientY>lb.bottom-30) list.scrollTop+=12;
   });
   const finish=()=>{ clearTimeout(timer);
-    if (drag){ row.classList.remove('lift'); document.querySelectorAll('#lyList .ly').forEach(r=>r.classList.remove('dropa','dropb'));
+    if (drag){ clearLayerDropMarks();
       if (drag.over){ // the list shows the top layer first, so "below a row" means a lower index in doc.layers
         const {T, zone}=drag.over, ti=doc.layers.indexOf(T);
         if (pickedMany() && picked().includes(L)){ movePickedTo(T, zone, L); dragJustEnded=true; setTimeout(()=>dragJustEnded=false,50); drag=null; start=null; layerDragging=false; return; }
@@ -373,6 +375,7 @@ function attachLayerDrag(row, L){
       dragJustEnded=true; setTimeout(()=>dragJustEnded=false,50); }
     drag=null; start=null; layerDragging=false; };
   row.addEventListener('pointerup', finish); row.addEventListener('pointercancel', finish);
+  row.addEventListener('lostpointercapture', ()=>{ if (drag) finish(); }); // №248 the pen lost its grip somewhere else — still end the drag, no lit rows left
   row.addEventListener('contextmenu', e=>{ e.preventDefault(); if (e.pointerType==='touch') return; layerMenu(L, e.clientX, e.clientY); });
 }
 function moveLayer(dir){

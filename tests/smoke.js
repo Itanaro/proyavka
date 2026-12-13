@@ -1129,6 +1129,33 @@ const steps = [
       check(r.ok, 'пером строка слоя не перетащилась'); check(r.back, 'отмена не вернула слои');
   }},
 
+  { name: '№248 Слои: при перетаскивании подсвечена только текущая цель, после отпускания и обрыва — ничего', desk: true, run: async page => {
+      const g = await page.evaluate(() => { window.__ly = { n: doc.layers.length, h: undoStack.length };
+        for (const nm of ['Гр-А', 'Гр-Б', 'Гр-В']) { const G = newGroup(nm); G.parent = null; doc.layers.push(G); }
+        insertLayer(newLayer('Тащу-248'), doc.layers.length); showLayers(true); layersChanged();
+        const rows = [...document.querySelectorAll('#lyList .ly')], at = n => rows.find(r => doc.layers[+r.dataset.idx].name === n).getBoundingClientRect();
+        const s = at('Тащу-248'), a = at('Гр-А'); return { x: s.x + s.width / 2, y: s.y + s.height / 2, ty: a.y + a.height / 2 }; });
+      const marks = () => page.evaluate(() => document.querySelectorAll('#lyList .ly.dropa, #lyList .ly.dropb, #lyList .ly.dropi').length);
+      const run = async (pointerType, cancel) => {
+        const s = await page.context().newCDPSession(page), ev = (type, x, y, o = {}) => s.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, pointerType, ...o });
+        await ev('mouseMoved', g.x, g.y, { button: 'none' }); await ev('mousePressed', g.x, g.y, { buttons: 1, force: 0.5 });
+        let most = 0; for (let i = 1; i <= 24; i++) { await ev('mouseMoved', g.x, g.y + (g.ty - g.y) * i / 24, { buttons: 1, force: 0.5 }); most = Math.max(most, await marks()); }
+        const during = await marks();
+        if (cancel) { await page.evaluate(() => { const r = document.querySelector('#lyList .ly.lift'); if (r) r.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 1, pointerType: 'pen' })); }); await ev('mouseReleased', g.x, g.ty, { buttons: 0 }); }
+        else await ev('mouseReleased', g.x, g.ty, { buttons: 0 });
+        await page.waitForTimeout(80); const after = await marks();
+        await page.evaluate(() => { while (undoStack.length > __ly.h + 0 && doc.layers.some(L => L.name === 'Тащу-248' && L.parent)) undo(); layersChanged(); });
+        return { most, during, after, lift: await page.evaluate(() => document.querySelectorAll('#lyList .ly.lift').length) };
+      };
+      const m = await run('mouse', false), p = await run('pen', false), c = await run('pen', true);
+      const back = await page.evaluate(() => { while (undoStack.length > __ly.h) undo(); for (const n of ['Гр-А', 'Гр-Б', 'Гр-В', 'Тащу-248']) { const i = doc.layers.findIndex(L => L.name === n); if (i >= 0) doc.layers.splice(i, 1); } doc.active = Math.min(doc.active, doc.layers.length - 1); layersChanged(); requestRender(); return doc.layers.length === __ly.n; });
+      for (const [nm, r] of [['мышью', m], ['пером', p], ['пером с обрывом', c]]) {
+        check(r.most <= 1, nm + ': по пути подсветилось сразу несколько строк (шлейф): ' + JSON.stringify(r));
+        check(r.during === 1, nm + ': над группой нет подсветки цели: ' + JSON.stringify(r));
+        check(r.after === 0 && r.lift === 0, nm + ': после отпускания подсветка осталась: ' + JSON.stringify(r)); }
+      check(back, 'тестовые группы не убраны');
+  }},
+
   { name: 'Островок: значок «Резкость · экшен» в плитках, нажатие — группа «Резкость»', run: async page => {
       const r = await page.evaluate(async () => { const out = {};
         islandMenu(2, 300, 300); const tile = [...document.querySelectorAll('#lyCtx .igrid .it')].find(b => (b.title || '').startsWith('Резкость · экшен'));
