@@ -277,6 +277,7 @@ function layerMenu(L, x, y){
 /* №151 mask actions in the layer menus, like Photoshop's right click on a mask: apply, blur, delete */
 function maskItems(B, L){ const px=!isGroup(L) && L.kind!=='adj';
   if (px) B('Применить маску','',()=>removeMask(true));
+  else if (isGroup(L)) B('Применить маску','на слои внутри',groupMaskDown); // №242
   B('Размытие маски…','',maskBlurOpen);
   B('Удалить маску','',()=>removeMask(false),'dg'); }
 /* «⋯» under the layer list (№83): the rarely used layer actions, so the list itself gets more height */
@@ -440,6 +441,18 @@ function invertMask(){
   m.globalCompositeOperation='xor'; m.fillStyle='#fff'; m.fillRect(0,0,doc.w,doc.h); m.globalCompositeOperation='source-over'; // alpha a -> 1-a
   pushHist(pxEntry(L.mask.canvas,0,0,doc.w,doc.h,before)); L.dirty=true; thumbSoon(L); layersChanged(); requestRender(); toast('Маска инвертирована',1000);
 }
+/* №242 «Применить маску» on a group without baking: the group's mask moves onto every layer directly inside it (multiplied with
+   their own masks), the group is left without a mask — the picture stays, a new (e.g. black, Alt+«+ Маска») mask can be painted on top */
+function groupMaskDown(){
+  const G=AL(); if (!G || !isGroup(G) || !G.mask) return; const gm=G.mask, kids=doc.layers.filter(x=>x.parent===G);
+  if (!kids.length){ toast('В группе нет слоёв'); return; }
+  const off=gm.enabled===false, was=kids.map(L=>L.mask), now=kids.map(L=>{ if (off) return L.mask; const c=mk(doc.w,doc.h), x=ctx2(c); // a switched-off group mask hides nothing — then just free the slot
+    if (L.mask && L.mask.enabled!==false){ x.drawImage(L.mask.canvas,0,0); x.globalCompositeOperation='destination-in'; x.drawImage(gm.canvas,0,0); x.globalCompositeOperation='source-over'; }
+    else x.drawImage(gm.canvas,0,0);
+    return {canvas:c, ctx:x, enabled:true}; });
+  const set=(ms,g)=>{ kids.forEach((L,i)=>{ L.mask=ms[i]; L.dirty=true; thumbSoon(L); }); G.mask=g; G.dirty=true; doc.editMask=false; thumbSoon(G); layersChanged(); requestRender(); };
+  set(now,null); pushHist({undo(){ set(was,gm); }, redo(){ set(now,null); }, bytes: kids.length*doc.w*doc.h*4});
+  markDirty(); toast('Маска группы перенесена на слои внутри · у группы можно сделать новую (Alt+«+ Маска» — чёрная)',3200); }
 function removeMask(apply){
   const L=AL(); if(!L.mask) return; const m=L.mask; if (isGroup(L)) apply=false;
   if (apply){ const before=grab(L.canvas,{x:0,y:0,w:doc.w,h:doc.h}); L.ctx.globalCompositeOperation='destination-in'; L.ctx.drawImage(m.canvas,0,0); L.ctx.globalCompositeOperation='source-over';
@@ -1034,7 +1047,7 @@ $('#bFilt').onclick=e=>{ e.stopPropagation(); closePops('filtmenu'); const m=$('
   const r=$('#bFilt').getBoundingClientRect(); m.style.left=Math.round(r.left)+'px'; m.hidden=false;
   const w=m.offsetWidth; if (r.left+w>innerWidth-8) m.style.left=Math.max(8,innerWidth-w-8)+'px'; };
 document.querySelectorAll('#filtmenu [data-f]').forEach(b=>b.onclick=()=>{ closePops(); if (!doc) return; const f=b.dataset.f;
-  ({mblur:()=>maskBlurOpen(), lens:()=>filtOpen('lens'), blur:()=>filtOpen('blur'), sharp:()=>filtOpen('sharp'), noise:()=>filtOpen('noise'), soft:()=>filtOpen('soft'), light:()=>lightOpen(), recolor:()=>rcOpen(), afro:()=>afroApply(), liq:()=>{ if (!panelBusy()) setTool('liquify'); }, act:()=>sharpAction(), depth:depthMenuOpen, copy:()=>cpApply(), copyset:()=>cpOpen()})[f](); });
+  ({mblur:()=>maskBlurOpen(), lens:()=>filtOpen('lens'), blur:()=>filtOpen('blur'), sharp:()=>filtOpen('sharp'), noise:()=>filtOpen('noise'), soft:()=>filtOpen('soft'), light:()=>lightOpen(), afro:()=>afroApply(), liq:()=>{ if (!panelBusy()) setTool('liquify'); }, act:()=>sharpAction(), depth:depthMenuOpen, copy:()=>cpApply(), copyset:()=>cpOpen()})[f](); });
 /* №156: копирайт на арт — подпись текстом (ник в Телеграме) или своим PNG, слоем «Копирайт» поверх всего, по умолчанию 50 %.
    Настраивается один раз («Фильтр → Копирайт: текст или PNG…»), дальше «Фильтр → Копирайт на арт» в одно нажатие.
    Повторное нажатие заменяет прежний слой «Копирайт» (не плодит копии); одна отмена. PNG хранится в этом браузере.

@@ -422,7 +422,7 @@ stage.addEventListener('pointerdown', e=>{
     const p=stagePos(e); touches.set(e.pointerId,{x:p[0],y:p[1],x0:p[0],y0:p[1]}); capture(e);
     clearTimeout(holdT);
     if (touches.size===1){
-      if ((rcol && rcol.pick) || S.fingerDraw || (S.tool==='transform' && xf) || S.tool==='tap' || S.tool==='depth' || S.tool==='wand' || veHit(p,30)){ fingerTool=true; toolDown(e,p); }
+      if (S.fingerDraw || (S.tool==='transform' && xf) || S.tool==='tap' || S.tool==='depth' || S.tool==='wand' || veHit(p,30)){ fingerTool=true; toolDown(e,p); }
       else { onePan={x:p[0],y:p[1],vx:view.x,vy:view.y,moved:false};
         holdT=setTimeout(()=>{ if(onePan&&!onePan.moved&&touches.size===1){ onePan.pick=true; eyeStart(p,true); } },320); }
       gesture={t0:Date.now(), max:1, moved:false, start:null};
@@ -519,7 +519,6 @@ $('#zoomBadge').onclick=()=>fitView();
 /* tool dispatch (pen, mouse, or finger when finger drawing is on) */
 let activeTool='brush', tmpMode=null;
 function toolDown(e,p){
-  if (rcol && rcol.pick && e.button!==2){ const [dx,dy]=toDoc(...p); toolPtr=null; rcPickAt(dx,dy,altDown||e.altKey); return; } // №222: the eyedropper of «Перекрасить героиню»
   if (pup){ if (e.button===2) return; toolPtr=e.pointerId; activeTool='pup'; pupDown(e,p); return; }
   if (crop){ if (e.button===2) return; toolPtr=e.pointerId; activeTool='crop'; cropDown(p); return; }
   if (softOpen()){ if (veOn() && e.button!==2){ const h=veHit(p, e.pointerType==='touch'?30:14); if (h){ toolPtr=e.pointerId; activeTool='vig'; veDown(h,p); updateCursor(); return; } } toolPtr=null; return; } // №194 oval; №201 the tool itself never fires under «Софт-фокус»
@@ -679,7 +678,6 @@ function updateCursor(){
   const st=stage.style, t=S.tool, busyMode=xf || (typeof pup!=='undefined' && pup);
   if (typeof crop!=='undefined' && crop){ st.cursor=CUR_CROP; return; }
   if (softOpen() && !spaceDown && !hHeld && !zHeld && !rHeld && !panDrag && !rotDrag && !spaceZoom()){ st.cursor=veCursor(); return; } // №201
-  if (rcol && rcol.pick && !spaceDown && !hHeld && !zHeld && !rHeld && !panDrag && !rotDrag && !spaceZoom()){ st.cursor = rcol.pick==='hairtap' ? 'crosshair' : CUR.picker(); return; } // №228 the eyedropper / hair taps of «Перекрасить героиню»
   if (rotDrag) { st.cursor=CUR_ROTATE; return; }
   if (xf && xf.quick) { st.cursor=CUR_MOVE; return; } // №219
   if (panDrag) { st.cursor='grabbing'; return; }

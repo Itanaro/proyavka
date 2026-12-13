@@ -46,8 +46,8 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
   d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:99;background:#3a1d1d;color:#ffd7d0;font:13px/1.4 -apple-system,sans-serif;padding:10px 12px;border-radius:10px';
   d.textContent='Ошибка: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''); document.body&&document.body.appendChild(d); }catch(_){} });
 </script>
-<link rel="stylesheet" href="css/base.css?v=9187d7f3">
-<link rel="stylesheet" href="css/polish.css?v=a953d015" id="polish">
+<link rel="stylesheet" href="css/base.css?v=3b5ee4e0">
+<link rel="stylesheet" href="css/polish.css?v=5077cec3" id="polish">
 <link rel="stylesheet" href="css/themes.css?v=ab63eddc" id="themes">
 </head>
 <body>
@@ -154,7 +154,6 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
     <div class="fbar" id="aibar" hidden></div>
     <div class="fbar" id="critbar" hidden></div>
     <div class="fbar" id="wedbar" hidden></div>
-    <div class="fbar" id="rcbar" hidden></div>
     <div class="fbar" id="idbar" hidden></div>
     <div class="fbar" id="pupbar" hidden></div>
     <div class="fbar" id="cropbar" hidden></div>
@@ -243,8 +242,7 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
     <button data-f="noise" title="Зерно как в Фотошопе: эффект %, равномерное / по Гауссу, монохромный">Добавить шум…</button>
     <button data-f="soft" title="Мягкое свечение поверх резкой картинки: мягкость, температура, виньетка">Софт-фокус…</button>
     <div class="aih fgh">Цвет</div>
-    <button data-f="afro" title="Твой скрипт «Кожа VEAS»: выделение → маска группы, внутри Кривые и Цветовой баланс; сила — непрозрачность группы">Тёмная кожа по выделению (скрипт VEAS)</button>
-    <button data-f="recolor" title="Кожа, губы и соски, волосы героини — в цвет другого типа; «Тёмная кожа (как в ФШ)» — твой скрипт «Кожа VEAS»">Перекрасить героиню…</button>
+    <button data-f="afro" title="Твой скрипт «Кожа VEAS»: выделение → маска группы, внутри Кривые и Цветовой баланс; сила — непрозрачность группы">Тёмная кожа</button>
     <div class="aih fgh">Глубина и свет</div>
     <button data-f="depth" title="Карта глубины кадра: выделение по глубине, дымка, размытие по глубине, «за объект»">Глубина…</button>
     <button data-f="light" id="filtLight" title="До трёх ламп по объёму кадра; «✦ Переосветить» — нейросеть перерисует свет">Свет…</button>
@@ -401,20 +399,20 @@ if (typeof self!=='undefined' && typeof window==='undefined'){
 if (typeof module!=='undefined') module.exports={inpaint};
 
 </script>
-<script>const APP_VERSION='2026-12-13 · №241 «Тёмная кожа по выделению» — её скрипт VEAS одной кнопкой; окно перекраски: одна маска кожи';</script>
-<script src="js/core.js?v=0cb88004"></script>
-<script src="js/paint.js?v=51b1d8cb"></script>
+<script>const APP_VERSION='2026-12-13 · №242 остался только «Фильтр → Тёмная кожа»; «Применить маску» у группы — маска на слои внутри';</script>
+<script src="js/core.js?v=c96b2e87"></script>
+<script src="js/paint.js?v=f7ea053b"></script>
 <script src="js/filters.js?v=bc2c8b9a"></script>
 <script src="js/ai.js?v=c1875470"></script>
 <script src="js/adjust.js?v=f2e626a2"></script>
 <script src="js/retouch.js?v=bd66930b"></script>
-<script src="js/layers.js?v=8d6dcdd1"></script>
+<script src="js/layers.js?v=e36a43cd"></script>
 <script src="js/aiedit.js?v=13802a95"></script>
 <script src="js/puppet.js?v=005a51a1"></script>
-<script src="js/recolor.js?v=bab2fae7"></script>
+<script src="js/recolor.js?v=6d93e1c5"></script>
 <script src="js/ideogram.js?v=55b43ec6"></script>
-<script src="js/docs.js?v=78f1c893"></script>
-<script src="js/app.js?v=e96685ac"></script>
+<script src="js/docs.js?v=7c621f5b"></script>
+<script src="js/app.js?v=56bcaa1d"></script>
 <script src="js/link.js?v=9355384f"></script>
 
 <script>
