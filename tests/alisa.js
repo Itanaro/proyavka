@@ -327,6 +327,44 @@ const steps = [
         return bad; }, [W, H]);
       check(!res.length, res.join(' ‖ '));
   }},
+  { name: '№247: «Копия» слоя и группы — полная, как в Фотошопе: коррекции с настройками, маски, обтравка, режимы, вложенные группы, смарт; картинка та же, Ctrl+Z убирает', run: async page => {
+      const res = await page.evaluate(async ([w, h]) => { const bad = [];
+        const px = c => ctx2(c).getImageData(0, 0, c.width, c.height).data, same = (a, b) => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+        const sig = L => JSON.stringify({ k: L.kind || 'layer', v: L.visible, o: L.opacity, b: L.blend, c: !!L.clip, a: L.adj || null, m: L.mask ? L.mask.enabled : null, s: !!L.smart });
+        const block = X => isGroup(X) ? doc.layers.slice(blockStart(X), doc.layers.indexOf(X) + 1) : [X];
+        // её случай: «Кожа VEAS» (сквозная, 21 %, маска) — Кривые ×2 и Цветовой баланс
+        createDoc(w, h, 'Копия'); __A.setSeed(247); __A.paintBg(doc.layers[0]); doc.layers.length = 1; doc.active = 0;
+        const G = newGroup('Кожа VEAS'); G.opacity = .21; G.mask = newMask(G); G.mask.ctx.clearRect(0, 0, w / 2, h);
+        const c1 = newAdj('curves', 'Тон кожи'); c1.adj.rgb = [{ input: 0, output: 0 }, { input: 100, output: 170 }, { input: 255, output: 255 }];
+        const c2 = newAdj('curves', 'Тон кожи копия'); c2.adj.red = [{ input: 0, output: 0 }, { input: 128, output: 160 }, { input: 255, output: 255 }];
+        const cb = newAdj('balance', 'Подтон кожи'); cb.adj.midtones = { cyanRed: 30, magentaGreen: -10, yellowBlue: -25 };
+        for (const L of [c1, c2, cb]) { L.parent = G; doc.layers.push(L); } doc.layers.push(G); doc.active = doc.layers.length - 1; clearHistory(); layersChanged();
+        const s0 = __A.snap(), n0 = doc.layers.length; dupLayer(); const G2 = AL();
+        if (!isGroup(G2) || G2 === G || G2.name !== 'Кожа VEAS копия') bad.push('копия группы не стала активной группой «… копия»');
+        const kids = doc.layers.filter(x => x.parent === G2);
+        if (kids.map(x => x.kind + ':' + x.name).join() !== 'adj:Тон кожи,adj:Тон кожи копия,adj:Подтон кожи') bad.push('внутри копии не те слои: ' + kids.map(x => (x.kind || 'слой') + ':' + x.name).join(', '));
+        kids.forEach((k, i) => { const o = [c1, c2, cb][i]; if (sig(k) !== sig(o)) bad.push('«' + o.name + '» скопирован не так'); });
+        if (!G2.mask || !same(px(G2.mask.canvas), px(G.mask.canvas)) || G2.opacity !== .21 || G2.blend !== 'pass') bad.push('маска / 21 % / «Сквозной» у копии группы потерялись');
+        kids[0].adj.rgb[1].output = 30; if (c1.adj.rgb[1].output !== 170) bad.push('кривая копии связана с оригиналом'); kids[0].adj.rgb[1].output = 170;
+        G.visible = false; layersChanged(); let d = __A.diff(__A.snap(), s0); if (d.max > 0) bad.push(`оригинал скрыт, а копия рисует не так: до ${d.max}`); G.visible = true; layersChanged();
+        undo(); if (doc.layers.length !== n0 || doc.layers.includes(G2)) bad.push('Ctrl+Z не убрал копию группы');
+        redo(); if (!doc.layers.includes(G2)) bad.push('Ctrl+Shift+Z не вернул копию группы');
+        // смарт-объект: копия остаётся смартом
+        { const S = newLayer('Смарт'); const src = mk(60, 40); ctx2(src).fillStyle = '#c3a'; ctx2(src).fillRect(0, 0, 60, 40); S.smart = { src, M: [1, 0, 0, 1, 20, 30] }; smartRender(S); insertLayer(S, doc.layers.length);
+          dupLayer(); const S2 = AL(); if (S2 === S || !S2.smart || S2.smart.src !== S.smart.src || !same(px(S2.canvas), px(S.canvas))) bad.push('копия смарт-объекта не смарт или не та'); }
+        // случайные стопки: каждый слой и каждая группа — копия того же вида и картинка та же
+        let cases = 0;
+        for (let k = 1; k <= 14; k++) { const desc = __A.build(800 + k), items = doc.layers.slice(1);
+          for (const X of items) { const s1 = __A.snap(), n1 = doc.layers.length, B0 = block(X); doc.pick = null; doc.active = doc.layers.indexOf(X); dupLayer(); cases++;
+            const C = AL(), B1 = block(C), tag = `№${800 + k} «${isGroup(X) ? 'группа' : X.kind === 'adj' ? adjType(X) : 'слой'}» [${desc}]`;
+            if (B1.length !== B0.length || B0.some((o, i) => sig(o) !== sig(B1[i]) || (!!o.mask && !same(px(o.mask.canvas), px(B1[i].mask.canvas))) || (o.kind !== 'adj' && !isGroup(o) && !same(px(o.canvas), px(B1[i].canvas))))) { bad.push('копия не та: ' + tag); break; }
+            X.visible = false; layersChanged(); const dd = __A.diff(__A.snap(), s1, 2); X.visible = true; layersChanged();
+            if (dd.share > 0.002) { bad.push(`оригинал скрыт — картинка другая (до ${dd.max}): ${tag}`); break; }
+            undo(); if (doc.layers.length !== n1) { bad.push('Ctrl+Z не убрал копию: ' + tag); break; } }
+          if (bad.length) break; }
+        clearHistory(); return { bad, cases }; }, [W, H]);
+      check(!res.bad.length && res.cases > 30, res.bad.join(' ‖ ') || 'мало случаев: ' + res.cases);
+  }},
   { name: 'Фильтры на видеокарте (№218): Гаусс, Резкость, Софт-фокус (с выделением и без) и общее размытие — картинка как на процессоре, ±1 уровень', run: async page => {
       const res = await page.evaluate(async () => { const bad = [];
         if (!fglGet()) return ['WebGL2 с float-текстурами недоступна — видеокарта не проверена'];

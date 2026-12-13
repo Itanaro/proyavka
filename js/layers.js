@@ -392,16 +392,20 @@ function moveLayer(dir){
     }
   });
 }
-function cloneItem(s){
-  if (isGroup(s)){ const G=newGroup(s.name+' копия'); Object.assign(G,{visible:s.visible,opacity:s.opacity,blend:s.blend,collapsed:s.collapsed});
-    if (s.mask){ G.mask=newMask(G); G.mask.ctx.clearRect(0,0,doc.w,doc.h); G.mask.ctx.drawImage(s.mask.canvas,0,0); G.mask.enabled=s.mask.enabled; G.dirty=true; } return G; }
-  const L=newLayer(s.name+' копия'); L.ctx.drawImage(s.canvas,0,0); L.opacity=s.opacity; L.blend=s.blend; L.visible=s.visible; if (s.smart) L.smart=s.smart; // the source is never changed in place, so copies share it
+/* №247: one copy for every kind of layer — a group header, an adjustment layer (with its settings), a pixel or smart layer;
+   mask, clipping, blend, opacity, visibility come along. Before, a group's adjustment layers came out as empty pixel layers */
+function cloneItem(s, name){
+  const nm = name ?? (s.name+' копия'); let L;
+  if (isGroup(s)){ L=newGroup(nm); L.collapsed=s.collapsed; L.dirty=true; L.saved=false; }
+  else if (s.kind==='adj'){ L=newAdj(adjType(s), nm); L.adj=JSON.parse(JSON.stringify(s.adj)); }
+  else { L=newLayer(nm); L.ctx.drawImage(s.canvas,0,0); if (s.smart) L.smart=s.smart; } // a smart source is never changed in place, so copies share it
+  Object.assign(L, {visible:s.visible, opacity:s.opacity, blend:s.blend}); if (!isGroup(s)) L.clip=!!s.clip;
   if (s.mask){ L.mask=newMask(L); L.mask.ctx.clearRect(0,0,doc.w,doc.h); L.mask.ctx.drawImage(s.mask.canvas,0,0); L.mask.enabled=s.mask.enabled; }
   return L;
 }
 function dupGroup(){
   const X=AL(), s=blockStart(X), e=doc.layers.indexOf(X), map=new Map(), blk=[];
-  for (let i=s;i<=e;i++){ const o=doc.layers[i], c=cloneItem(o); if (i<e) c.name=o.name; map.set(o,c); blk.push(c); }
+  for (let i=s;i<=e;i++){ const o=doc.layers[i], c=cloneItem(o, i<e ? o.name : undefined); map.set(o,c); blk.push(c); }
   blk.forEach((c,k)=>{ const o=doc.layers[s+k]; c.parent = o===X ? X.parent : map.get(o.parent); });
   structEdit(()=>{ doc.layers.splice(e+1,0,...blk); doc.active=e+1+blk.length-1; }, 'Группа скопирована');
 }
@@ -423,11 +427,7 @@ function mergeGroup(){
 }
 function dupLayer(){
   if (isGroup(AL())){ dupGroup(); return; }
-  const s=AL(), L = s.kind==='adj' ? newAdj(adjType(s), s.name+' копия') : newLayer(s.name+' копия');
-  if (s.kind==='adj'){ L.adj=JSON.parse(JSON.stringify(s.adj)); L.clip=s.clip; } else { L.ctx.drawImage(s.canvas,0,0); L.clip=!!s.clip; if (s.smart) L.smart=s.smart; }
-  L.opacity=s.opacity; L.blend=s.blend; L.visible=s.visible;
-  if (s.mask){ L.mask=newMask(L); L.mask.ctx.clearRect(0,0,doc.w,doc.h); L.mask.ctx.drawImage(s.mask.canvas,0,0); L.mask.enabled=s.mask.enabled; }
-  insertLayer(L, doc.active+1, 'Слой скопирован');
+  insertLayer(cloneItem(AL()), doc.active+1, 'Слой скопирован');
 }
 function toggleMask(hide){
   const L=AL();
