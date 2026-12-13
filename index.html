@@ -399,7 +399,7 @@ if (typeof self!=='undefined' && typeof window==='undefined'){
 if (typeof module!=='undefined') module.exports={inpaint};
 
 </script>
-<script>const APP_VERSION='2026-12-13 · №248 Слои: при перетаскивании подсвечена только текущая цель';</script>
+<script>const APP_VERSION='2026-12-13 · №249 Плашка «Есть новая версия» — и без перезапуска';</script>
 <script src="js/core.js?v=8dcb70c0"></script>
 <script src="js/paint.js?v=ebfdff8a"></script>
 <script src="js/filters.js?v=d7eac65a"></script>
@@ -430,6 +430,10 @@ async function checkUpdate(){
   }catch(e){}
 }
 window.addEventListener('load', ()=>setTimeout(checkUpdate, 2500));
+// №249 not only at start: Проявка stays open for days (PC), so look again every 10 min and when she comes back to the window
+setInterval(()=>{ if (!document.hidden) checkUpdate(); }, 10*60*1000);
+let updSeen=0; document.addEventListener('visibilitychange', ()=>{ if (!document.hidden && Date.now()-updSeen>60000){ updSeen=Date.now(); checkUpdate(); } });
+window.addEventListener('focus', ()=>{ if (Date.now()-updSeen>60000){ updSeen=Date.now(); checkUpdate(); } });
 /* PC version: the bridge runs on this same computer and tells its own address to local pages only */
 async function pcAutoConnect(){
   if (!/[?&]pc=1/.test(location.search) && !IS_DESK) return false;

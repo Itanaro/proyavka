@@ -1156,6 +1156,16 @@ const steps = [
       check(back, 'тестовые группы не убраны');
   }},
 
+  { name: '№249 Плашка «Есть новая версия» появляется и без перезапуска — при возвращении в окно', run: async page => {
+      await page.waitForTimeout(Math.max(0, 3500 - await page.evaluate(() => performance.now()))); // the start-up check (2.5 s after load) is over
+      await page.evaluate(() => { const b = document.getElementById('updBar'); if (b) b.remove(); window.__f249 = window.fetch;
+        window.fetch = (u, o) => /version\.json/.test(String(u)) ? Promise.resolve(new Response(JSON.stringify({ v: '2099-01-01 · №999 тест' }), { headers: { 'Content-Type': 'application/json' } })) : __f249(u, o);
+        updSeen = 0; window.dispatchEvent(new Event('focus')); });
+      let bar = false; for (let i = 0; i < 30 && !bar; i++) { await page.waitForTimeout(100); bar = await page.evaluate(() => { const b = document.getElementById('updBar'); return !!b && /№999/.test(b.textContent); }); }
+      await page.evaluate(() => { window.fetch = __f249; const b = document.getElementById('updBar'); if (b) b.remove(); });
+      check(bar, 'при возвращении в окно плашка о новой версии не появилась');
+  }},
+
   { name: 'Островок: значок «Резкость · экшен» в плитках, нажатие — группа «Резкость»', run: async page => {
       const r = await page.evaluate(async () => { const out = {};
         islandMenu(2, 300, 300); const tile = [...document.querySelectorAll('#lyCtx .igrid .it')].find(b => (b.title || '').startsWith('Резкость · экшен'));
