@@ -1,5 +1,5 @@
 ﻿# №237: «Открывать PSD в Проявке» — регистрирует Проявку в Windows как программу для .psd (и для «Открыть с помощью» у картинок),
-# затем открывает окно «Открыть с помощью»: там выбрать «Проявка» и нажать «Всегда». Сам выбор по умолчанию Windows разрешает
+# затем открывает «Параметры → Приложения по умолчанию»: там найти .psd и выбрать «Проявка» (или ПКМ по PSD → «Открыть с помощью → Выбрать другое приложение → Всегда»). Сам выбор по умолчанию Windows разрешает
 # сделать только человеку — программа может лишь встать в список. Всё пишется в раздел текущего пользователя (без прав администратора).
 # Значок PSD — psd.ico рядом с программой (свой, с лапкой); нет его — значок от Фотошопа. Миниатюры — от Фотошопа.
 param([string]$Exe = (Join-Path $PSScriptRoot 'Proyavka.exe'), [string]$Probe = (Join-Path $PSScriptRoot 'Проба.psd'), [switch]$NoDialog)
@@ -46,4 +46,5 @@ Write-Host 'Proyavka registered for .psd'
 $uc = $null
 try { $uc = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.psd\UserChoice' -ErrorAction Stop).ProgId } catch {}
 Write-Host ('Default for .psd now: ' + $(if ($uc) { $uc } else { '(not chosen)' }))
-if (-not $NoDialog -and $uc -ne 'Proyavka.psd' -and (Test-Path $Probe)) { Start-Process rundll32.exe -ArgumentList ('shell32.dll,OpenAs_RunDLL ' + $Probe) }
+# окно «Открыть с помощью», открытое программой, Windows 11 показывает без кнопки «Всегда» — открываем «Приложения по умолчанию»
+if (-not $NoDialog -and $uc -ne 'Proyavka.psd') { Start-Process 'ms-settings:defaultapps' }
