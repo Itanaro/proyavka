@@ -729,13 +729,12 @@ $('#lyMerge').onclick=mergeDown;
   setTimeout(function tt(){ if (typeof IS_DESK==='undefined') return void setTimeout(tt,50); b.title = IS_DESK ? 'Alt+клик — чёрная маска (скрыть всё / скрыть выделенное)' : 'Долгое нажатие — чёрная маска'; },0); }
 $('#lyMask').onclick=e=>{ if ($('#lyMask')._lpFired()) return; if(!AL().mask){ toggleMask(e.altKey); return; } if (!$('#lyCtx').hidden && $('#lyCtx .aih[data-mm]')){ $('#lyCtx').hidden=true; return; } openMaskMenu(0,0,e.currentTarget); };
 function openMaskMenu(x, y, anchor){ // №152: a compact menu at the mask (was a full-screen window); «Применить к слою» first
-  const L=AL(); if (!L || !L.mask) return; const onMask=doc.editMask, g=isGroup(L), m=$('#lyCtx'); m.textContent='';
+  const L=AL(); if (!L || !L.mask) return; const g=isGroup(L), m=$('#lyCtx'); m.textContent='';
   const head=document.createElement('div'); head.className='aih'; head.dataset.mm='1'; head.textContent=(g?'Маска группы':'Маска')+' «'+L.name+'»'+(L.mask.enabled?'':' · выключена'); m.append(head);
   const B=(t,k,fn,cls)=>{ const b=document.createElement('button'); b.innerHTML='<span></span><small></small>'; b.firstChild.textContent=t; b.lastChild.textContent=k||''; if (cls) b.className=cls;
     b.onclick=()=>{ m.hidden=true; if (!panelBusy()) fn(); }; m.append(b); };
   if (!g && L.kind!=='adj') B('Применить к слою','',()=>removeMask(true));
   B('Размытие маски…','',maskBlurOpen);
-  B(onMask?(g?'Закончить с маской':'Рисовать по слою'):'Рисовать по маске','',()=>{ doc.editMask=!onMask; layersChanged(); if(!onMask) toast('Рисуешь по маске: чёрный скрывает, белый и ластик возвращают',2600); });
   B('Инвертировать', IS_DESK?'Ctrl+I':'', ()=>invertMask());
   B(L.mask.enabled?'Выключить маску':'Включить маску', IS_DESK?'Shift+клик':'', ()=>{ setProp(L.mask,'enabled',!L.mask.enabled); layersChanged(); requestRender(); });
   B('Удалить маску','',()=>removeMask(false),'dg');
