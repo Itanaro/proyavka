@@ -110,6 +110,8 @@ const kidsOf = P => doc.layers.filter(x=>x.parent===P);
 function isDesc(x,G){ for(let p=x.parent;p;p=p.parent) if(p===G) return true; return false; }
 function depthOf(x){ let d=0; for(let p=x.parent;p;p=p.parent) d++; return d; }
 function shown(x){ for(let p=x;p;p=p.parent) if(!p.visible) return false; return true; }
+// №244: really seen on the picture — also not clipped to a hidden layer (Photoshop hides the whole clipped stack with its base)
+function seen(x){ for(let p=x;p;p=p.parent){ if(!p.visible) return false; if (p.clip){ const b=clipBase(p); if (b && !b.visible) return false; } } return true; }
 function blockStart(X){ let s=doc.layers.indexOf(X); while(s>0 && isDesc(doc.layers[s-1],X)) s--; return s; }
 function pixelOnly(maskOk, read){ const L=AL();
   if (L.smart && !read && !(maskOk && doc.editMask && L.mask)){ smartBlocked(L); return false; } // №109: no painting on a smart object (like Photoshop) — the toast offers to rasterise
@@ -217,8 +219,9 @@ function clipComposite(ctx, leaf, opt, L, base){ // №103: draw L alone, keep i
 function composeTree(ctx, leaf, opt={}, P=opt.P||null, depth=0){
   for (const L of doc.layers){ if (L.parent!==P || !L.visible) continue;
     if (opt.skip && opt.skip(L)) continue;
+    if (L.clip && opt.noClip!==L){ const base=clipBase(L); if (base && !base.visible) continue; } // №244: like Photoshop — a hidden base hides its whole clipped stack, corrections too
     if (L.kind==='adj'){ adjComposite(ctx, L, opt); continue; }
-    if (L.clip && opt.noClip!==L){ const base=clipBase(L); if (base){ if (!base.visible) continue;
+    if (L.clip && opt.noClip!==L){ const base=clipBase(L); if (base){
         if (!isGroup(L)){ clipComposite(ctx, leaf, opt, L, base); continue; }
         // №173: a clipped group — rendered alone (as an isolated group), then kept only where the base is
         const P=L.parent, sk=opt.skip; clipComposite(ctx, (tx,G)=>composeTree(tx, leaf, Object.assign({}, opt, {noClip:G, skip:X=>(X.parent===P && X!==G) || !!(sk && sk(X))}), P, depth+1), opt, L, base); continue; } }

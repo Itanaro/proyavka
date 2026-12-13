@@ -291,6 +291,42 @@ const steps = [
         return bad; }, [TOL]);
       check(!res.length, `упало ${res.length} из 8: ` + res.join(' ‖ '));
   }},
+  { name: 'Скрытый базовый слой прячет всю обтравленную стопку (№244): кривые с маской и слой — как в Фотошопе; слияние, «Слить видимые», PSD', run: async page => {
+      const res = await page.evaluate(async ([w, h]) => { const bad = [];
+        createDoc(w, h, 'Обтравка'); __A.setSeed(243); const bg = doc.layers[0]; __A.paintBg(bg); bg.dirty = true;
+        doc.layers.length = 1; doc.active = 0;                                 // только фон, без пустого «Слоя 1»
+        const N = newLayer('Небо'); N.ctx.fillStyle = 'rgba(255,220,150,.4)'; N.ctx.fillRect(0, 0, w, h / 2); insertLayer(N, 1);
+        const only = __A.snap();                                               // фон + небо, без персонажа
+        const P = newLayer('Персонаж'); __A.paintBlobs(P); insertLayer(P, 2);
+        const C = newAdj('curves', 'Кривые'); C.adj.rgb = [{ input: 0, output: 0 }, { input: 120, output: 200 }, { input: 255, output: 255 }];
+        C.mask = newMask(C, false, false); { const x = C.mask.ctx; x.globalCompositeOperation = 'destination-out'; x.fillRect(0, 0, w / 2, h); x.globalCompositeOperation = 'source-over'; }
+        C.clip = true; insertLayer(C, 3);
+        const T = newLayer('Тень'); T.ctx.fillStyle = 'rgba(0,0,120,.6)'; T.ctx.fillRect(0, 0, w, h); T.clip = true; T.blend = 'multiply'; insertLayer(T, 4);
+        layersChanged();
+        if (clipBase(C) !== P || clipBase(T) !== P) bad.push('стопка не обтравилась по «Персонажу»');
+        const on = __A.snap(); if (__A.diff(on, only).max === 0) bad.push('стопка ничего не изменила — проверка пустая');
+        P.visible = false; adjChanged(C); layersChanged();
+        let d = __A.diff(__A.snap(), only); if (d.max > 0) bad.push(`базовый слой скрыт, а стопка видна: до ${d.max} уровней, ${d.bad} пикс.`);
+        if (seen(C) || seen(T)) bad.push('seen() считает стопку видимой');
+        if (!document.querySelector('#layers .ly.clipped.hid')) bad.push('в панели слоёв обтравленные строки не притушены');
+        // «Объединённый» (Ctrl+Alt+Shift+E) — то же, что на экране
+        stampVisible(); d = __A.diff(ctx2(AL().canvas).getImageData(0, 0, w, h).data, only); if (d.max > 2) bad.push(`«Объединить видимые на новый слой» взял скрытую стопку: до ${d.max}`); undo();
+        P.visible = true; layersChanged(); d = __A.diff(__A.snap(), on); if (d.max > 0) bad.push(`слой включили до PSD — картинка не та: до ${d.max}`); P.visible = false; layersChanged();
+        // PSD: и скрытость, и обтравка доезжают
+        const buf = psdBuffer(); await openPsd(new File([buf], 'обтравка.psd')); document.querySelectorAll('.scrim').forEach(x => x.remove());
+        const C2 = doc.layers.find(x => isAdj(x)), P2 = doc.layers.find(x => x.name === 'Персонаж');
+        if (!C2 || !C2.clip || !P2 || P2.visible || clipBase(C2) !== P2) bad.push('после PSD обтравка или скрытость потерялась');
+        d = __A.diff(__A.snap(), only, 2); if (d.share > 0.002) bad.push(`после PSD стопка видна: до ${d.max}`);
+        // «Слить видимые»: картинка та же, скрытый слой и его стопка не тронуты и стопка не прилипла к слитому
+        mergeVisible(); d = __A.diff(__A.snap(), only, 2); if (d.share > 0.002) bad.push(`«Слить видимые» изменило картинку: до ${d.max}`);
+        const P3 = doc.layers.find(x => x.name === 'Персонаж'), C3 = doc.layers.find(x => isAdj(x));
+        if (!P3 || !C3 || clipBase(C3) !== P3) bad.push('«Слить видимые» оторвало стопку от скрытого слоя');
+        if (doc.layers.filter(x => !isGroup(x)).length !== 4) bad.push('«Слить видимые»: ждали 4 слоя (слитый + персонаж + кривые + тень), а их ' + doc.layers.length);
+        // включили обратно — всё как было
+        P3.visible = true; adjChanged(C3); layersChanged(); d = __A.diff(__A.snap(), on, 2); if (d.share > 0.002) bad.push(`слой включили — картинка не та: до ${d.max}`);
+        return bad; }, [W, H]);
+      check(!res.length, res.join(' ‖ '));
+  }},
   { name: 'Фильтры на видеокарте (№218): Гаусс, Резкость, Софт-фокус (с выделением и без) и общее размытие — картинка как на процессоре, ±1 уровень', run: async page => {
       const res = await page.evaluate(async () => { const bad = [];
         if (!fglGet()) return ['WebGL2 с float-текстурами недоступна — видеокарта не проверена'];

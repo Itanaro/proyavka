@@ -578,7 +578,7 @@ function layersChanged(){ structVer++; try{ maskColorSync(); }catch(e){} try{ if
     const list=$('#lyList'); list.textContent='';
     for (let i=doc.layers.length-1;i>=0;i--){
       const L=doc.layers[i]; let hidden=false; for(let p=L.parent;p;p=p.parent) if(p.collapsed) hidden=true; if (hidden) continue;
-      const row=document.createElement('div'); row.className='ly'+(i===doc.active?' act':'')+(i!==doc.active && doc.pick && doc.pick.size>1 && doc.pick.has(L)?' pick':'')+(L.parent&&!shown(L.parent)?' hid':'')+(L.clip?' clipped':'');
+      const row=document.createElement('div'); row.className='ly'+(i===doc.active?' act':'')+(i!==doc.active && doc.pick && doc.pick.size>1 && doc.pick.has(L)?' pick':'')+((L.parent&&!shown(L.parent)) || (L.visible && L.clip && !seen(L))?' hid':'')+(L.clip?' clipped':'');
       row.style.marginLeft=(depthOf(L)*16)+'px';
       row.dataset.clip = L.clip ? 'off' : clipBase(L) ? 'on' : ''; // №173: what Alt+click does here (cursor)
       const clArr = L.clip ? (()=>{ const a=document.createElement('i'); a.className='clarr'; a.innerHTML=CLIP_ARR; a.title='Обтравлен по слою ниже — Alt+клик снимает'; return a; })() : null;

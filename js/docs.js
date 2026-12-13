@@ -721,7 +721,7 @@ function deliverChecks(){
   else if (chr && bg) add('ok','Персонажи и фон раздельно','«'+chr.name+'» и «'+bg.name+'»');
   else add('warn','Персонажи / фон не подписаны', 'Не нашла по именам слой персонажей и слой фона. Назови их, например «Персонажи» и «Фон» (двойной клик по слою)');
   // 4. corrections: since 25.10 the leads want no correction folder — it is merged into the background and the characters before delivery
-  const adjOn=adj.filter(L=>shown(L)), adjOff=adj.length-adjOn.length; // №126: a layer in a hidden folder is hidden too
+  const adjOn=adj.filter(L=>seen(L)), adjOff=adj.length-adjOn.length; // №126: a layer in a hidden folder is hidden too
   if (adjOn.length) add('warn','Коррекция не впечатана: '+adjOn.length, 'Папку с коррекцией не сдаём — примени её к фону и к персонажам («Слить вниз» на корр. слое). '+adjOn.slice(0,4).map(L=>'«'+L.name+'»').join(', ')+(adjOn.length>4?' и ещё '+(adjOn.length-4):''));
   else if (adjOff) add('warn','Скрытая коррекция уйдёт в PSD: '+adjOff, 'На PNG не влияет, но папку коррекции не сдаём — удали скрытые корр. слои, если они не нужны');
   else add('ok','Коррекция впечатана','');

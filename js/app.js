@@ -1282,16 +1282,17 @@ function selCutToLayer(){ // Ctrl+Shift+J: the selected part moves to a new laye
   const ins=()=>{ doc.layers.splice(idx,0,L); doc.active=idx; doc.editMask=false; }, rem=()=>{ doc.layers.splice(doc.layers.indexOf(L),1); doc.active=prevActive; };
   ins(); pushHist(compound(e1,{undo:rem, redo:ins, bytes:doc.w*doc.h*4})); src.dirty=true; thumbSoon(src); layersChanged(); requestRender(); toast('Вырезано на новый слой',1200); }
 function mergeVisible(){ // Ctrl+Shift+E (Photoshop «Merge Visible»): every visible layer becomes one; hidden layers stay as they were
-  const vis=doc.layers.filter(x=>!isGroup(x) && shown(x)), px=vis.filter(x=>x.kind!=='adj');
+  const vis=doc.layers.filter(x=>!isGroup(x) && seen(x)), px=vis.filter(x=>x.kind!=='adj');
   if (vis.length<2 || !px.length){ toast(px.length ? 'Видимых слоёв меньше двух — сливать нечего' : 'Среди видимых нет обычного слоя — коррекцию некуда впечатать',2200); return; } // №207: one picture + its correction is enough
-  const a=AL(), nameL = !isGroup(a) && a.kind!=='adj' && shown(a) ? a : px[px.length-1], topIdx=doc.layers.indexOf(vis[vis.length-1]);
+  const a=AL(), nameL = !isGroup(a) && a.kind!=='adj' && seen(a) ? a : px[px.length-1], topIdx=doc.layers.indexOf(vis[vis.length-1]);
   const M=newLayer(nameL.name); M.ctx.drawImage(compositeRegion({x:0,y:0,w:doc.w,h:doc.h}, doc.w, doc.h),0,0);
-  const n=vis.length, kept=doc.layers.filter(x=>!isGroup(x) && !shown(x)).length;
+  const n=vis.length, kept=doc.layers.filter(x=>!isGroup(x) && !seen(x)).length;
   structEdit(()=>{ const gone=new Set(vis);
     // a group goes when nothing of it is left
     for (const g of doc.layers.filter(isGroup).reverse()) if (shown(g) && !doc.layers.some(x=>x!==g && !gone.has(x) && isDesc(x,g))) gone.add(g);
     const rest=[]; let at=0; doc.layers.forEach((x,i)=>{ if (gone.has(x)) return; rest.push(x); if (i<topIdx) at=rest.length; });
     while (at>0 && at<rest.length && rest[at-1].parent) at++; // the merged layer sits at the top level: step past an unfinished group block
+    while (at<rest.length && rest[at].clip && !rest[at].parent) at++; // №244: a layer left clipped to a hidden base must keep that base, not get the merged one
     M.parent=null; rest.splice(at,0,M); doc.layers=rest; doc.active=doc.layers.indexOf(M); doc.pick=null; doc._solo=null; },
     'Слито видимых: '+n+' '+plurN(n,'слой','слоя','слоёв')+(kept>0?' · скрытые не тронуты':''));
 }
