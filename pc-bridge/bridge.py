@@ -797,6 +797,28 @@ def prefs_api(name, method, body):  # 12.12: one JSON per name; the newer write 
             p('prefs:', e); return 500, {'error': str(e)}
     return 200, cur
 
+GENLOG_DIR = os.path.join(HERE, 'genlog')
+GENLOG_LOCK = __import__('threading').Lock()
+def genlog_api(kind, body, who):  # 13.12 №236: журнал гензаливки — каждый прогон и что с ним стало, только на этом ПК (кадры под NDA)
+    if kind not in ('start', 'run', 'end', 'check'): return 404, {'error': 'нет такого'}
+    j = json.loads(body.decode('utf-8') or '{}'); sid = str(j.get('id') or '')
+    if not _re.fullmatch(r'\d{8}-\d{6}-[0-9a-z]{1,8}', sid): return 400, {'error': 'bad id'}
+    files = j.pop('files', None) or {}
+    d = os.path.join(GENLOG_DIR, sid[:4] + '-' + sid[4:6], sid); os.makedirs(d, exist_ok=True); saved = []
+    for name, url in files.items():
+        if not _re.fullmatch(r'[a-z0-9_-]{1,40}\.(jpg|png)', name or '') or not isinstance(url, str) or ',' not in url: continue
+        try:
+            with open(os.path.join(d, name), 'wb') as fh: fh.write(__import__('base64').b64decode(url.split(',', 1)[1]))
+            saved.append(name)
+        except Exception as e: p('genlog file:', e)
+    rec = {'kind': kind, 'at': time.strftime('%Y-%m-%d %H:%M:%S'), 'from': who, **j}
+    if saved: rec['files'] = saved
+    line = json.dumps(rec, ensure_ascii=False) + '\n'
+    with GENLOG_LOCK:
+        with open(os.path.join(d, 'events.jsonl'), 'a', encoding='utf-8') as fh: fh.write(line)
+        with open(os.path.join(GENLOG_DIR, 'журнал.jsonl'), 'a', encoding='utf-8') as fh: fh.write(line)
+    return 200, {'ok': True}
+
 PULT_ACT = {('sd', '1'): '/api/on', ('sd', '0'): '/api/off', ('ps', '1'): '/api/ps/on', ('ps', '0'): '/api/ps/off',
             ('ideo', '1'): '/api/ideo/on', ('ideo', '0'): '/api/ideo/off'}
 def pult_call(path, post=False, timeout=4):
@@ -1040,7 +1062,7 @@ class H(BaseHTTPRequestHandler):
             return self.reply(403, json.dumps({'error': 'нужен адрес с ключом моста'}, ensure_ascii=False).encode())
         path = self.path[len(PREFIX):]
         if path == '/bridge/ping':
-            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 3, 'lama': direct_state('lama'), 'psfill': _psf_alive(), 'pult': 1, 'presence': 1, 'prefs': 1}, ensure_ascii=False).encode())
+            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 3, 'lama': direct_state('lama'), 'psfill': _psf_alive(), 'pult': 1, 'presence': 1, 'prefs': 1, 'genlog': 1}, ensure_ascii=False).encode())
         if path == '/proyavka/note':  # 03.12: Проявка сообщает о сбое видеочасти — в журнал вместе с видеопамятью
             n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(min(n, 4000)) if n else b''
             try:
@@ -1085,6 +1107,14 @@ class H(BaseHTTPRequestHandler):
                 else: code, r = 404, {'error': 'нет такого'}
             except Exception as e:
                 p('Ideogram — ошибка:', e); code, r = 500, {'error': str(e)}
+            return self.reply(code, json.dumps(r, ensure_ascii=False).encode())
+        if path.startswith('/genlog/'):  # 13.12 №236: журнал гензаливки (см. GENLOG_DIR)
+            n = int(self.headers.get('Content-Length') or 0)
+            if n > 60000000: return self.reply(413, b'{"error":"too big"}')
+            body = self.rfile.read(n) if n else b''
+            who = 'этот ПК' if self.client_address[0] in ('127.0.0.1', '::1') else 'iPad'
+            try: code, r = genlog_api(urllib.parse.urlsplit(path).path[len('/genlog/'):], body, who)
+            except Exception as e: p('Журнал гензаливки — ошибка:', e); code, r = 500, {'error': str(e)}
             return self.reply(code, json.dumps(r, ensure_ascii=False).encode())
         if path.startswith('/prefs/'):  # 12.12: общие настройки Проявки для айпада и ПК (пресеты Софт-фокуса)
             n = int(self.headers.get('Content-Length') or 0)

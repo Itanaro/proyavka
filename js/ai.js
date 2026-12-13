@@ -337,6 +337,9 @@ function genMore(btn){
     c.id='genCmp'; c.innerHTML='<span>'+(con?'✓ ':'')+'Сравнить модели</span><small></small>';
     c.lastChild.textContent='одно нажатие — сразу 4: вписать — '+cmpModels('x').map(cmpName).join(', ')+'; убрать — '+cmpModels('').map(cmpName).join(', ');
     c.onclick=()=>{ genCfg.fillCompare=!con; genSave(); m.hidden=true; toast(genCfg.fillCompare?'Сравнение включено: каждое нажатие — 4 модели, подпись у счётчика':'Сравнение выключено: одна модель на нажатие',2600); }; m.append(c); }
+  { const t=document.createElement('button'), on=glWanted(); t.id='genLog'; // №236
+    t.innerHTML='<span>'+(on?'✓ ':'')+'Журнал гензаливки</span><small>'+(on?(BR.genlog|0?'пишется на ПК: промпт, кусок, варианты, что выбрала':'включён, но мост на ПК его пока не знает'):'выключен — прогоны не записываются')+'</small>';
+    t.onclick=()=>{ try{ localStorage.setItem('kadr.genlog', on?'0':'1'); }catch(_){} m.hidden=true; toast(on?'Журнал гензаливки выключен':'Журнал гензаливки включён — всё пишется только на ПК',2400); }; m.append(t); }
   const b=document.createElement('button'); b.innerHTML='<span>Настройки генерации…</span><small>модели, ключ</small>'; b.onclick=()=>{ m.hidden=true; genSettings(); }; m.append(b);
   closePops('lyCtx'); m.hidden=false; const r=btn.getBoundingClientRect(), mr=m.getBoundingClientRect();
   m.style.left=Math.max(8,Math.min(r.right-mr.width, innerWidth-mr.width-8))+'px'; m.style.top=(r.bottom+mr.height+8>innerHeight ? Math.max(8,r.top-mr.height-6) : r.bottom+6)+'px';
@@ -483,14 +486,18 @@ function genSoftMask(P, words){
     sd.data[4*i]=sd.data[4*i+1]=sd.data[4*i+2]=255; sd.data[4*i+3]=Math.round(a*255); }
   tx.clearRect(0,0,w,h); tx.putImageData(sd,0,0);
   const m=mk(doc.w,doc.h), mx=ctx2(m); mx.imageSmoothingQuality='high'; mx.drawImage(t, r.x, r.y, r.w, r.h); return m; }
-async function genGo(){
+async function genGo(){ // №236 the journal wraps every run: what was asked, what came back, how long it took
+  const g=gen; if (!g || g.busy || g.backend==='sd') return genGoRun();
+  const t0=Date.now(), from=g.variants.length; g.lastErr=null; g.lastCost=0;
+  try{ await genGoRun(); } finally{ try{ glRun(g, from, t0); }catch(e){ console.warn('genlog', e); } } }
+async function genGoRun(){
   const g=gen; if (!g || g.busy) return; if (g.backend==='sd') return sdGo(); g.editing=false;
   if (!genReady()){ genSettings(); return; }
   if (!g.prep && !sel){ toast('Выделение пропало — выдели заново'); return; }
   g.cancelled=false;
   g.from=g.variants.length; g.expect = genCfg.fillPS ? 3 : genCloud() ? (cmpOn() ? cmpModels(String(g.prompt||'').trim()).length : 1) : 3; // №189 placeholders on the card
   try{
-    if (!g.prep){ g.prep=genPrep(); g.selMask=mk(doc.w,doc.h); ctx2(g.selMask).drawImage(sel.mask,0,0); }
+    if (!g.prep){ g.prep=genPrep(); g.selMask=mk(doc.w,doc.h); ctx2(g.selMask).drawImage(sel.mask,0,0); try{ glStart(g, g.prep); }catch(e){ console.warn('genlog', e); } }
     const P=g.prep;
     if (genCfg.fillPS) return await psFill(g, P);
     if (genCloud()){
@@ -538,7 +545,7 @@ async function genGo(){
       const c=mk(P.r.w,P.r.h), x=ctx2(c); x.imageSmoothingQuality='high'; x.drawImage(bm,0,0,P.r.w,P.r.h); bm.close&&bm.close();
       g.variants.push(c); if (g.idx<0 || i===0) genPick(g.variants.length-1, true); }
     g.busy=null; genBuild(); toast('Готово — выбери вариант',1500);
-  }catch(e){ console.error(e); g.busy=null; genBuild(); if (e.message!=='cancel') toast('Генерация не удалась: '+e.message, 5000); else toast('Остановлено',1200); }
+  }catch(e){ console.error(e); g.lastErr=e.message||String(e); g.busy=null; genBuild(); if (e.message!=='cancel') toast('Генерация не удалась: '+e.message, 5000); else toast('Остановлено',1200); }
 }
 /* №187 «Через Фотошоп»: родная генеративная заливка Фотошопа на ПК. Кусок кадра в полном размере + выделение уходят в мост,
    плагин «Заливка для Проявки» в открытом Фотошопе делает Generative Fill (модель — как в её последней ручной заливке)
@@ -588,6 +595,60 @@ async function psFillToggle(){
   try{ const s=await (await sdFetch('/psfill/ping',{},8000)).json(); toast(s.ps ? 'Фотошоп на связи — заливка пойдёт через него' : 'Мост на связи, а Фотошопа нет: открой Фотошоп (плагин «Заливка для Проявки» запустится сам)', s.ps?2600:6000); }
   catch(e){ toast('Мост на ПК не отвечает: '+psErr(e),5000); }
 }
+/* ============ №236 Журнал гензаливки ============
+   Каждый прогон гензаливки (Фотошоп на ПК или облако) пишется на ПК, в папку моста `genlog/` — ничего в облако:
+   кадр целиком (маленький), кусок вокруг выделения, выделение, промпт, все варианты, время; потом — какие она листала,
+   какой оставила, и что стало со слоем через 1, 10 и 40 минут и при «Сдать кат» (на месте / скрыт / маска или пиксели
+   подправлены / пропал / слит) + как выглядит это место в итоге. Всё в фоне, по очереди, ошибки молча: заливку не тормозит.
+   Выключается в «⋯» заливки. Сводку и обзор строит `genlog_report.py` на ПК. */
+const GL={q:Promise.resolve(), watch:[], n:0};
+function glWanted(){ try{ return localStorage.getItem('kadr.genlog')!=='0'; }catch(_){ return true; } }
+function glOn(){ return glWanted() && typeof sdBase==='function' && !!sdBase() && (BR.genlog|0)>0; }
+function glStamp(t){ const d=new Date(t||Date.now()), z=n=>String(n).padStart(2,'0'); return d.getFullYear()+z(d.getMonth()+1)+z(d.getDate())+'-'+z(d.getHours())+z(d.getMinutes())+z(d.getSeconds()); }
+function glShrink(c, max){ const k=Math.min(1, max/Math.max(c.width,c.height)); if (k>=1) return c;
+  const t=mk(Math.max(1,Math.round(c.width*k)), Math.max(1,Math.round(c.height*k))), x=ctx2(t); x.imageSmoothingQuality='high'; x.drawImage(c,0,0,t.width,t.height); return t; }
+function glFile(c, type, max){ return new Promise(res=>{ try{ const s=glShrink(c, max||1280);
+  let src=s; if (type==='image/jpeg'){ src=mk(s.width,s.height); const x=ctx2(src); x.fillStyle='#fff'; x.fillRect(0,0,s.width,s.height); x.drawImage(s,0,0); }
+  src.toBlob(b=>{ if (!b) return res(null); const f=new FileReader(); f.onload=()=>res(f.result); f.onerror=()=>res(null); f.readAsDataURL(b); }, type, 0.9); }catch(e){ res(null); } }); }
+function glSend(kind, rec, files){ if (!glOn()) return; // one at a time, behind everything else; a lost record is not worth a toast
+  GL.q=GL.q.then(async()=>{ const f={}; for (const [n,p] of Object.entries(files||{})){ const d=await p; if (d) f[n]=d; }
+    await sdFetch('/genlog/'+kind,{method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...rec, files:f})},60000); }).catch(e=>console.warn('genlog', e && e.message)); }
+function glStart(g, P){ if (g.log || !glOn()) return;
+  g.log={id:glStamp()+'-'+Math.random().toString(36).slice(2,6), t0:Date.now(), runs:0, picks:[]};
+  const b=sel && sel.box && sel.box.w ? sel.box : P.r, fr=glShrink(compositeRegion({x:0,y:0,w:doc.w,h:doc.h}, Math.round(doc.w*Math.min(1,768/Math.max(doc.w,doc.h))), Math.round(doc.h*Math.min(1,768/Math.max(doc.w,doc.h)))), 768);
+  let cover=0; try{ const s=glShrink(P.selC, 128), d=ctx2(s,{willReadFrequently:true}).getImageData(0,0,s.width,s.height).data; let k=0; for (let i=3;i<d.length;i+=4) k+=d[i]; cover=k/(255*s.width*s.height); }catch(_){}
+  glSend('start', {id:g.log.id, doc:String(doc.name||''), docW:doc.w, docH:doc.h, rect:[P.r.x,P.r.y,P.r.w,P.r.h], sel:[b.x,b.y,b.w,b.h], selFill:+cover.toFixed(3),
+      layers:doc.layers.length, active:(doc.layers[doc.active]||{}).name||'', who:IS_DESK?'ПК':'iPad'},
+    {'frame.jpg':glFile(fr,'image/jpeg',768), 'src.jpg':glFile(P.orig||P.img,'image/jpeg'), 'mask.png':glFile(P.selC||P.mask,'image/png')}); }
+function glRun(g, from, t0){ if (!g || !g.prep) return; glStart(g, g.prep); if (!g.log) return;
+  const n=g.variants.length-from; if (!n && !g.lastErr && !g.cancelled) return;
+  const r=++g.log.runs, files={}, models=[];
+  for (let i=from;i<g.variants.length;i++){ files['r'+r+'-v'+(i+1)+'.jpg']=glFile(g.variants[i],'image/jpeg'); models.push((g.vModel&&g.vModel[i])||null); }
+  glSend('run', {id:g.log.id, run:r, prompt:String(g.prompt||''), words:genWords(g), engine:genCfg.fillPS?'Фотошоп':(genCfg.provider||'cloud'), models, cost:+(g.lastCost||0).toFixed(4),
+    first:from+1, count:n, sec:+((Date.now()-t0)/1000).toFixed(1), error:g.cancelled&&!n?'остановлено':(g.lastErr||null)}, files); }
+const glSmall=(c, w)=>{ const h=Math.max(1,Math.round(c.height*w/c.width)), t=mk(w,h), x=ctx2(t,{willReadFrequently:true}); x.drawImage(c,0,0,w,h); return x.getImageData(0,0,w,h).data; };
+function glEnd(g, how){ if (!g || !g.log) return; const L=g.layer, i=g.idx, P=g.prep;
+  glSend('end', {id:g.log.id, how, pick:how==='keep' ? i+1 : null, of:g.variants.length, runs:g.log.runs, picks:g.log.picks.map(([v,t])=>[v+1, +(t/1000).toFixed(1)]),
+    sec:+((Date.now()-g.log.t0)/1000).toFixed(1), layer:L&&L.name||null});
+  if (how!=='keep' || !L || !P || !g.variants[i]) return;
+  const W=Math.min(160, P.r.w), sm=g.selMask;
+  const w={id:g.log.id, doc, L, r:P.r, W, v:glSmall(g.variants[i], W), sel:(()=>{ const t=mk(P.r.w,P.r.h); ctx2(t).drawImage(sm,P.r.x,P.r.y,P.r.w,P.r.h,0,0,P.r.w,P.r.h); return glSmall(t,W); })(),
+    px:glLayerSmall(L, P.r, W), mk:L.mask ? glLayerSmall(L.mask, P.r, W) : null, t0:Date.now(), done:0};
+  GL.watch.push(w); for (const m of [1,10,40]) setTimeout(()=>glCheck(w, m+' мин', m===40), m*60000); }
+function glLayerSmall(L, r, W){ const t=mk(r.w,r.h); ctx2(t).drawImage(L.canvas, r.x,r.y,r.w,r.h, 0,0,r.w,r.h); return glSmall(t, W); }
+function glDiff(a, b, selA){ if (!a || !b || a.length!==b.length) return null; let d=0, k=0; for (let i=0;i<a.length;i+=4){ const s=selA ? selA[i+3]/255 : 1; if (s<0.5) continue; d+=(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])+Math.abs(a[i+3]-b[i+3]))/4; k++; } return k ? d/k/255 : 0; }
+function glCheck(w, when, last){ if (w.done) return; if (last) w.done=1; if (last) GL.watch=GL.watch.filter(x=>x!==w);
+  try{ const L=w.L, here=w.doc.layers.includes(L), same=w.doc===doc; // a merged or flattened layer is gone, but its picture may still be there — «match» tells
+    const rec={id:w.id, when, min:+((Date.now()-w.t0)/60000).toFixed(1), layer:here};
+    if (here){ rec.visible=L.visible!==false; rec.opacity=+(L.opacity!=null?L.opacity:1).toFixed(2); rec.blend=L.blend||'normal'; rec.name=L.name;
+      rec.pixEdit=+(glDiff(w.px, glLayerSmall(L, w.r, w.W))||0).toFixed(3); rec.maskEdit=L.mask&&w.mk ? +(glDiff(w.mk, glLayerSmall(L.mask, w.r, w.W))||0).toFixed(3) : (L.mask?null:'маску удалила'); }
+    const files={};
+    if (same){ const f=compositeRegion(w.r, w.r.w, w.r.h); rec.match=+(1-(glDiff(w.v, glSmall(f, w.W), w.sel)||0)).toFixed(3);
+      if (last || when==='сдан') files['final.jpg']=glFile(f,'image/jpeg'); }
+    else rec.otherDoc=true;
+    glSend('check', rec, files); }catch(e){ console.warn('genlog check', e); } }
+function glDelivered(){ for (const w of GL.watch.slice()) if (w.doc===doc) glCheck(w, 'сдан', false); } // «Сдать кат»: how the place looks in the delivered frame
+
 /* №220 «delete», «remove», «убрать»… typed in the line is a wish to remove, not a thing to paint: the models (Photoshop's too) took it as
    a prompt and drew a faded copy of the object back, and the words made the mask fade 3 % inside the selection — the old object showed
    through at the edge. Such words go as an empty prompt, exactly like Photoshop's own removal. */
@@ -608,10 +669,10 @@ function genPick(i, quiet){
     insertLayer(L, doc.active+1); g.layer=L; g.entry=undoStack[undoStack.length-1]; }
   const L=g.layer;
   if (want && g.maskSrc!==want && L.mask){ L.mask.ctx.clearRect(0,0,doc.w,doc.h); L.mask.ctx.drawImage(want,0,0); g.maskSrc=want; } if (L.name!==gname()){ L.name=gname(); layersChanged(); } L.ctx.clearRect(0,0,doc.w,doc.h); L.ctx.drawImage(c,P.r.x,P.r.y); L.dirty=true; thumbSoon(L); markDirty(); requestRender();
-  if (!quiet) genBuild();
+  if (!quiet){ genBuild(); if (g.log) g.log.picks.push([i, Date.now()-g.log.t0]); }
 }
-function genDone(quiet){ const g=gen; gen=null; $('#genbar').hidden=true; updateSelBar(); if (g && g.layer){ layersChanged(); if (!quiet) toast('Генерация легла слоем с маской — край можно докрасить',2200); } }
-function genCancel(){ const g=gen; gen=null; $('#genbar').hidden=true; if (g){ g.cancelled=true; genAbort(g); }
+function genDone(quiet){ const g=gen; gen=null; $('#genbar').hidden=true; updateSelBar(); try{ glEnd(g, g && g.layer && doc.layers.includes(g.layer) ? 'keep' : 'cancel'); }catch(e){ console.warn('genlog', e); } if (g && g.layer){ layersChanged(); if (!quiet) toast('Генерация легла слоем с маской — край можно докрасить',2200); } }
+function genCancel(){ const g=gen; gen=null; $('#genbar').hidden=true; if (g){ g.cancelled=true; genAbort(g); try{ glEnd(g, 'cancel'); }catch(e){ console.warn('genlog', e); } }
   if (g && g.layer && doc.layers.includes(g.layer)){ // №159: painted meanwhile — the last step is hers, so only the fill layer goes (like aiCancel)
     if (undoStack[undoStack.length-1]===g.entry) undo();
     else { const k=undoStack.indexOf(g.entry); if (k>=0){ undoStack.splice(k,1); histBytes-=g.entry.bytes||0; }
@@ -1099,7 +1160,7 @@ async function bridgePick(force){
   if (BR.busy) return BR.busy; if (!force && Date.now()-BR.at<20000) return BR.base;
   BR.busy=(async()=>{ const cand=[BR.local, clean(genCfg.sdUrl), clean(genCfg.sdRemote)].filter((u,i,a)=>u && a.indexOf(u)===i); let got='';
     for (const u of cand){ try{ const ctl=new AbortController(), T=setTimeout(()=>ctl.abort(),2500); const j=await (await fetch(u+'/bridge/ping',{signal:ctl.signal, cache:'no-store'})).json(); clearTimeout(T);
-        if (j && j.ok){ got=u; BR.cats=j.cats|0; BR.pult=j.pult|0; BR.pres=j.presence|0; BR.prefs=j.prefs|0; if (j.remote && clean(j.remote)!==clean(genCfg.sdRemote)){ genCfg.sdRemote=clean(j.remote); genSave(); toast('Запомнила адрес компьютера для связи из любой сети (Tailscale)',3000); } break; } }catch(e){} }
+        if (j && j.ok){ got=u; BR.cats=j.cats|0; BR.pult=j.pult|0; BR.pres=j.presence|0; BR.prefs=j.prefs|0; BR.genlog=j.genlog|0; if (j.remote && clean(j.remote)!==clean(genCfg.sdRemote)){ genCfg.sdRemote=clean(j.remote); genSave(); toast('Запомнила адрес компьютера для связи из любой сети (Tailscale)',3000); } break; } }catch(e){} }
     if (got!==BR.base){ const prev=BR.base; BR.base=got; if (got && prev!==undefined && BR.at) toast(got===clean(genCfg.sdRemote) && got!==clean(genCfg.sdUrl) ? 'Компьютер на связи через Tailscale' : 'Компьютер на связи по домашней сети',1800); if (typeof CLOUD!=='undefined') CLOUD.via=null; if (typeof PC!=='undefined'){ PC.alive=null; PC.failAt=0; } }
     BR.at=Date.now(); BR.busy=null; try{ catsStatusPaint(); }catch(_){} return got; })();
   return BR.busy; }

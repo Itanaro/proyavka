@@ -768,6 +768,7 @@ async function deliverGo(name, zip){ // zip (№131, iPad): both files in one .z
   let files;
   try{ const SZ=safeLayer(), at=SZ?doc.layers.indexOf(SZ):-1; let buf, flat; // the safe-zone marking stays out of the delivered files
     if (SZ) doc.layers.splice(at,1);
+    try{ if (typeof glDelivered==='function') glDelivered(); }catch(_){} // №236 the genfill journal: how each kept fill looks in the delivered frame (no safe-zone marks)
     try{ buf=psdBuffer(); flat=flatten(doc.w*4===doc.h*3 ? DELIVER_PNG_W/doc.w : 0.5); } finally{ if (SZ) doc.layers.splice(at,0,SZ); }
     const psd=new Blob([buf],{type:'image/vnd.adobe.photoshop'}), png=await blobSrgb(await toBlob(flat,'image/png'));
     files=[[name+'.psd',psd],[name+'.png',png]];

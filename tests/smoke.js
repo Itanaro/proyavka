@@ -596,6 +596,36 @@ const steps = [
       await page.evaluate(() => { genCfg.fillPS = false; genCfg.sdUrl = ''; genSave(); genCancel(); deselect(); });
   }},
 
+  { name: 'Журнал гензаливки: прогон, варианты, выбор и судьба слоя пишутся в мост (№236)', run: async page => {
+      await page.request.post(STUB + '/_reset'); await page.request.post(STUB + '/_psfill1');
+      await page.evaluate(stub => { genCfg.sdUrl = stub + '/k/test'; genCfg.fillPS = true; genSave(); BR.base = null; BR.at = 0; BR.busy = null; doc.active = 0; layersChanged(); setTool('rect'); }, STUB);
+      await page.evaluate(() => bridgePick(true));
+      check(await page.evaluate(() => BR.genlog === 1 && glOn()), 'мост не сообщил про журнал (genlog) или журнал выключен: ' + JSON.stringify(await page.evaluate(() => [BR.genlog, BR.base, glWanted(), sdBase()])));
+      await penDrag(page, [[400, 500], [700, 820]]);
+      await page.evaluate(() => document.querySelector('#selbar [data-sel=gen]').click());
+      await page.evaluate(() => { gen.editing = true; gen.prompt = 'remove the vase'; genGo(); });
+      await until(page, () => gen && !gen.busy && gen.variants.length === 2, null, 20000, 'два варианта из Фотошопа');
+      const gid = await page.evaluate(() => gen.log && gen.log.id);
+      check(!!gid, 'у заливки нет записи в журнале');
+      await page.evaluate(() => { genPick(1); genDone(); });
+      await until(page, () => GL.watch.length > 0, null, 3000, 'слой под наблюдением');
+      await page.evaluate(() => { const w = GL.watch[GL.watch.length - 1], L = w.L; L.mask.ctx.clearRect(w.r.x, w.r.y, w.r.w / 2, w.r.h); glCheck(w, 'тест', true); return GL.q; });
+      const J = await (await page.request.get(STUB + '/_genlog')).json(), id = gid, L = J.lines.filter(r => r.id === id), k = x => L.filter(r => r.kind === x);
+      check(k('start').length === 1 && k('start')[0].sel && k('start')[0].docW > 0, 'нет записи о начале заливки: ' + JSON.stringify(L).slice(0, 300));
+      const run = k('run')[0] || {};
+      check(run.prompt === 'remove the vase' && run.words === '' && run.engine === 'Фотошоп' && run.count === 2, 'прогон записан не так: ' + JSON.stringify(run));
+      const end = k('end')[0] || {};
+      check(end.how === 'keep' && end.pick === 2 && end.of === 2 && end.picks.length === 1, 'выбор записан не так: ' + JSON.stringify(end));
+      const ch = k('check')[0] || {};
+      check(ch.layer === true && ch.maskEdit > 0.1 && ch.pixEdit === 0 && ch.match < 0.99, 'проверка слоя не заметила правку маски: ' + JSON.stringify(ch));
+      check(['frame.jpg', 'src.jpg', 'mask.png', 'r1-v1.jpg', 'r1-v2.jpg', 'final.jpg'].every(f => (J.files[id] || []).includes(f)), 'не все картинки легли в папку заливки: ' + JSON.stringify(J.files));
+      // off in «⋯» — nothing goes
+      await page.evaluate(() => { localStorage.setItem('kadr.genlog', '0'); });
+      check(await page.evaluate(() => !glOn()), 'выключатель журнала не работает');
+      await page.evaluate(() => { localStorage.removeItem('kadr.genlog'); genCfg.fillPS = false; genCfg.sdUrl = ''; genSave(); deselect(); });
+      await page.request.post(STUB + '/_psfill1');
+  }},
+
   { name: 'Ideogram на ПК: цвет кожи и своя правка уходят в мост, результат слоем сверху, с выделением — маской; Ctrl+Z убирает (№223)', run: async page => {
       await page.request.post(STUB + '/_reset'); await page.request.post(STUB + '/_ideo1');
       await page.evaluate(stub => { genCfg.sdUrl = stub + '/k/test'; BR.base = null; BR.at = Date.now(); deselect(); localStorage.removeItem('proyavka.ideogram'); ideo = null; window.__n0 = doc.layers.length; }, STUB);
