@@ -31,12 +31,13 @@ BRIDGE.HERE = tempfile.mkdtemp(prefix='pv-cats-'); open(os.path.join(BRIDGE.HERE
 BRIDGE.PREFS_DIR = os.path.join(BRIDGE.HERE, 'prefs')   # №230
 BRIDGE.GENLOG_DIR = os.path.join(BRIDGE.HERE, 'genlog')   # №236
 CATS = {'down': False}
+VRAM = {'used': 8000}   # №250: POST /_vram?used=N — how full the video card looks to the pult
 PULT = {'open': True, 'sd': 'on', 'ps': 'off', 'ideo': 'off'}   # 11.12: the Stable remote on the PC (sdpult) — the bridge's own pult code talks to this
 def _fake_pult(path, post=False, timeout=4):
     if not PULT['open']: return None
     m = {'/api/on': ('sd', 'on'), '/api/off': ('sd', 'off'), '/api/ps/on': ('ps', 'on'), '/api/ps/off': ('ps', 'off'), '/api/ideo/on': ('ideo', 'on'), '/api/ideo/off': ('ideo', 'off')}
     if post and path in m: k, v = m[path]; PULT[k] = v
-    return {'state': PULT['sd'], 'model': 'stub.safetensors', 'vram_used': 8000, 'vram_total': 24564, 'ps': {'state': PULT['ps']}, 'ideo': {'state': PULT['ideo']}}
+    return {'state': PULT['sd'], 'model': 'stub.safetensors', 'vram_used': VRAM['used'], 'vram_total': 24564, 'ps': {'state': PULT['ps']}, 'ideo': {'state': PULT['ideo']}}
 BRIDGE.pult_call = _fake_pult
 IDEO = {'on': True}
 def _fake_ideo(method, path, body=None, timeout=10):   # №223: the Ideogram server on the PC — the bridge's own job code talks to this
@@ -185,6 +186,7 @@ class H(BaseHTTPRequestHandler):
             PULT['open'] = self.path.endswith('1')
             if PULT['open']: PULT.update(sd='on', ps='off', ideo='off')   # /_pult1 — a fresh remote: Stable on, the rest off
             return self._send(200, {'ok': True})
+        if self.path.startswith('/_vram'): VRAM['used'] = int((urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('used') or ['8000'])[0]); return self._send(200, {'ok': True})
         if self.path.startswith('/_ideo'): IDEO['on'] = self.path.endswith('1'); return self._send(200, {'ok': True})
         if self.path.startswith('/_psfill'): PS['on'] = self.path.endswith('1'); BRIDGE.PSF['seen'] = 0; return self._send(200, {'ok': True})
         n = int(self.headers.get('Content-Length') or 0)

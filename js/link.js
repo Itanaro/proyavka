@@ -161,6 +161,25 @@ function lkPlace(o){ // тот же слой и тот же вид: масшта
     const x=c.querySelector('b'); if (x) x.onclick=e=>{ e.stopPropagation(); const f=LK.offer; if (f) LK.skip=(f.o.path||'local:'+f.o.name)+'@'+(f.o.mtime||0); lkOffer(null); }; } }
 setInterval(()=>{ if (document.visibilityState!=='visible') return; if (Date.now()>=LK.nextAt){ LK.nextAt=Date.now()+5000; lkTick(); } }, 1000);
 
+/* ---------- №250 сторож видеопамяти (14.12.2026, ПК-программа) ----------
+   Холсты открытых вкладок лежат в видеокарте. Когда она почти полна (Стейбл + Фотошоп для заливки + мост), фоновые вкладки,
+   которые не трогали минуту, сохраняются и отпускают видеопамять — как «припаркованные» на айпаде: вкладка остаётся на месте,
+   по щелчку открывается из сохранённого (без истории шагов). Текущий документ не трогаем. Работает и когда окно Проявки свёрнуто. */
+const VG={on:IS_ELECTRON, busy:false, FREE_MB:4096, IDLE:60000}; // on — только ПК-программа (тест включает руками)
+async function vramGuard(){
+  if (!VG.on || VG.busy || !pultOk() || !TABS.list.some(t=>t.doc && t!==TABS.cur)) return; VG.busy=true;
+  try{ const s=(PULT.st && Date.now()-PULT.at<15000) ? PULT.st : await pultLoad(); const v=s && s.vram;
+    if (!v || !v.total || v.total-v.used>=VG.FREE_MB) return;
+    const now=Date.now(), bg=TABS.list.filter(t=>t.doc && t!==TABS.cur && now-(t.used||0)>VG.IDLE).sort((a,b)=>(a.used||0)-(b.used||0));
+    let n=0, mb=0;
+    for (const t of bg){ const D=t.doc, m=tabMB(t); await tabsSaveBg(D); if (t.doc!==D || t===TABS.cur) continue; t.doc=null; t.st=null; t.parked=true; n++; mb+=m; }
+    if (!n) return; tabsRender();
+    const what=n===1?'фоновую вкладку':n<5?n+' фоновые вкладки':n+' фоновых вкладок';
+    try{ fetch(sdBase()+'/proyavka/note',{method:'POST', body:JSON.stringify({what:'видеокарта почти полна (свободно '+((v.total-v.used)/1024).toFixed(1)+' ГБ) — отпустила '+what+', ≈'+(mb/1024).toFixed(1)+' ГБ'}), keepalive:true}).catch(()=>{}); }catch(_){}
+    toast('Видеокарта почти полна — убрала из неё '+what+'. Всё сохранено: щёлкни вкладку — откроется (без истории шагов)',5000); }
+  catch(_){} finally{ VG.busy=false; } }
+setInterval(vramGuard, 20000);
+
 /* ---------- айпад: две круглые кнопки SD-ретуши внизу левой панели (11.12, её просьба) ---------- */
 { const go=x1=>e=>{ e.stopPropagation(); if (!doc){ toast('Сначала открой кат'); return; } if (!settle()) return; if (!sel){ toast('Сначала выдели, что прогнать через Стейбл',2200); return; } sdQuick(x1?{x1:true}:undefined); };
   const a=$('#bSdq2'), b=$('#bSdq1'); if (a) a.onclick=go(false); if (b) b.onclick=go(true); }

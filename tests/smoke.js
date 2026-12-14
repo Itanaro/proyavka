@@ -2355,6 +2355,40 @@ const steps = [
       await page.evaluate(async () => { const ids = ['tFresh', 'tOld', 'tWork']; await cleanRun(ids); }); // прибрать за тестом
   }},
 
+  { name: 'Сторож видеопамяти (№250): видеокарта почти полна — фоновая вкладка сохраняется и паркуется, текущая цела', run: async page => {
+      const r = await page.evaluate(async stub => {
+        const out = {}, B = stub + '/k/test', keep = [genCfg.sdUrl, BR.base, BR.at, BR.pult, VG.on, PULT.st, PULT.at], D0 = doc, nTabs = TABS.list.length, names0 = TABS.list.map(t => t.name).join('|');
+        try {
+          const pr0 = D0.pristine; D0.pristine = false;                  // иначе новая вкладка заменит нетронутый «Тест»
+          await fetch(stub + '/_pult1', { method: 'POST' }); await fetch(stub + '/_vram?used=23000', { method: 'POST' });
+          genCfg.sdUrl = B; BR.base = B; BR.at = Date.now(); BR.pult = 1; PULT.st = null; PULT.at = 0;
+          createDoc(300, 200, 'Фон-сторож'); const Dbg = doc; Dbg.pristine = false; const tBg = TABS.list.find(t => t.doc === Dbg); if (!tBg) throw new Error('нет вкладки: ' + JSON.stringify(TABS.list.map(t => [t.name, !!t.doc])) + ' cur=' + (TABS.cur && TABS.cur.name)); AL().ctx.fillRect(0, 0, 10, 10); AL().dirty = true;
+          createDoc(300, 200, 'Текущий-сторож'); const Dcur = doc, tCur = TABS.list.find(t => t.doc === Dcur);
+          await new Promise(r => setTimeout(r, 30));               // своя парковка вкладок (айпад: текущая + 2) — уже прошла
+          const was = { parked: !!tBg.parked, doc: tBg.doc };
+          tBg.used = Date.now() - 5 * 60000;                       // фоновую не трогали 5 минут
+          VG.on = false; await vramGuard(); out.offPc = !!tBg.parked === was.parked && tBg.doc === was.doc;   // не ПК-программа — ничего не делает
+          VG.on = true; await vramGuard();
+          out.parked = tBg.parked === true && !tBg.doc;
+          out.curSafe = TABS.cur === tCur && tCur.doc === Dcur && doc === Dcur && !tCur.parked;
+          out.toast = was.parked || !!$('#toast') && /Видеокарта почти полна/.test($('#toast').textContent); out.dbg = JSON.stringify({ st: PULT.st && PULT.st.vram, ok: pultOk(), n: TABS.list.map(t => [t.name, !!t.doc, t.parked, t === TABS.cur]) });
+          out.saved = (await libGet()).some(e => e.id === Dbg.id);
+          await tabSwitch(tBg); out.reopen = doc && doc.id === Dbg.id && doc.name === 'Фон-сторож';
+          // свободно много — не трогает
+          await fetch(stub + '/_vram?used=8000', { method: 'POST' }); PULT.st = null; PULT.at = 0;
+          const t2 = TABS.list.find(t => t.doc === Dcur); t2.used = Date.now() - 5 * 60000; await vramGuard(); out.roomy = !t2.parked && t2.doc === Dcur;
+          const t0 = TABS.list.find(t => t.doc === D0 || t.id === D0.id); if (t0 && TABS.cur !== t0) await tabSwitch(t0);
+          for (const id of [Dbg.id, Dcur.id]) { const t = TABS.list.find(t => t.id === id); if (t) await tabClose(t); }
+          D0.pristine = pr0;
+        } finally {
+          [genCfg.sdUrl, BR.base, BR.at, BR.pult, VG.on, PULT.st, PULT.at] = keep; await fetch(stub + '/_vram?used=8000', { method: 'POST' });
+          const t0 = TABS.list.find(t => t.doc === D0 || t.id === D0.id); if (t0 && TABS.cur !== t0) await tabSwitch(t0);
+          const t = $('#toast'); if (t) t.hidden = true; }
+        out.dbg += ' до: ' + names0 + ' после: ' + TABS.list.map(t => t.name).join('|'); out.tabsBack = TABS.list.length === nTabs && doc === D0;
+        return out; }, STUB);
+      for (const [k, v] of Object.entries(r)) if (k !== 'dbg') check(v, 'Сторож видеопамяти: не так — ' + k + ' ' + r.dbg);
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });

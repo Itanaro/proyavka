@@ -598,6 +598,8 @@ PREFIX = '/k/' + TOKEN
 # ---------- 03.12 видеопамять: кто сколько занял (журнал), простаивающие нейросети отдают память ----------
 VRAM = {'t': 0, 'used': 0, 'total': 0, 'apps': ''}
 IDLE_UNLOAD = 10 * 60  # нейросеть моста, которую не трогали 10 мин, выгружается (снова грузится за ~1 с)
+VRAM_TIGHT_MB = 4096   # 14.12: свободно меньше 4 ГБ — тесно (Стейблу нужен запас на генерацию)
+IDLE_TIGHT = 60        # …тогда своё отдаю через минуту простоя
 # 11.12: любой питон на видеокарте раньше подписывался «Stable/питон». Теперь по командной строке процесса — чей он (один раз на процесс).
 _PY_WHO = {}
 PY_KINDS = (('proyavka-bridge', 'мост (второй?)'), ('ideogram', 'Ideogram'), ('forge', 'Forge'), ('comfyui', 'ComfyUI'), ('sd-inpaint', 'Stable'), ('webui', 'Stable'), ('launch.py', 'Stable'), ('sdpult', 'пульт'))
@@ -655,11 +657,14 @@ def vram_watch():
             if fails == 1: p(time.strftime('%H:%M:%S'), 'видеопамять: nvidia-smi не ответил —', e)
         try:  # idle networks give their memory back
             now = time.time()
-            for nm in [n for n in list(_sessions) if now - _used.get(n, now) > IDLE_UNLOAD]:
+            # 14.12: видеокарта почти полна (Стейбл + Фотошоп для заливки + Проявка) — свои нейросети отдаю через минуту простоя, а не через 10
+            tight = bool(VRAM['total']) and VRAM['total'] - VRAM['used'] < VRAM_TIGHT_MB
+            idle = IDLE_TIGHT if tight else IDLE_UNLOAD; why = 'видеокарта почти полна' if tight else 'простаивала'
+            for nm in [n for n in list(_sessions) if now - _used.get(n, now) > idle]:
                 with _lock:
-                    if now - _used.get(nm, now) > IDLE_UNLOAD and nm in _sessions:
-                        del _sessions[nm]; __import__('gc').collect(); p(time.strftime('%H:%M:%S'), 'нейросеть', nm, 'выгружена — простаивала')
-            if _subj is not None and hasattr(_subj, 'unload_idle'): _subj.unload_idle(IDLE_UNLOAD, p)
+                    if now - _used.get(nm, now) > idle and nm in _sessions:
+                        del _sessions[nm]; __import__('gc').collect(); p(time.strftime('%H:%M:%S'), 'нейросеть', nm, 'выгружена —', why)
+            if _subj is not None and hasattr(_subj, 'unload_idle'): _subj.unload_idle(idle, p)
         except Exception as e: p('выгрузка нейросетей:', e)
         try:
             with PSF['cv']: _psf_gc()
