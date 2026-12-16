@@ -494,3 +494,4 @@ body.desk #rail #bSdq2{margin-top:0}
 .dlg label.cln b{display:block;font-weight:600;color:var(--fg)} .dlg label.cln small{display:block;margin-top:3px;color:var(--muted);font-size:12.5px;line-height:1.4} .dlg label.cln.warn small{color:var(--fg)}
 .dlg .clk{color:var(--muted);font-size:12.5px}
 .dlg .actions .pri.dg{background:var(--danger);color:#fff} .dlg .actions button:disabled{opacity:.5}
+.dlg .clw{color:var(--fg)} .dlg .clw b{font-weight:600}

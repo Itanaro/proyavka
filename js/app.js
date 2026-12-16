@@ -1535,7 +1535,7 @@ async function openLibrary(){
   busy(true,'Сохраняю…'); await flushSave(); busy(false);
   const lib=libMine(await libGet()).sort((a,b)=>b.t-a.t), urls=[];
   let usage=''; try{ const e=await navigator.storage.estimate(); usage=' · занято '+Math.round(e.usage/1048576)+' МБ'; }catch(_){}
-  const d=dialog(`<h3>Мои документы</h3><p>${lib.length} шт.${usage}. Всё сохраняется само; тап по карточке — открыть.</p><div class="lib"></div>`, [['Новый документ', ()=>{ setTimeout(newDocDialog,0); }], ['Очистить память…', ()=>{ setTimeout(cleanAsk,0); }], ['Закрыть', null, true]]);
+  const d=dialog(`<h3>Мои документы</h3><p>${lib.length} шт.${usage}. Всё сохраняется само; тап по карточке — открыть.</p><div class="lib"></div>`, [['Новый документ', ()=>{ setTimeout(newDocDialog,0); }], ['Очистить всё…', ()=>{ setTimeout(cleanAsk,0); }], ['Закрыть', null, true]]);
   d.classList.add('wide');
   const box=d.querySelector('.lib');
   if (!lib.length) box.innerHTML='<p style="grid-column:1/-1">Пока пусто. Документ появится здесь после первой правки.</p>';
@@ -1583,7 +1583,7 @@ let homeOn=false, homeUrls=[];
 const HOME_ICONS={ cloud:'<path d="M7 18.5h10.2a4.3 4.3 0 0 0 .7-8.55A6.2 6.2 0 0 0 6 9.3a4.6 4.6 0 0 0 1 9.2z"/>', pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', help:'<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2-2.4 3.6"/><path d="M12 17h.01"/>', look:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor" stroke="none"/>', new:'<path d="M12 5v14M5 12h14"/>', open:'<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5 12 11l2.5 2.5"/>', lib:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>' };
 function homeEl(){ const h=$('#home'); if (h.dataset.ready) return h; h.dataset.ready='1';
   const ic=k=>'<svg viewBox="0 0 24 24">'+HOME_ICONS[k]+'</svg>';
-  h.innerHTML='<div class="hw"><aside class="hside"><h1><img class="hlogo" src="icons/icon-192.png?v=3" alt="" draggable="false">Проявка</h1><p class="hdev"><span></span><button class="hclean" data-h="clean" hidden title="Удалить из памяти Проявки рабочие копии, которые уже сохранены в файлы">Очистить…</button></p>'
+  h.innerHTML='<div class="hw"><aside class="hside"><h1><img class="hlogo" src="icons/icon-192.png?v=3" alt="" draggable="false">Проявка</h1><p class="hdev"><span></span><button class="hclean" data-h="clean" hidden title="Удалить из памяти Проявки все рабочие копии, кроме открытых вкладок. Файлы на диске и в облачной папке не трогаются">Очистить…</button></p>'
     +'<form class="hlogin" hidden onsubmit="return false"><p>Войди, чтобы открыть свои документы на этом устройстве.</p><input type="email" id="hEmail" placeholder="Почта" autocomplete="username" spellcheck="false"><input type="password" id="hKey" placeholder="Ключ доступа" autocomplete="current-password"><button class="hbtn pri" data-h="login">Войти</button><small class="herr"></small></form>'
     +'<button class="hbtn pri" data-h="open">'+ic('open')+'Открыть файл…<small class="deskonly">Ctrl+O</small></button>'
     +'<button class="hbtn" data-h="new">'+ic('new')+'Новый документ<small class="deskonly">Ctrl+N</small></button>'
@@ -1647,31 +1647,26 @@ async function recentHide(ids, quiet){ const m=recentHideGet(), prev={}; let lib
 async function recentClearAsk(){ let lib=[]; try{ lib=recentVisible(libMine(await libGet())); }catch(_){} if (!lib.length) return;
   dialog('<h3>Очистить «Недавние»?</h3><p>Список станет пустым. Сами документы не удаляются — они останутся в «Все документы», и любой открытый снова вернётся сюда.</p>',
     [['Отмена',null],['Очистить', ()=>{ recentHide(lib.map(e=>e.id)); }, 'pri']]); }
-/* ============ №238 «Очистить память» ============
+/* ============ №238 «Очистить память», №252 — одной кнопкой ============
    Документы живут рабочими копиями в памяти Проявки (IndexedDB): слои, маски, превью. Удаление копии не трогает файлы на диске,
-   в облачной папке и сданное. Безопасно — то, что уже есть в файле: последняя правка сохранена (Ctrl+S PSD, «Сдать кат»,
-   открыт из файла и не тронут) или кат из облачной папки, где файл на ПК не отстал. По умолчанию — такие, не менявшиеся 3+ дня.
-   Отдельной галочкой (выключена) — давно не менявшиеся (30+ дней), про которые не известно, что они в файле.
-   Открытые вкладки не трогаются никогда. Обрывки — картинки документов, которых нет в списке (остатки сбоев). */
-const CLEAN_DAY=86400000, CLEAN_KEEP=3, CLEAN_OLD=30;
+   в облачной папке и сданное. №252 (её просьба: «кнопкой одной всё очищалось»): одно окно — одна кнопка «Очистить всё»,
+   уходит всё, кроме открытых вкладок, плюс обрывки (картинки документов, которых нет в списке). Не молча: если у кого-то
+   точно есть правки не в файле (метка unsaved №238 или облачный кат, отставший файл на ПК), их имена — в том же окне, кнопка красная. */
 const cleanSize = b => { const mb=b/1048576; return mb>=1024 ? (mb/1024).toFixed(1).replace('.',',')+' ГБ' : mb>=10 ? Math.round(mb)+' МБ' : mb>=0.1 ? mb.toFixed(1).replace('.',',')+' МБ' : Math.max(1,Math.round(b/1024))+' КБ'; };
-function docInFile(m){ if (!m) return false; if (m.unsaved===false) return true;
-  const pc=m.pc; if (pc && pc.path){ if (m.pcDirty===false) return true; if (m.pcDirty===undefined && pc.mtime && m.t && m.t<=pc.mtime+60000) return true; } // №170: meta before №168
-  return false; }
 async function idbDocSizes(){ const d=await idb(); return new Promise((res,rej)=>{ const out=new Map(), r=d.transaction(STORE).objectStore(STORE).openCursor(IDBKeyRange.bound('d:','d:\uffff'));
   r.onsuccess=()=>{ const c=r.result; if (!c){ res(out); return; } const k=String(c.key), j=k.indexOf(':',2), id=j>2?k.slice(2,j):k.slice(2), v=c.value; let n=0;
     if (v instanceof Blob) n=v.size; else if (v && typeof v==='object' && !(typeof FileSystemHandle!=='undefined' && v instanceof FileSystemHandle)) try{ n=JSON.stringify(v).length; }catch(_){}
     const o=out.get(id)||{bytes:0,keys:[]}; o.bytes+=n; o.keys.push(k); out.set(id,o); c.continue(); };
   r.onerror=()=>rej(r.error); }); }
 function cleanOpenIds(){ const s=new Set(TABS.list.map(t=>t.id)); if (doc) s.add(doc.id); return s; }
+const docNotInFile = m => !!m && (m.unsaved===true || !!(m.pc && m.pc.path && m.pcDirty===true)); // known edits that no file has
 async function cleanPlan(){
-  const all=await libGet(), mine=libMine(all), open=cleanOpenIds(), sizes=await idbDocSizes(), now=Date.now();
-  const P={safe:[], old:[], orphan:[], b:{safe:0, old:0, orphan:0}, keepSaved:0, keepUnsaved:0, open:0};
+  const all=await libGet(), mine=libMine(all), open=cleanOpenIds(), sizes=await idbDocSizes();
+  const P={ids:[], n:0, bytes:0, unsaved:[], open:0};
   for (const e of mine){ if (open.has(e.id)){ P.open++; continue; }
-    let m=null; try{ m=await idbGet(PFX(e.id)+'meta'); }catch(_){} const sz=(sizes.get(e.id)||{bytes:0}).bytes, age=now-(e.t||0);
-    if (docInFile(m)){ if (age>CLEAN_KEEP*CLEAN_DAY){ P.safe.push(e.id); P.b.safe+=sz; } else P.keepSaved++; }
-    else if (age>CLEAN_OLD*CLEAN_DAY){ P.old.push(e.id); P.b.old+=sz; } else P.keepUnsaved++; }
-  const known=new Set(all.map(e=>e.id)); for (const [id,o] of sizes) if (!known.has(id) && !open.has(id)){ P.orphan.push(id); P.b.orphan+=o.bytes; }
+    let m=null; try{ m=await idbGet(PFX(e.id)+'meta'); }catch(_){}
+    P.ids.push(e.id); P.n++; P.bytes+=(sizes.get(e.id)||{bytes:0}).bytes; if (docNotInFile(m)) P.unsaved.push(e.file||e.name||'Без названия'); }
+  const known=new Set(all.map(e=>e.id)); for (const [id,o] of sizes) if (!known.has(id) && !open.has(id)){ P.ids.push(id); P.bytes+=o.bytes; }
   return P; }
 async function cleanRun(ids){ // one transaction: the list and every key of those documents
   const open=cleanOpenIds(), set=new Set(ids.filter(id=>!open.has(id))); if (!set.size) return 0;
@@ -1684,27 +1679,16 @@ async function cleanAsk(){
   busy(true,'Смотрю, что можно убрать…'); let P;
   try{ await flushSave(); P=await cleanPlan(); }catch(e){ busy(false); console.warn('clean', e); toast('Не получилось посмотреть память: '+(e.message||'ошибка'),3500); return; }
   busy(false);
-  const here=IS_DESK?'этом компьютере':IS_IPAD?'этом iPad':'этом устройстве', nd=n=>homeDocs(n);
-  const row=(id, on, n, b, title, sub, warn)=> n ? `<label class="cln${warn?' warn':''}"><input type="checkbox" data-c="${id}"${on?' checked':''}><span><b>${title} — ${nd(n)} · ${cleanSize(b)}</b><small>${sub}</small></span></label>` : '';
-  const keep=[]; if (P.open) keep.push('открытые вкладки ('+P.open+')'); if (P.keepSaved) keep.push(nd(P.keepSaved)+' сохранены, но менялись за последние '+CLEAN_KEEP+' дня');
-  if (P.keepUnsaved) keep.push(nd(P.keepUnsaved)+' с правками, которых, возможно, нет ни в одном файле');
-  const rows=row('safe', true, P.safe.length, P.b.safe, 'Уже в файлах', 'Сохранены в PSD, сданы или лежат в облачной папке без новых правок. Нужен снова — открой файл.')
-    + row('old', false, P.old.length, P.b.old, 'Давно не менялись', 'Больше '+CLEAN_OLD+' дней. ⚠ В них могут быть правки, которых нет ни в одном файле, — удалятся насовсем.', true)
-    + (P.orphan.length ? `<label class="cln"><input type="checkbox" data-c="orphan" checked><span><b>Обрывки — ${cleanSize(P.b.orphan)}</b><small>Картинки документов, которых уже нет в списке (остатки сбоев).</small></span></label>` : '');
-  const html=`<h3>Очистить память Проявки</h3><p>Здесь только рабочие копии в памяти Проявки на ${here}. Файлы на диске, в облачной папке и сданные каты не трогаются.</p>`
-    + (rows || `<p><b>Сейчас нечего убрать без риска.</b> Документ попадает сюда, когда он сохранён в файл (PSD, «Сдать кат», облачная папка) и не менялся ${CLEAN_KEEP} дня.</p>`)
-    + (keep.length ? `<p class="clk">Не трогаю: ${keep.join('; ')}.</p>` : '');
-  const d=dialog(html, rows ? [['Отмена',null],['Удалить', dd=>{ go(dd); return false; }, 'pri']] : [['Понятно',null,true]]);
-  if (!rows) return;
-  const btn=d.querySelector('.actions .pri'), sel=()=>[...d.querySelectorAll('input[data-c]')].filter(i=>i.checked).map(i=>i.dataset.c);
-  const upd=()=>{ const s=sel(); let n=0, b=0; for (const k of s){ b+=P.b[k]; if (k!=='orphan') n+=P[k].length; }
-    btn.disabled=!s.length; btn.classList.toggle('dg', s.includes('old')); btn.textContent=!s.length ? 'Удалить' : 'Удалить'+(n?' '+nd(n):' обрывки')+' · '+cleanSize(b); };
-  d.querySelectorAll('input[data-c]').forEach(i=>i.onchange=upd); upd();
-  async function go(dd){ const s=sel(); if (!s.length) return; dd.closest('.scrim').remove();
-    const ids=[...(s.includes('safe')?P.safe:[]), ...(s.includes('old')?P.old:[]), ...(s.includes('orphan')?P.orphan:[])], n=(s.includes('safe')?P.safe.length:0)+(s.includes('old')?P.old.length:0);
-    busy(true,'Чищу память…'); let b=0; try{ b=await cleanRun(ids); }catch(e){ busy(false); console.warn('clean', e); toast('Очистка не прошла: '+(e.message||'ошибка'),4000); return; }
+  const nd=n=>homeDocs(n), U=P.unsaved.length;
+  if (!P.ids.length){ dialog('<h3>Чистить нечего</h3><p>'+(P.open?'Остались только открытые вкладки — их не трогаю. Закрой — и можно чистить.':'В памяти Проявки пусто.')+'</p>', [['Понятно',null,true]]); return; }
+  const html='<h3>Очистить всё?</h3><p>Из памяти Проявки уйдут '+(P.n?nd(P.n)+' · ':'')+cleanSize(P.bytes)+'. Сами файлы на диске, в облачной папке и сданные каты останутся — нужен кадр снова, открой файл.</p>'
+    + (P.open?'<p class="clk">Открытые вкладки ('+P.open+') не трогаю.</p>':'')
+    + (U?'<p class="clw">⚠ В '+(U===1?'одном':U)+' '+(U===1?'документе':'из них')+' есть правки, которых нет ни в одном файле — они пропадут: <b>'+P.unsaved.slice(0,5).map(escapeHtml).join(', ')+(U>5?' и ещё '+(U-5):'')+'</b>.</p>':'');
+  dialog(html, [['Отмена',null],['Очистить всё', ()=>{ go(); }, U?'pri dg':'pri']]);
+  async function go(){
+    busy(true,'Чищу память…'); let b=0; try{ b=await cleanRun(P.ids); }catch(e){ busy(false); console.warn('clean', e); toast('Очистка не прошла: '+(e.message||'ошибка'),4000); return; }
     busy(false); if (homeOn) await homeFill();
-    toast((n?'Удалено '+nd(n):'Обрывки убраны')+' · освободилось ≈'+cleanSize(b)+(IS_DESK?'':'. Цифра «занято» может догонять минуту'),4200); }
+    toast('Очищено'+(P.n?': '+nd(P.n):'')+' · освободилось ≈'+cleanSize(b)+(IS_DESK?'':'. Цифра «занято» может догонять минуту'),4200); }
 }
 async function homeLogin(){ const h=$('#home'), em=h.querySelector('#hEmail'), k=h.querySelector('#hKey'), err=h.querySelector('.herr'), b=h.querySelector('[data-h=login]');
   if (!em.value.trim() || !k.value.trim()){ err.textContent='Нужны почта и ключ'; return; }

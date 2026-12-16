@@ -2323,36 +2323,31 @@ const steps = [
       check(r.closed, 'панель глубины не закрылась при смене инструмента');
   }},
 
-  { name: '«Очистить память»: удаляет только то, что уже в файлах; открытые и несохранённые — не трогает (№238)', run: async page => {
+  { name: '«Очистить всё»: одна кнопка убирает всё, кроме открытых вкладок; несохранённые названы в окне (№238, №252)', run: async page => {
       // правка помечает документ «не в файле», сохранение в файл — снимает
       const m = await page.evaluate(async () => { const L = AL(); const b = L.ctx.getImageData(0, 0, 4, 4); L.ctx.fillRect(0, 0, 4, 4); pushHist(pxEntry(L.canvas, 0, 0, 4, 4, b));
         const u1 = doc.unsaved; await docSavedMark(doc, doc.editN | 0); const u2 = doc.unsaved; undo(); const u3 = doc.unsaved; return { u1, u2, u3 }; });
       check(m.u1 === true && m.u2 === false && m.u3 === true, 'метка «сохранено»: ' + JSON.stringify(m));
-      const DAY = 86400000, now = Date.now();
-      await page.evaluate(async ([DAY, now]) => { const px = new Blob([new Uint8Array(200000)], { type: 'image/png' }), lib = await libGet(), puts = {};
-        const add = (id, meta, t) => { puts[PFX(id) + 'meta'] = Object.assign({ w: 10, h: 10, name: id, layers: [], keys: ['c1'], t }, meta); puts[PFX(id) + 'c1'] = px; lib.push({ id, name: id, w: 10, h: 10, t, n: 1 }); };
-        add('tSafe', { unsaved: false }, now - 10 * DAY);            // в файле, давно — уходит
-        add('tCloud', { pc: { path: 'a/b.psd', mtime: 1 }, pcDirty: false }, now - 5 * DAY); // облачная папка, ПК не отстал — уходит
-        add('tFresh', { unsaved: false }, now - 1 * DAY);            // в файле, но вчера — остаётся
-        add('tOld', { unsaved: true }, now - 40 * DAY);              // давно, не в файле — только по галочке
-        add('tWork', {}, now - 2 * DAY);                             // неизвестно, недавно — остаётся
-        puts['d:tOrph:c1'] = px; puts.library = lib; await idbTx(puts); }, [DAY, now]);
+      const now = Date.now();
+      await page.evaluate(async now => { const px = new Blob([new Uint8Array(200000)], { type: 'image/png' }), lib = await libGet(), puts = {};
+        const add = (id, meta) => { puts[PFX(id) + 'meta'] = Object.assign({ w: 10, h: 10, name: id, layers: [], keys: ['c1'], t: now }, meta); puts[PFX(id) + 'c1'] = px; lib.push({ id, name: id, w: 10, h: 10, t: now, n: 1 }); };
+        add('tSafe', { unsaved: false }); add('tCloud', { pc: { path: 'a/b.psd', mtime: 1 }, pcDirty: false }); add('tLegacy', {});
+        add('tDirty', { unsaved: true }); add('tCloudDirty', { pc: { path: 'a/c.psd', mtime: 1 }, pcDirty: true });
+        puts['d:tOrph:c1'] = px; puts.library = lib; await idbTx(puts); }, now);
+      const openBefore = await page.evaluate(async () => { const l = (await libGet()).map(e => e.id), o = new Set(TABS.list.map(t => t.id)); if (doc) o.add(doc.id); return [...o].filter(id => l.includes(id)); });
       await page.evaluate(() => cleanAsk());
-      await until(page, () => !!document.querySelector('.dlg input[data-c="safe"]'), null, 10000, 'окно «Очистить память»');
-      const d = await page.evaluate(() => { const q = k => document.querySelector('.dlg input[data-c="' + k + '"]');
-        return { safe: q('safe') && q('safe').checked, old: q('old') && q('old').checked, orph: q('orphan') && q('orphan').checked, btn: document.querySelector('.dlg .actions .pri').textContent }; });
-      check(d.safe === true && d.old === false && d.orph === true, 'галочки по умолчанию: ' + JSON.stringify(d));
-      check(/Удалить 2 документа/.test(d.btn), 'кнопка: ' + d.btn);
-      await page.evaluate(() => document.querySelector('.dlg .actions .pri').click());
+      await until(page, () => [...document.querySelectorAll('.dlg h3')].some(h => h.textContent === 'Очистить всё?'), null, 10000, 'окно «Очистить всё?»');
+      const d = await page.evaluate(() => { const dl = [...document.querySelectorAll('.dlg')].pop(); return { inputs: dl.querySelectorAll('input').length, warn: (dl.querySelector('.clw') || {}).textContent || '', btn: dl.querySelector('.actions .pri').textContent, red: dl.querySelector('.actions .pri').classList.contains('dg') }; });
+      check(d.inputs === 0, 'в окне остались галочки'); check(/tDirty/.test(d.warn) && /tCloudDirty/.test(d.warn) && !/tSafe|tLegacy/.test(d.warn), 'предупреждение: ' + d.warn);
+      check(d.btn === 'Очистить всё' && d.red, 'кнопка: ' + JSON.stringify(d));
+      await page.evaluate(() => [...document.querySelectorAll('.dlg')].pop().querySelector('.actions .pri').click());
       for (let i = 0; i < 100 && await page.evaluate(async () => (await libGet()).some(e => e.id === 'tSafe')); i++) await page.waitForTimeout(100);
-      const r = await page.evaluate(async () => { const l = (await libGet()).map(e => e.id), k = [...(await idbAll()).keys()].filter(k => /^d:t/.test(k));
-        return { l, k, open: l.includes(doc.id) || TABS.list.length > 0 }; });
-      check(!r.l.includes('tSafe') && !r.l.includes('tCloud'), 'сохранённые не удалились: ' + r.l.join(','));
-      check(['tFresh', 'tOld', 'tWork'].every(x => r.l.includes(x)), 'удалилось лишнее: ' + r.l.join(','));
-      check(!r.k.some(k => /^d:t(Safe|Cloud|Orph):/.test(k)), 'остались картинки удалённых: ' + r.k.join(','));
-      check(r.k.some(k => k.startsWith('d:tOld:')), 'картинки оставленных пропали');
+      let r = await page.evaluate(async () => { const l = (await libGet()).map(e => e.id), k = [...(await idbAll()).keys()].filter(k => /^d:t/.test(k));
+        return { l, k }; });
+      r.open = openBefore.every(id => r.l.includes(id));
+      check(!r.l.some(x => /^t/.test(x)), 'удалились не все: ' + r.l.join(','));
+      check(!r.k.length, 'остались картинки: ' + r.k.join(','));
       check(r.open, 'открытый документ задет');
-      await page.evaluate(async () => { const ids = ['tFresh', 'tOld', 'tWork']; await cleanRun(ids); }); // прибрать за тестом
   }},
 
   { name: 'Сторож видеопамяти (№250): видеокарта почти полна — фоновая вкладка сохраняется и паркуется, текущая цела', run: async page => {
