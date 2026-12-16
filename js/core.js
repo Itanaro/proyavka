@@ -252,7 +252,7 @@ function leafFull(x,L){ let src=L.canvas;
 /* structural edits are undone by restoring the whole order + parents (cheap: only references) */
 function structSnap(){ return { list:doc.layers.slice(), par:doc.layers.map(x=>x.parent), act:doc.active }; }
 function structLoad(st){ doc.layers=st.list.slice(); st.list.forEach((x,i)=>x.parent=st.par[i]); doc.active=st.act; doc.editMask=false; }
-function structEdit(fn, msg){ const b=structSnap(); if (fn()===false) return; const a=structSnap(); pushHist({undo(){structLoad(b);}, redo(){structLoad(a);}}); layersChanged(); requestRender(); markDirty(); if(msg) toast(msg,1600); }
+function structEdit(fn, msg){ const b=structSnap(); if (fn()===false) return; const a=structSnap(); pushHist({undo(){structLoad(b);}, redo(){structLoad(a);}, ls:[...new Set([...b.list,...a.list])]}); /* ls: №251 — a sleeping tab finds layers kept only by its history */ layersChanged(); requestRender(); markDirty(); if(msg) toast(msg,1600); }
 function moveBlock(X, to, P){
   if (P && (P===X || isDesc(P,X))) return false;
   const s=blockStart(X), e=doc.layers.indexOf(X), n=e-s+1;

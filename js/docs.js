@@ -74,7 +74,7 @@ async function tabSwitch(t){
   tabsLeave();
   if (dep) depthClose(); if (adjEdit) adjClose(); if (crit){ crit=null; $('#critbar').hidden=true; } if (wed){ wedClose(); wed=null; }
   if (typeof liq!=='undefined' && liq && typeof liqLeave==='function') liqLeave();
-  const st=t.st||{}; doc=t.doc;
+  const st=t.st||{}; doc=t.doc; docWake(doc); // №251: a sleeping tab — its pictures back into the video card
   sel=st.sel||null; undoStack=st.undo||[]; redoStack=st.redo||[]; histBytes=st.hb||0; if (st.view) view=Object.assign({},st.view);
   lastDesel=st.lastDesel||null; depthMap=st.depthMap||null; cloneSrc=st.cloneSrc||null; dirtyDoc=!!st.dirty; t.st=null;
   tapSess=null; wandCache=null; wandPrev=null; strokeCacheDrop(); liveCacheFree(); contentVer++; structVer++;
@@ -99,6 +99,46 @@ async function tabsPark(){
     await tabsSaveBg(D); if (t.doc!==D || t===TABS.cur) continue; t.doc=null; t.st=null; t.parked=true; }
   tabsRender();
 }
+/* ============ №251 сон фоновых вкладок (видеопамять) ============
+   Холст слоя в браузере живёт в видеокарте. Фоновая вкладка, которую не трогали несколько секунд, «засыпает»: её слои, маски,
+   оригиналы смарт-объектов, выделение и слои из истории шагов копируются в оперативку, а холсты в видеокарте
+   ужимаются до точки (картинка — ImageData в оперативке). История шагов, выделение и вид остаются — это не «парковка». Щелчок по вкладке будит её: копии ложатся обратно
+   (доли секунды на большой кадр). Последняя покинутая вкладка не спит (туда-обратно между двумя кадрами — мгновенно), кроме тесноты
+   в видеокарте (сторож №250). Перед сном — фоновое сохранение (оно читает холсты); сохранение спящего документа сначала его будит. */
+const TSLEEP={ on:null, AFTER:6000, KEEP:1 }; // on: null — ПК да, айпад нет (там свой счёт памяти и парковка); тест ставит руками
+const tsleepOn = () => TSLEEP.on===null ? IS_DESK : !!TSLEEP.on;
+function docSleepCanvases(D, st){ const out=new Set(), add=c=>{ if (c && c.width>1 && c.height>1) out.add(c); };
+  const lay=L=>{ if (!L) return; add(L.canvas); if (L.mask) add(L.mask.canvas); if (L.smart) add(L.smart.src); };
+  for (const L of D.layers) lay(L);
+  if (st){ if (st.sel) add(st.sel.mask);
+    const walk=e=>{ if (!e) return; if (e.ls) e.ls.forEach(lay); if (e.es) e.es.forEach(walk); };
+    (st.undo||[]).forEach(walk); (st.redo||[]).forEach(walk); }
+  return [...out]; }
+const docAsleep = D => !!(D && D._zz && D._zz.length);
+function docWake(D){ const a=D && D._zz; if (!a) return 0; D._zz=null; const t0=performance.now();
+  for (const c of a){ const z=c._zz; if (!z) continue; c._zz=null; c.width=z.width; c.height=z.height; ctx2(c).putImageData(z,0,0); }
+  return performance.now()-t0; }
+async function tabSleep(t, now){
+  const D=t && t.doc; if (!tsleepOn() || !D || t===TABS.cur || D._zzBusy) return 0; D._zzBusy=true; let n=0;
+  try{ await tabsSaveBg(D); // the save reads the canvases — first it, then sleep
+    const list=docSleepCanvases(D, t.st);
+    for (const c of list){
+      if (!now) await new Promise(r=>(window.requestIdleCallback||setTimeout)(r,{timeout:400}));
+      if (t.doc!==D || t===TABS.cur || !t.stashed) break; // she came back meanwhile
+      if (c._zz || c.width<=1) continue;
+      // pixels as ImageData (plain RAM; a «read often» canvas still kept video memory in the test). Premultiplied → straight → premultiplied
+      // is exact (tests/alisa.js «№251» checks it bit for bit, faint pixels too)
+      c._zz=ctx2(c).getImageData(0,0,c.width,c.height); c.width=c.height=1; (D._zz||(D._zz=[])).push(c); n++; }
+  }catch(e){ console.warn('tab sleep', e); docWake(D); }
+  finally{ D._zzBusy=false; }
+  return n; }
+async function tabsSleepTick(force){
+  if (!tsleepOn() || TSLEEP.busy) return; TSLEEP.busy=true;
+  try{ const now=Date.now(), bg=TABS.list.filter(t=>t.doc && t!==TABS.cur && t.stashed).sort((a,b)=>(b.used||0)-(a.used||0));
+    for (let i=0;i<bg.length;i++){ const t=bg[i]; if (!force && (i<TSLEEP.KEEP || now-(t.used||0)<TSLEEP.AFTER)) continue;
+      if (docSleepCanvases(t.doc, t.st).length) await tabSleep(t, force); } }
+  finally{ TSLEEP.busy=false; } }
+setInterval(()=>{ tabsSleepTick().catch(()=>{}); }, 3000);
 function tabsPersist(){ try{ localStorage.setItem('proyavka.tabs', JSON.stringify({list:TABS.list.map(t=>({id:t.id, name:t.name})), cur:TABS.cur&&TABS.cur.id})); }catch(_){} }
 async function tabsBoot(){ // documents that were open last time come back as tabs (they load on click)
   let j=null; try{ j=JSON.parse(TABS_SAVED||'null'); }catch(_){} if (!j || !Array.isArray(j.list)) return;

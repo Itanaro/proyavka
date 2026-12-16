@@ -1383,6 +1383,7 @@ async function autosave(force, D0){
   const D=D0||doc; if (!D || D.pristine) return;
   if (D===doc && (saving || (!force && (stroke || xf || toolPtr!==null || (filt && filt.temp))))){ if (!D0){ saveT=setTimeout(autosave,3000); return; } } // №178 the grain layer being tried is not saved
   for (let i=0; saving && i<600; i++) await new Promise(r=>setTimeout(r,50)); // a background document waits for the running save
+  if (typeof docWake==='function' && D._zz) docWake(D); // №251: a sleeping background tab is saved from its real pictures
   saving=true; if (D===doc) dirtyDoc=false; D._metaDirty=false; const P=PFX(D.id); let cleared=[]; const srcDone=[];
   try{
     const put={}, keys=[];

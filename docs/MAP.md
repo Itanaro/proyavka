@@ -142,6 +142,7 @@ python3 tools/map.py градиент     # русское название са
 - `several open documents (tabs)` — вкладки (`tabSwitch`, `tabsAdopt`), **`panelBusy` / `aiSettle` /
   `tabBusy`** (что можно делать при открытой панели), размещение окон (`dockPlace`, `aiDockPlace`,
   `airailLayout`, `tabsLayout`).
+  №251 сон фоновых вкладок (ПК): `TSLEEP` / `tsleepOn`, `tabSleep` (картинки в ImageData, холсты ужаты до точки), `docWake` (в `tabSwitch` и `autosave`), `tabsSleepTick` (раз в 3 с), `docSleepCanvases` (слои, маски, смарт-оригиналы, выделение, слои из истории — `e.ls` у `structEdit`); сторож `vramGuard` (js/link.js) при тесноте сначала усыпляет.
 - `dialogs` — `dialog()`, справка `showHelpDesk` (ПК) / `showHelpPad` (iPad), новый документ.
 - `files` — `openPsd`, `placeFile`, `flatten`, фоновое кодирование PNG.
 - `the PC speaks PC` — `deskText` + `DESK_PHRASES` / `DESK_WORDS` (тексты ПК-версии);

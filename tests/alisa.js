@@ -15,7 +15,7 @@
 //    непрозрачность, группы, все виды коррекций) и проверяет каждое слияние, которое по смыслу
 //    НЕ должно менять картинку: Ctrl+E, «Объединить выделенные», «Слить видимые», «Слить группу».
 //    Упавший случай печатается с номером (seed) и составом стопки — его можно повторить.
-const { chromium, PROFILES, runSteps, report, penDrag, until, check } = require('./lib');
+const { chromium, PROFILES, STUB, runSteps, report, penDrag, until, check } = require('./lib');
 
 const W = 300, H = 400;                        // маленький документ 3:4 — сотня слияний за секунды
 const FUZZ = +process.env.PROYAVKA_FUZZ || 40; // сколько случайных стопок
@@ -426,6 +426,56 @@ const steps = [
         let ch = 0; for (let i = 0; i < b0.length; i++) if (b0[i] !== b1[i]) ch++; if (ch) bad.push('после отмены мазка слой отличается в ' + ch + ' байтах');
         Object.assign(S, keep); spriteKey = '';
         return bad; });
+      check(!res.length, res.join(' ‖ '));
+  }},
+  { name: '№251 сон фоновых вкладок: слои, маска, выделение и слой из истории уходят из видеокарты и возвращаются бит в бит (и слабые пиксели), отмена после сна работает, сохранение спящей будит её, сторож при тесноте усыпляет и последнюю', desk: true, run: async page => { // только ПК: на айпаде сна нет, там своя парковка
+      const res = await page.evaluate(async stub => { const bad = [], keep = [TSLEEP.on, VG.on, genCfg.sdUrl, BR.base, BR.at, BR.pult, PULT.st, PULT.at], D0 = doc;
+        // читаем через копию на холст процессора: getImageData с холста видеокарты и с процессорного переводит «слабые» пиксели
+        // из предумноженного вида чуть по-разному (127 / 128 при прозрачности 8) — а хранится одно и то же
+        const sum = c0 => { const c = mk(c0.width, c0.height), x = c.getContext('2d', { willReadFrequently: true }); x.globalCompositeOperation = 'copy'; x.drawImage(c0, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data; let h = 2166136261; for (let i = 0; i < d.length; i++) h = Math.imul(h ^ d[i], 16777619); return (h >>> 0) + ':' + c.width + 'x' + c.height; };
+        try {
+          TSLEEP.on = true; if (D0) D0.pristine = false;
+          createDoc(420, 300, 'Сон'); const D = doc, tD = TABS.list.find(t => t.doc === D); D.pristine = false;
+          let s = 11; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s >>> 24; };
+          const im = new ImageData(420, 300); for (let i = 0; i < im.data.length; i++) im.data[i] = rnd(); // все прозрачности 0..255, случайные цвета
+          AL().ctx.putImageData(im, 0, 0); AL().dirty = true;
+          const L = AL(); L.mask = newMask(L); L.mask.ctx.fillStyle = 'rgba(0,0,0,0.6)'; L.mask.ctx.fillRect(50, 50, 120, 90);
+          const gone = newLayer('удалённый'); gone.ctx.fillStyle = 'rgba(30,140,220,0.03)'; gone.ctx.fillRect(0, 0, 420, 300); doc.layers.push(gone); layersChanged();
+          structEdit(() => { doc.layers.splice(doc.layers.indexOf(gone), 1); doc.active = 0; });   // слой живёт только в истории
+          const m = mk(420, 300), mx = ctx2(m); mx.fillStyle = '#fff'; mx.fillRect(10, 10, 100, 80); sel = { mask: m, polys: [], inverted: false, box: { x: 10, y: 10, w: 100, h: 80 } };
+          const cvs = () => [D.layers[0].canvas, L.mask.canvas, gone.canvas, m];
+          const before = cvs().map(sum), hist = undoStack.length;
+          createDoc(200, 150, 'Сон-текущий'); const Dc = doc, tC = TABS.list.find(t => t.doc === Dc); Dc.pristine = false;
+          tD.used = Date.now() - 60000;
+          const n = await tabSleep(tD, true);
+          if (n < 4) bad.push('уснуло холстов ' + n + ' из 4 (слой, маска, слой из истории, выделение)');
+          if (!docAsleep(D)) bad.push('документ не отмечен спящим');
+          if (cvs().some(c => c.width > 1)) bad.push('в видеокарте остались холсты: ' + cvs().map(c => c.width).join(','));
+          if (doc !== Dc || TABS.cur !== tC) bad.push('сон тронул текущий документ');
+          await tabSwitch(tD);
+          if (doc !== D) bad.push('не переключилась на проснувшуюся');
+          if (docAsleep(D)) bad.push('после щелчка всё ещё спит');
+          const after = cvs().map(sum); before.forEach((b, i) => { if (b !== after[i]) bad.push(['слой', 'маска', 'слой из истории', 'выделение'][i] + ' после сна не бит в бит (' + b + ' → ' + after[i] + ')'); });
+          if (undoStack.length !== hist) bad.push('история шагов не сохранилась: ' + undoStack.length + ' ≠ ' + hist);
+          if (!sel || sel.mask !== m) bad.push('выделение потерялось');
+          undo(); if (!doc.layers.includes(gone) || sum(gone.canvas) !== before[2]) bad.push('отмена после сна не вернула удалённый слой как был');
+          redo();
+          // сохранение спящей вкладки: будит, пишет настоящую картинку
+          await tabSwitch(tC); await tabSleep(tD, true); if (!docAsleep(D)) bad.push('второй сон не случился');
+          D.layers[0].dirty = true; await tabsSaveBg(D);
+          if (docAsleep(D)) bad.push('сохранение спящей не разбудило её'); else if (sum(D.layers[0].canvas) !== before[0]) bad.push('после сохранения спящей картинка другая');
+          // последняя покинутая не спит по таймеру; сторож при тесноте усыпляет и её
+          await tabSwitch(tD); await tabSwitch(tC); const a0 = TSLEEP.AFTER; TSLEEP.AFTER = 0; await tabsSleepTick(); TSLEEP.AFTER = a0;
+          if (docAsleep(D)) bad.push('последняя покинутая уснула по таймеру (туда-обратно должно быть мгновенным)');
+          await fetch(stub + '/_pult1', { method: 'POST' }); await fetch(stub + '/_vram?used=23000', { method: 'POST' });
+          const B = stub + '/k/test'; genCfg.sdUrl = B; BR.base = B; BR.at = Date.now(); BR.pult = 1; PULT.st = null; PULT.at = 0; VG.on = true;
+          await vramGuard(); if (!docAsleep(D)) bad.push('сторож при тесноте не усыпил фоновую'); if (tD.parked || !tD.doc) bad.push('сторож запарковал вместо сна');
+          await tabSwitch(tD); if (sum(D.layers[0].canvas) !== before[0]) bad.push('после сна от сторожа картинка другая');
+          for (const t of [tC, tD]) await tabClose(t);
+        } catch (e) { bad.push('ошибка: ' + e.message); }
+        finally { TSLEEP.AFTER = 6000; [TSLEEP.on, VG.on, genCfg.sdUrl, BR.base, BR.at, BR.pult, PULT.st, PULT.at] = keep; await fetch(stub + '/_vram?used=8000', { method: 'POST' }); sel = null;
+          const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0); }
+        return bad; }, STUB);
       check(!res.length, res.join(' ‖ '));
   }},
 ];

@@ -170,6 +170,10 @@ async function vramGuard(){
   if (!VG.on || VG.busy || !pultOk() || !TABS.list.some(t=>t.doc && t!==TABS.cur)) return; VG.busy=true;
   try{ const s=(PULT.st && Date.now()-PULT.at<15000) ? PULT.st : await pultLoad(); const v=s && s.vram;
     if (!v || !v.total || v.total-v.used>=VG.FREE_MB) return;
+    // №251: сначала усыпить фоновые вкладки (в оперативку, с историей) — и последнюю покинутую тоже. Видеопамять так уже свободна.
+    if (tsleepOn()){ let n=0; for (const t of TABS.list.filter(t=>t.doc && t!==TABS.cur && t.stashed && !docAsleep(t.doc))) n+=await tabSleep(t, true) ? 1 : 0;
+      if (n) try{ fetch(sdBase()+'/proyavka/note',{method:'POST', body:JSON.stringify({what:'видеокарта почти полна (свободно '+((v.total-v.used)/1024).toFixed(1)+' ГБ) — усыпила фоновые вкладки: '+n}), keepalive:true}).catch(()=>{}); }catch(_){}
+      return; }
     const now=Date.now(), bg=TABS.list.filter(t=>t.doc && t!==TABS.cur && now-(t.used||0)>VG.IDLE).sort((a,b)=>(a.used||0)-(b.used||0));
     let n=0, mb=0;
     for (const t of bg){ const D=t.doc, m=tabMB(t); await tabsSaveBg(D); if (t.doc!==D || t===TABS.cur) continue; t.doc=null; t.st=null; t.parked=true; n++; mb+=m; }

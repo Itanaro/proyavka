@@ -2357,7 +2357,7 @@ const steps = [
 
   { name: 'Сторож видеопамяти (№250): видеокарта почти полна — фоновая вкладка сохраняется и паркуется, текущая цела', run: async page => {
       const r = await page.evaluate(async stub => {
-        const out = {}, B = stub + '/k/test', keep = [genCfg.sdUrl, BR.base, BR.at, BR.pult, VG.on, PULT.st, PULT.at], D0 = doc, nTabs = TABS.list.length, names0 = TABS.list.map(t => t.name).join('|');
+        const out = {}, B = stub + '/k/test', keep = [genCfg.sdUrl, BR.base, BR.at, BR.pult, VG.on, PULT.st, PULT.at, TSLEEP.on], D0 = doc, nTabs = TABS.list.length, names0 = TABS.list.map(t => t.name).join('|');
         try {
           const pr0 = D0.pristine; D0.pristine = false;                  // иначе новая вкладка заменит нетронутый «Тест»
           await fetch(stub + '/_pult1', { method: 'POST' }); await fetch(stub + '/_vram?used=23000', { method: 'POST' });
@@ -2368,7 +2368,7 @@ const steps = [
           const was = { parked: !!tBg.parked, doc: tBg.doc };
           tBg.used = Date.now() - 5 * 60000;                       // фоновую не трогали 5 минут
           VG.on = false; await vramGuard(); out.offPc = !!tBg.parked === was.parked && tBg.doc === was.doc;   // не ПК-программа — ничего не делает
-          VG.on = true; await vramGuard();
+          TSLEEP.on = false; VG.on = true; await vramGuard();        // №251: со сном вкладок сторож усыпляет, а не паркует — здесь проверяем парковку
           out.parked = tBg.parked === true && !tBg.doc;
           out.curSafe = TABS.cur === tCur && tCur.doc === Dcur && doc === Dcur && !tCur.parked;
           out.toast = was.parked || !!$('#toast') && /Видеокарта почти полна/.test($('#toast').textContent); out.dbg = JSON.stringify({ st: PULT.st && PULT.st.vram, ok: pultOk(), n: TABS.list.map(t => [t.name, !!t.doc, t.parked, t === TABS.cur]) });
@@ -2381,7 +2381,7 @@ const steps = [
           for (const id of [Dbg.id, Dcur.id]) { const t = TABS.list.find(t => t.id === id); if (t) await tabClose(t); }
           D0.pristine = pr0;
         } finally {
-          [genCfg.sdUrl, BR.base, BR.at, BR.pult, VG.on, PULT.st, PULT.at] = keep; await fetch(stub + '/_vram?used=8000', { method: 'POST' });
+          [genCfg.sdUrl, BR.base, BR.at, BR.pult, VG.on, PULT.st, PULT.at, TSLEEP.on] = keep; await fetch(stub + '/_vram?used=8000', { method: 'POST' });
           const t0 = TABS.list.find(t => t.doc === D0 || t.id === D0.id); if (t0 && TABS.cur !== t0) await tabSwitch(t0);
           const t = $('#toast'); if (t) t.hidden = true; }
         out.dbg += ' до: ' + names0 + ' после: ' + TABS.list.map(t => t.name).join('|'); out.tabsBack = TABS.list.length === nTabs && doc === D0;
