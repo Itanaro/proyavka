@@ -550,6 +550,73 @@ const steps = [
         return bad; });
       check(!res.length, res.join(' ‖ '));
   }},
+  { name: '16 бит: Гаусс, Резкость и Софт-фокус по очень прозрачному акценту — слой остаётся 16-битным, сотни уровней без шума, процессор = видеокарта, отмена точная', desk: true, run: async page => {
+      const res = await page.evaluate(async () => { const bad = [], W = 900, H = 600;
+        if (!F16_OK) return [];
+        createDoc(W, H); docSetBits(16); const bg = doc.layers[0]; bg.ctx.fillStyle = 'rgb(46,45,43)'; bg.ctx.fillRect(0, 0, W, H);
+        const L = newLayer('акцент'); doc.layers.push(L); doc.active = doc.layers.length - 1; layersChanged();
+        if (!L.canvas._f16) return ['новый слой не 16-битный'];
+        const x = L.ctx; x.globalAlpha = 0.03; x.fillStyle = 'rgb(120,210,140)'; for (let i = 0; i < 4; i++) { x.beginPath(); x.arc(250 + i * 90, 260 + i * 30, 130, 0, 7); x.fill(); } x.globalAlpha = 1;
+        const px = () => L.ctx.getImageData(0, 0, W, H, { pixelFormat: 'rgba-float16' }).data;
+        const b0 = Float32Array.from(px());
+        const cases = [['blur', { r: 0.8 }], ['sharp', { amt: 0.9, r: 0.5, thr: 0 }], ['soft', { amt: 0.7, r: 0.4, glow: 0.8, temp: 0.75, tint: 0.4, sat: 0.3, vig: 0.6 }]];
+        for (const [kind, t] of cases) {
+          const got = [];
+          for (const mode of (fglGet() ? [false, 'force'] : [false])) { FILT_GPU = mode; filtOpen(kind); Object.assign(filt.t, t); await filtApply(); FILT_GPU = true;
+            if (!L.canvas._f16) bad.push(kind + ': слой стал 8-битным');
+            got.push(Float32Array.from(px())); undo();
+            const u = px(); let du = 0; for (let i = 0; i < u.length; i++) du = Math.max(du, Math.abs(u[i] - b0[i])); if (du > 0) bad.push(kind + ': отмена не точная (' + du + ')'); }
+          if (got.length > 1) { let max = 0; for (let i = 3; i < got[0].length; i += 4) { const a0 = got[0][i], a1 = got[1][i]; max = Math.max(max, Math.abs(a0 - a1));
+              for (let c = 1; c < 4; c++) max = Math.max(max, Math.abs(got[0][i - c] * a0 - got[1][i - c] * a1)); }
+            if (max > 1.5 / 255) bad.push(kind + ': видеокарта и процессор расходятся до ' + (max * 255).toFixed(2) + ' уровня'); }
+          if (kind === 'blur') { const d = got[0], lv = new Set(); let rough = 0, prev = null, prev2 = null;
+            for (let X = 0; X < W; X++) { const a = d[(280 * W + X) * 4 + 3]; lv.add(a); if (prev2 !== null) rough = Math.max(rough, Math.abs(prev2 - 2 * prev + a)); prev2 = prev; prev = a; }
+            if (lv.size < 150) bad.push('Гаусс: по строке всего ' + lv.size + ' уровней прозрачности (нужно ≥150)');
+            if (rough > 0.4 / 255) bad.push('Гаусс: в 16 битах есть шум/ступеньки ' + (rough * 255).toFixed(3) + ' уровня'); }
+        }
+        docSetBits(8); return bad; });
+      check(!res.length, res.join(' ‖ '));
+  }},
+  { name: '16 бит: корректирующий слой (Уровни ×6 по тёмному плавному фону) и режим «Линейный свет» на видеокарте — при сведении сотни уровней без ступенек; экран 16-битный с дизерингом; 8 бит — экран 8-битный', desk: true, run: async page => {
+      const res = await page.evaluate(async () => { const bad = [], W = 900, H = 1300; // больше одной полосы чтения (1M точек)
+        if (!F16_OK) return [];
+        createDoc(W, H); docSetBits(16); const bg = doc.layers[0];
+        { const g = bg.ctx.createLinearGradient(0, 0, W, 0); g.addColorStop(0, 'rgb(0,0,0)'); g.addColorStop(1, 'rgb(40,40,40)'); bg.ctx.fillStyle = g; bg.ctx.fillRect(0, 0, W, H); } bg.ctx.fillStyle = '#000'; bg.ctx.fillRect(0, 0, W, 50); // метка сверху: строки не должны перевернуться
+        const A = newAdj('levels'); A.adj.rgb.highlightInput = 40; doc.layers.push(A); doc.active = doc.layers.length - 1; layersChanged();
+        const row = (c, y) => { const d = ctx2(c).getImageData(0, y, W, 1, c._f16 ? { pixelFormat: 'rgba-float16' } : undefined).data, k = c._f16 ? 255 : 1, o = []; for (let x = 0; x < W; x++) o.push(d[x * 4 + 1] * k); return o; };
+        const stat = v => { const lv = new Set(v.map(a => Math.round(a * 64))); let jump = 0; for (let i = 1; i < v.length; i++) jump = Math.max(jump, Math.abs(v[i] - v[i - 1])); return { lv: lv.size, jump }; };
+        let f = flatten(1); if (!f._f16) bad.push('сведение 16-битного документа не 16-битное');
+        if (Math.max(...row(f, 10)) > 0.5 || Math.max(...row(f, H - 10)) < 200) bad.push('сведение перевернуло или сдвинуло строки'); let s = stat(row(f, 1250)); if (s.lv < 600 || s.jump > 1.5) bad.push(`Уровни: ${s.lv} оттенков, скачок ${s.jump.toFixed(2)} уровня (нужно ≥600 и ≤1,5)`);
+        if (Math.abs(row(f, 100)[W - 1] - 255) > 4) bad.push('Уровни: правый край не белый (' + row(f, 100)[W - 1].toFixed(1) + ')');
+        // «Линейный свет» (считается на видеокарте) очень прозрачным слоем поверх
+        A.visible = false; const L = newLayer('свет'); L.blend = 'linear-light'; L.opacity = 0.05; L.ctx.fillStyle = '#fff'; L.ctx.fillRect(0, 0, W, H); doc.layers.push(L); layersChanged();
+        f = flatten(1); const v = row(f, 100), ref = row(bg.canvas, 100); let err = 0; for (let x = 0; x < W; x++) err = Math.max(err, Math.abs(v[x] - Math.min(255, ref[x] * 0.95 + 0.05 * Math.min(255, ref[x] + 255))));
+        s = stat(v); if (s.lv < 600 || err > 0.6) bad.push(`Линейный свет: ${s.lv} оттенков, ошибка ${err.toFixed(2)} уровня (нужно ≥600 и ≤0,6)`);
+        // экран
+        A.visible = true; render(); if (!comp._f16) bad.push('экран 16-битного документа не 16-битный');
+        const sv = ctx2(vc).getImageData(0, 0, vc.width, vc.height).data; if (!sv.some(x => x > 0)) bad.push('экран пустой');
+        docSetBits(8); render(); if (comp._f16) bad.push('после «8 бит» экран остался 16-битным');
+        return bad; });
+      check(!res.length, res.join(' ‖ '));
+  }},
+  { name: '16 бит: размытие маски — плавный край без шума и ступенек, маска остаётся 16-битной, отмена точная', desk: true, run: async page => {
+      const res = await page.evaluate(async () => { const bad = [], W = 1200, H = 300;
+        if (!F16_OK) return [];
+        createDoc(W, H); docSetBits(16); sel = null; const L = newLayer('слой'); L.ctx.fillStyle = '#c87'; L.ctx.fillRect(0, 0, W, H); doc.layers.push(L); doc.active = doc.layers.length - 1;
+        L.mask = newMask(L); const mx = ctx2(L.mask.canvas); mx.clearRect(0, 0, W, H); mx.fillStyle = '#fff'; mx.fillRect(0, 0, W / 2, H); layersChanged();
+        if (!L.mask.canvas._f16) return ['маска не 16-битная'];
+        const rd = () => mx.getImageData(0, 0, W, H, { pixelFormat: 'rgba-float16' }).data, b0 = Float32Array.from(rd());
+        maskBlurOpen(); if (!mblur) return ['окно размытия маски не открылось']; mblur.px = 200; maskBlurApply();
+        if (!L.mask.canvas._f16) bad.push('маска стала 8-битной');
+        const d = rd(), lv = new Set(); let rough = 0, mono = true, p2 = null, p1 = null;
+        for (let x = 0; x < W; x++) { const a = d[(150 * W + x) * 4 + 3]; lv.add(a); if (p1 !== null && a > p1 + 1e-6) mono = false; if (p2 !== null) rough = Math.max(rough, Math.abs(p2 - 2 * p1 + a)); p2 = p1; p1 = a; }
+        if (lv.size < 300) bad.push('по строке ' + lv.size + ' уровней маски (нужно ≥300)');
+        if (!mono) bad.push('край маски не монотонный — шум');
+        if (rough > 0.3 / 255) bad.push('ступеньки/шум ' + (rough * 255).toFixed(3) + ' уровня');
+        undo(); const u = rd(); let du = 0; for (let i = 0; i < u.length; i++) du = Math.max(du, Math.abs(u[i] - b0[i])); if (du > 0) bad.push('отмена не точная (' + du + ')');
+        docSetBits(8); return bad; });
+      check(!res.length, res.join(' ‖ '));
+  }},
   { name: 'PSD 16 бит на айпаде: открывается 8-битным документом, картинка та же (±1 уровень)', desk: false, run: async page => {
       const res = await page.evaluate(async () => { const bad = [], D0 = doc;
         try { if (!F16_OK) return bad;

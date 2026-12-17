@@ -123,7 +123,13 @@ function adjLut(L){
   const f=adjFn(L.adj), N=ADJ_N, out=new Uint8Array(N*N*N*4), o=[0,0,0]; let p=0;
   for (let b=0;b<N;b++) for (let g=0;g<N;g++) for (let r=0;r<N;r++){ o[0]=r/(N-1); o[1]=g/(N-1); o[2]=b/(N-1); f(o);
     out[p++]=clamp(o[0],0,1)*255+0.5; out[p++]=clamp(o[1],0,1)*255+0.5; out[p++]=clamp(o[2],0,1)*255+0.5; out[p++]=255; }
-  L._lut={bytes:out, key:key+'#'+L.id}; L._lutKey=key; return L._lut;
+  L._lut={bytes:out, key:key+'#'+L.id, fn:f}; L._lutKey=key; return L._lut;
+}
+function adjLutF(lut){ // №255 16 bit: the same table without rounding to 8 bits (built on first use in a 16-bit document)
+  if (lut.f) return lut.f; const N=ADJ_N, out=new Float32Array(N*N*N*4), o=[0,0,0]; let p=0;
+  for (let b=0;b<N;b++) for (let g=0;g<N;g++) for (let r=0;r<N;r++){ o[0]=r/(N-1); o[1]=g/(N-1); o[2]=b/(N-1); lut.fn(o);
+    out[p++]=clamp(o[0],0,1); out[p++]=clamp(o[1],0,1); out[p++]=clamp(o[2],0,1); out[p++]=1; }
+  return lut.f=out;
 }
 function lutApplyCPU(d, n, lut){ const N=ADJ_N, S=(N-1)/255, N2=N*N;
   for (let i=0;i<n;i++){ const j=i*4; if (!d[j+3]) continue;
@@ -146,9 +152,11 @@ function aglGet(){
 in vec2 p; out vec2 uv; void main(){ uv=vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position=vec4(p,0.0,1.0); }`));
     gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `#version 300 es
 precision highp float; precision highp sampler3D;
-uniform sampler2D src; uniform sampler3D lut; in vec2 uv; out vec4 o;
+uniform sampler2D src; uniform sampler3D lut; uniform float dith; in vec2 uv; out vec4 o;
+float hash(vec2 p){ p=fract(p*vec2(443.897,441.423)); p+=dot(p,p.yx+19.19); return fract((p.x+p.y)*p.x); }
 void main(){ vec4 c=texture(src,uv); if (c.a<=0.0){ o=vec4(0.0); return; }
-  vec3 t=c.rgb*(${ADJ_N-1}.0/${ADJ_N}.0)+0.5/${ADJ_N}.0; o=vec4(texture(lut,t).rgb, c.a); }`));
+  vec3 t=c.rgb*(${ADJ_N-1}.0/${ADJ_N}.0)+0.5/${ADJ_N}.0; o=vec4(texture(lut,t).rgb, c.a);
+  if (dith>0.0) o.rgb=clamp(o.rgb+(hash(gl_FragCoord.xy)-0.5)/255.0, 0.0, 1.0); }`));
     gl.linkProgram(pr); if (!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     gl.useProgram(pr);
     const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
@@ -157,28 +165,30 @@ void main(){ vec4 c=texture(src,uv); if (c.a<=0.0){ o=vec4(0.0); return; }
     for (const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
     const lut=gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D,lut);
     for (const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_R,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D,k,v);
-    gl.uniform1i(gl.getUniformLocation(pr,'src'),0); gl.uniform1i(gl.getUniformLocation(pr,'lut'),1);
+    gl.uniform1i(gl.getUniformLocation(pr,'src'),0); gl.uniform1i(gl.getUniformLocation(pr,'lut'),1); const uD=gl.getUniformLocation(pr,'dith');
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
     c.addEventListener('webglcontextlost', e=>{ e.preventDefault(); gpuNote('видеочасть сброшена (WebGL: корректирующие слои)'); AGL.gl=null; });
-    Object.assign(AGL,{gl, canvas:c, lutKey:null}); return AGL;
+    Object.assign(AGL,{gl, canvas:c, lutKey:null, uD}); return AGL;
   }catch(e){ console.warn('adjustments: no WebGL2, CPU path', e); AGL.failed=true; return null; }
 }
-function aglRun(srcCanvas, lut){
-  const A=AGL, gl=A.gl, w=srcCanvas.width, h=srcCanvas.height;
-  if (A.canvas.width!==w || A.canvas.height!==h){ A.canvas.width=w; A.canvas.height=h; }
-  gl.viewport(0,0,w,h);
-  gl.activeTexture(gl.TEXTURE0); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,srcCanvas);
-  if (A.lutKey!==lut.key){ gl.activeTexture(gl.TEXTURE1); gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA8,ADJ_N,ADJ_N,ADJ_N,0,gl.RGBA,gl.UNSIGNED_BYTE,lut.bytes); A.lutKey=lut.key; }
-  gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3);
+function aglRun(srcCanvas, lut, hqCtx){ // hqCtx: №255 a 16-bit document canvas — the result is written there in full precision (returns true)
+  const A=AGL, gl=A.gl, w=srcCanvas.width, h=srcCanvas.height, F=!!srcCanvas._f16;
+  gl.activeTexture(gl.TEXTURE0); glUp(gl, srcCanvas);
+  const lk=lut.key+(F?'|f':''); if (A.lutKey!==lk){ gl.activeTexture(gl.TEXTURE1);
+    if (F) gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA16F,ADJ_N,ADJ_N,ADJ_N,0,gl.RGBA,gl.FLOAT,adjLutF(lut)); else gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA8,ADJ_N,ADJ_N,ADJ_N,0,gl.RGBA,gl.UNSIGNED_BYTE,lut.bytes); A.lutKey=lk; }
+  const hq = !!hqCtx && glHQ(A,w,h);
+  if (!hq){ if (A.canvas.width!==w || A.canvas.height!==h){ A.canvas.width=w; A.canvas.height=h; } gl.viewport(0,0,w,h); }
+  gl.uniform1f(A.uD, F && !hq ? 1 : 0); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3);
+  if (hq){ glHQRead(A,w,h,false,hqCtx); return true; }
   return A.canvas;
 }
 function aglShrink(){ const A=AGL; if(!A.gl) return; const gl=A.gl; A.canvas.width=A.canvas.height=1;
   gl.activeTexture(gl.TEXTURE0); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4)); }
 const adjPool=[];
-function adjBuf(i,w,h){ // screen-size buffers are kept, other sizes are throwaway (big exports must not stay in memory)
+function adjBuf(i,w,h,f16){ // screen-size buffers are kept, other sizes are throwaway (big exports must not stay in memory)
   const keep = typeof comp!=='undefined' && comp && w===comp.width && h===comp.height;
-  if (keep){ let c=adjPool[i]; if(!c||c.width!==w||c.height!==h){ c=mk(w,h); adjPool[i]=c; } return c; }
-  return mk(w,h);
+  if (keep){ let c=adjPool[i]; if(!c||c.width!==w||c.height!==h||!!c._f16!==!!f16){ c=mk(w,h,!!f16); adjPool[i]=c; } return c; }
+  return mk(w,h,!!f16);
 }
 function clipBase(L){ const i=doc.layers.indexOf(L);
   for (let j=i-1;j>=0;j--){ const b=doc.layers[j]; if (b.parent!==L.parent) continue; if (isAdj(b) || b.clip) continue; return b; } // №173: a group is a base too (its whole content is the shape)
@@ -186,17 +196,18 @@ function clipBase(L){ const i=doc.layers.indexOf(L);
 function adjComposite(ctx, L, opt){
   const cw=ctx.canvas.width, ch=ctx.canvas.height; if (!cw||!ch) return;
   const lut=adjLut(L), g=aglGet(), map=opt.map||mapIdentity, screen = typeof comp!=='undefined' && comp && cw===comp.width && ch===comp.height;
-  const t=adjBuf(0,cw,ch), tx=ctx2(t); tx.setTransform(1,0,0,1,0,0); tx.globalAlpha=1;
-  if (g){ tx.globalCompositeOperation='copy'; tx.drawImage(aglRun(ctx.canvas,lut),0,0); if (!screen) aglShrink(); }
+  const F=!!ctx.canvas._f16, t=adjBuf(0,cw,ch,F), tx=ctx2(t); tx.setTransform(1,0,0,1,0,0); tx.globalAlpha=1;
+  if (g){ if (!(F && !ctx.canvas._scr && aglRun(ctx.canvas,lut,tx)===true)){ tx.globalCompositeOperation='copy'; tx.drawImage(aglRun(ctx.canvas,lut),0,0); } if (!screen) aglShrink(); }
+  else if (F){ const id=f16To255(ctx2(ctx.canvas).getImageData(0,0,cw,ch,{pixelFormat:'rgba-float16'})), L8=Float32Array.from(adjLutF(lut), v=>v*255); lutApplyCPU(id.data,cw*ch,L8); tx.putImageData(f255To16(id),0,0); }
   else { const id=ctx2(ctx.canvas,{willReadFrequently:true}).getImageData(0,0,cw,ch); lutApplyCPU(id.data,cw*ch,lut.bytes); tx.globalCompositeOperation='copy'; tx.putImageData(id,0,0); }
   tx.globalCompositeOperation='source-over';
   if (L.blend && L.blend!=='source-over' && L.blend!=='pass'){ // №106: the corrected picture is blended onto what is under it
-    const u=adjBuf(2,cw,ch), ux=ctx2(u); ux.setTransform(1,0,0,1,0,0); ux.globalAlpha=1; ux.globalCompositeOperation='copy'; ux.drawImage(ctx.canvas,0,0); ux.globalCompositeOperation='source-over';
+    const u=adjBuf(2,cw,ch,F), ux=ctx2(u); u._scr=ctx.canvas._scr; ux.setTransform(1,0,0,1,0,0); ux.globalAlpha=1; ux.globalCompositeOperation='copy'; ux.drawImage(ctx.canvas,0,0); ux.globalCompositeOperation='source-over';
     blendDraw(ux, L.blend, t, 0, 0); ux.globalCompositeOperation='destination-in'; ux.drawImage(ctx.canvas,0,0); ux.globalCompositeOperation='source-over';
     tx.globalCompositeOperation='copy'; tx.drawImage(u,0,0); tx.globalCompositeOperation='source-over'; }
   let m=null; const base = L.clip ? clipBase(L) : null;
   if ((L.mask && L.mask.enabled) || base){
-    m=adjBuf(1,cw,ch); const mx=ctx2(m); mx.setTransform(1,0,0,1,0,0); mx.globalAlpha=1; mx.globalCompositeOperation='source-over'; mx.clearRect(0,0,cw,ch);
+    m=adjBuf(1,cw,ch,F); const mx=ctx2(m); mx.setTransform(1,0,0,1,0,0); mx.globalAlpha=1; mx.globalCompositeOperation='source-over'; mx.clearRect(0,0,cw,ch);
     if (L.mask && L.mask.enabled) map(mx, L.mask.canvas, L); else { mx.fillStyle='#fff'; mx.fillRect(0,0,cw,ch); }
     if (base){ for (const [cv, owner] of clipMasks(base)){
       mx.save(); mx.setTransform(1,0,0,1,0,0); mx.globalCompositeOperation='destination-in'; map(mx, cv, owner); mx.restore(); } }

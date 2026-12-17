@@ -81,9 +81,45 @@ function sizeStage(){ stageRect=null;
   const st = $('#stage'); dpr = Math.min(window.devicePixelRatio||1, 2);
   const W = Math.round(st.clientWidth*dpr), H = Math.round(st.clientHeight*dpr);
   for (const c of [vc, oc]) { c.width = W; c.height = H; }
-  comp = mk(W,H); tLayer = mk(W,H); tStroke = mk(W,H); tMask = mk(W,H);
+  scrMake(W,H);
   requestRender();
 }
+
+/* №255 16 bit: the screen buffers follow the document's depth (a 16-bit picture is composed in float and dithered once, on
+   the way to the 8-bit screen — no bands on screen either); they are marked _scr: GPU passes on them stay fast (8-bit out,
+   dithered on the GPU), passes on document-size canvases of a 16-bit document keep full precision (glHQ) */
+function scrMake(W,H){ const b=doc16(); comp=mk(W,H,b); tLayer=mk(W,H,b); tStroke=mk(W,H,b); tMask=mk(W,H,b); for (const c of [comp,tLayer,tStroke,tMask]) c._scr=true; }
+function scrRebit(){ scrMake(comp.width, comp.height); liveCacheFree(); previewDrop(); grpPool=[]; clipPool=null; if (typeof adjPool!=='undefined') adjPool.length=0; }
+let scrNoise=null;
+function scrDither(x, R){ // ±½ level of fixed noise before the float picture becomes 8-bit on screen (like Photoshop's dither)
+  if (!x.canvas._f16) return;
+  if (!scrNoise){ const N=64, c=mk(N,N,true), f=new Float16Array(N*N*4); let s=0x9e3779b9;
+    for (let i=0;i<N*N;i++){ s^=s<<13; s^=s>>>17; s^=s<<5; s>>>=0; f[i*4]=f[i*4+1]=f[i*4+2]=1; f[i*4+3]=(s/4294967296)/255; }
+    ctx2(c).putImageData(new ImageData(f,N,N,{pixelFormat:'rgba-float16'}),0,0); scrNoise=x.createPattern(c,'repeat'); }
+  x.save(); x.setTransform(1,0,0,1,0,0); x.globalAlpha=1; x.globalCompositeOperation='lighter'; x.fillStyle=scrNoise;
+  if (R) x.fillRect(...R); else x.fillRect(0,0,x.canvas.width,x.canvas.height); x.restore(); }
+/* 16-bit GPU passes on document canvases: the source goes up as half-float, the pass renders into an RGBA16F target,
+   which is read back in bands into the float16 canvas (rows flipped; premultiplied output is un-premultiplied) */
+function glUp(gl, c){ if (c._f16) gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,gl.RGBA,gl.HALF_FLOAT,c); else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c); }
+function glHQ(G, W, H){
+  const gl=G.gl; if (G.hq===undefined) G.hq=!!gl.getExtension('EXT_color_buffer_float'); if (!G.hq) return false;
+  if (!G.hqT || G.hqW!==W || G.hqH!==H){ if (G.hqT) gl.deleteTexture(G.hqT); const u=gl.getParameter(gl.ACTIVE_TEXTURE); gl.activeTexture(gl.TEXTURE7);
+    G.hqT=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,G.hqT); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,W,H,0,gl.RGBA,gl.HALF_FLOAT,null); gl.activeTexture(u);
+    G.hqF=G.hqF||gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,G.hqF); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,G.hqT,0); G.hqW=W; G.hqH=H;
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){ gl.bindFramebuffer(gl.FRAMEBUFFER,null); G.hq=false; return false; } }
+  else gl.bindFramebuffer(gl.FRAMEBUFFER,G.hqF);
+  gl.viewport(0,0,W,H); return true; }
+function glHQRead(G, W, H, premul, ctx){ // replaces ctx's canvas (W×H) by the target, like drawImage with 'copy' (but keeps ctx's clip)
+  const gl=G.gl, B=Math.max(1,Math.min(H,Math.floor(1048576/W))), f=new Float32Array(W*B*4), h=new Float16Array(W*B*4), band=mk(W,B,true), bx=ctx2(band);
+  ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+  for (let y0=0; y0<H; y0+=B){ const n=Math.min(B,H-y0); gl.readPixels(0,H-y0-n,W,n,gl.RGBA,gl.FLOAT,f);
+    for (let r=0;r<n;r++){ const s=(n-1-r)*W*4, d=r*W*4; for (let i=0;i<W*4;i+=4){ const a=f[s+i+3];
+      if (!premul){ h[d+i]=f[s+i]; h[d+i+1]=f[s+i+1]; h[d+i+2]=f[s+i+2]; h[d+i+3]=a; }
+      else if (a>0){ h[d+i]=f[s+i]/a; h[d+i+1]=f[s+i+1]/a; h[d+i+2]=f[s+i+2]/a; h[d+i+3]=a; } else h[d+i]=h[d+i+1]=h[d+i+2]=h[d+i+3]=0; } }
+    bx.putImageData(new ImageData(n===B ? h : h.subarray(0,W*n*4),W,n,{pixelFormat:'rgba-float16'}),0,0);
+    ctx.clearRect(0,y0,W,n); ctx.drawImage(band,0,0,W,n,0,y0,W,n); }
+  ctx.restore(); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  if (W*H>4e6){ gl.deleteTexture(G.hqT); G.hqT=null; } }
 
 /* ============ document & layers ============ */
 function newLayer(name, fillWhite){
@@ -142,7 +178,7 @@ function bglGet(){
 in vec2 p; out vec2 uv; void main(){ uv=vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position=vec4(p,0.0,1.0); }`));
     gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `#version 300 es
 precision highp float;
-uniform sampler2D bd; uniform sampler2D sc; uniform float op; uniform int mode; in vec2 uv; out vec4 o;
+uniform sampler2D bd; uniform sampler2D sc; uniform float op; uniform int mode; uniform float dith; in vec2 uv; out vec4 o;
 float burn(float b,float s){ return b>=1.0 ? 1.0 : s<=0.0 ? 0.0 : 1.0-min(1.0,(1.0-b)/s); }
 float dodge(float b,float s){ return b<=0.0 ? 0.0 : s>=1.0 ? 1.0 : min(1.0,b/(1.0-s)); }
 float vivid(float b,float s){ return s<=0.5 ? burn(b,2.0*s) : dodge(b,2.0*(s-0.5)); }
@@ -163,6 +199,7 @@ void main(){
   vec3 mixd=(1.0-B.a)*cs + B.a*r;                               // where the backdrop is empty the layer shows as it is
   float ao=as+B.a*(1.0-as);
   o=vec4(as*mixd + (1.0-as)*B.a*cb, ao);                        // premultiplied out
+  if (dith>0.0) o.rgb=clamp(o.rgb+(hash(gl_FragCoord.xy+vec2(17.31,5.13))-0.5)/255.0, 0.0, o.a); // №255 16-bit screen
 }`));
     gl.linkProgram(pr); if (!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     gl.useProgram(pr);
@@ -171,7 +208,7 @@ void main(){
     const tex=unit=>{ const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,t);
       for (const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v); return t; };
     const tB=tex(0), tS=tex(1);
-    const U={bd:gl.getUniformLocation(pr,'bd'), sc:gl.getUniformLocation(pr,'sc'), op:gl.getUniformLocation(pr,'op'), mode:gl.getUniformLocation(pr,'mode')};
+    const U={bd:gl.getUniformLocation(pr,'bd'), sc:gl.getUniformLocation(pr,'sc'), op:gl.getUniformLocation(pr,'op'), mode:gl.getUniformLocation(pr,'mode'), dith:gl.getUniformLocation(pr,'dith')};
     gl.uniform1i(U.bd,0); gl.uniform1i(U.sc,1);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
     c.addEventListener('webglcontextlost', e=>{ e.preventDefault(); gpuNote('видеочасть сброшена (WebGL: режимы наложения)'); BGL.gl=null; });
@@ -184,15 +221,19 @@ function blendDraw(ctx, mode, ...args){
   if (!m){ ctx.globalCompositeOperation=mode||'source-over'; ctx.drawImage(...args); return; }
   const G=bglGet(); if (!G){ ctx.globalCompositeOperation='source-over'; ctx.drawImage(...args); return; }
   const dst=ctx.canvas, W=dst.width, H=dst.height, op=ctx.globalAlpha;
-  if (!blendTmp) blendTmp=document.createElement('canvas');
+  const F=!!dst._f16, HQ=F && !dst._scr; // №255: a 16-bit target — the layer goes up in half-float
+  if (!blendTmp || !!blendTmp._f16!==F){ blendTmp=F ? mk(1,1,true) : document.createElement('canvas'); }
   if (blendTmp.width!==W || blendTmp.height!==H){ blendTmp.width=W; blendTmp.height=H; }
-  const t=blendTmp.getContext('2d'); t.setTransform(1,0,0,1,0,0); t.globalAlpha=1; t.globalCompositeOperation='source-over'; t.clearRect(0,0,W,H);
+  const t=ctx2(blendTmp); t.setTransform(1,0,0,1,0,0); t.globalAlpha=1; t.globalCompositeOperation='source-over'; t.clearRect(0,0,W,H);
   t.imageSmoothingEnabled=ctx.imageSmoothingEnabled; t.imageSmoothingQuality=ctx.imageSmoothingQuality; t.setTransform(ctx.getTransform()); t.drawImage(...args); t.setTransform(1,0,0,1,0,0);
-  const gl=G.gl; if (G.canvas.width!==W || G.canvas.height!==H){ G.canvas.width=W; G.canvas.height=H; } gl.viewport(0,0,W,H);
-  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,G.tB); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,dst);
-  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,G.tS); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,blendTmp);
-  gl.uniform1f(G.U.op,op); gl.uniform1i(G.U.mode,m); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3);
-  ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=1; ctx.globalCompositeOperation='copy'; ctx.drawImage(G.canvas,0,0); ctx.restore();
+  const gl=G.gl;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,G.tB); glUp(gl,dst);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,G.tS); glUp(gl,blendTmp);
+  const hq = HQ && glHQ(G,W,H);
+  if (!hq){ if (G.canvas.width!==W || G.canvas.height!==H){ G.canvas.width=W; G.canvas.height=H; } gl.viewport(0,0,W,H); }
+  gl.uniform1f(G.U.op,op); gl.uniform1i(G.U.mode,m); gl.uniform1f(G.U.dith, F && !hq ? 1 : 0); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3);
+  if (hq) glHQRead(G,W,H,true,ctx);
+  else { ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=1; ctx.globalCompositeOperation='copy'; ctx.drawImage(G.canvas,0,0); ctx.restore(); }
   if (W*H>4e6){ t.clearRect(0,0,W,H); }
 }
 
@@ -214,7 +255,8 @@ function groupAlpha(G){ const key=contentVer+'|'+structVer+'|'+(G.mask&&G.mask.e
 function clipMasks(base){ return isGroup(base) ? [[groupAlpha(base), CLIP_NOL]] : [[base.canvas, base], ...(base.mask && base.mask.enabled ? [[base.mask.canvas, base]] : [])]; }
 function clipComposite(ctx, leaf, opt, L, base){ // №103: draw L alone, keep it only where the base layer (and its mask) has pixels, then blend it in
   const cw=ctx.canvas.width, ch=ctx.canvas.height; let t=clipPool;
-  if (!t || t.width!==cw || t.height!==ch){ t=mk(cw,ch); if (typeof comp!=='undefined' && comp && cw===comp.width && ch===comp.height) clipPool=t; }
+  if (!t || t.width!==cw || t.height!==ch || !!t._f16!==!!ctx.canvas._f16){ t=mk(cw,ch,!!ctx.canvas._f16); if (typeof comp!=='undefined' && comp && cw===comp.width && ch===comp.height) clipPool=t; }
+  t._scr=ctx.canvas._scr;
   const tx=ctx2(t); tx.setTransform(1,0,0,1,0,0); tx.globalAlpha=1; tx.globalCompositeOperation='source-over'; tx.clearRect(0,0,cw,ch);
   tx.imageSmoothingEnabled=ctx.imageSmoothingEnabled; tx.imageSmoothingQuality=ctx.imageSmoothingQuality; tx.setTransform(ctx.getTransform());
   const bl=L.blend; L.blend='source-over'; try{ leaf(tx, L); } finally{ L.blend=bl; }
@@ -237,13 +279,14 @@ function composeTree(ctx, leaf, opt={}, P=opt.P||null, depth=0){
     const gm = L.mask && L.mask.enabled;
     if (L.blend==='pass' && L.opacity>=1 && !gm){ composeTree(ctx, leaf, opt, L, depth+1); continue; }
     const cw=ctx.canvas.width, ch=ctx.canvas.height; let t=grpPool[depth];
-    if (!t || t.width!==cw || t.height!==ch){ t=mk(cw,ch); if (cw===comp.width && ch===comp.height) grpPool[depth]=t; }
+    if (!t || t.width!==cw || t.height!==ch || !!t._f16!==!!ctx.canvas._f16){ t=mk(cw,ch,!!ctx.canvas._f16); if (cw===comp.width && ch===comp.height) grpPool[depth]=t; }
+    t._scr=ctx.canvas._scr;
     const tx=ctx2(t); tx.setTransform(1,0,0,1,0,0); tx.globalAlpha=1; tx.globalCompositeOperation='source-over'; tx.clearRect(0,0,cw,ch);
     tx.imageSmoothingEnabled=ctx.imageSmoothingEnabled; tx.imageSmoothingQuality=ctx.imageSmoothingQuality;
     if (L.blend==='pass'){ // №148: сквозная группа с непрозрачностью / маской — как в Фотошопе: участники ложатся на то, что под группой,
       // а результат смешивается с подложкой на opacity × маска (было: считалась отдельно — «Перекрытие» внутри ложилось на пустоту, серой пеленой)
       tx.drawImage(ctx.canvas,0,0); tx.setTransform(ctx.getTransform()); composeTree(tx, leaf, opt, L, depth+1); tx.setTransform(1,0,0,1,0,0);
-      let k=null; if (gm){ k=mk(cw,ch); const kx=ctx2(k); kx.fillStyle='#fff'; kx.fillRect(0,0,cw,ch); kx.globalCompositeOperation='destination-in'; (opt.map||mapIdentity)(kx, L.mask.canvas, L);
+      let k=null; if (gm){ k=mk(cw,ch,!!ctx.canvas._f16); const kx=ctx2(k); kx.fillStyle='#fff'; kx.fillRect(0,0,cw,ch); kx.globalCompositeOperation='destination-in'; (opt.map||mapIdentity)(kx, L.mask.canvas, L);
         tx.save(); tx.globalAlpha=1; tx.globalCompositeOperation='destination-in'; tx.drawImage(k,0,0); tx.restore(); } // №216: leaves of flatten / compositeRegion leave their opacity on tx — it must not weaken the group mask (export and «Слить видимые» lost opacity)
       ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=L.opacity; ctx.globalCompositeOperation='destination-out'; // подложка × (1 − k)
       if (k) ctx.drawImage(k,0,0); else { ctx.fillStyle='#000'; ctx.fillRect(0,0,cw,ch); }
@@ -327,7 +370,7 @@ function strokeCacheBuild(L){
   for (let i=idx+1;i<doc.layers.length;i++){ const X=doc.layers[i]; if (anc.has(X) || !shown(X)) continue;
     if (X.kind==='adj') return null; if (isGroup(X) ? !['pass','source-over'].includes(X.blend) : X.blend!=='source-over') return null; }
   const W=comp.width, H=comp.height;
-  for (const k of ['scBelow','scAbove']){ let c = k==='scBelow' ? scBelow : scAbove; if (!c || c.width!==W || c.height!==H){ c=mk(W,H); if (k==='scBelow') scBelow=c; else scAbove=c; } }
+  for (const k of ['scBelow','scAbove']){ let c = k==='scBelow' ? scBelow : scAbove; if (!c || c.width!==W || c.height!==H || !!c._f16!==!!comp._f16){ c=mk(W,H,!!comp._f16); c._scr=true; if (k==='scBelow') scBelow=c; else scAbove=c; } }
   const bi=X=>isGroup(X) ? blockStart(X)>idx : doc.layers.indexOf(X)>=idx, ai=X=>isGroup(X) ? doc.layers.indexOf(X)<idx : doc.layers.indexOf(X)<=idx;
   for (const [c,skip] of [[scBelow,bi],[scAbove,ai]]){ const x=ctx2(c); x.setTransform(1,0,0,1,0,0); x.globalAlpha=1; x.globalCompositeOperation='source-over'; x.clearRect(0,0,W,H);
     x.imageSmoothingEnabled=view.s<2.5; x.imageSmoothingQuality=view.s<1?'medium':'low';
@@ -399,7 +442,7 @@ function getPreview(){
   if (preview && canvasLost(preview)){ gpuNote('копия для навигации потеряна'); previewDrop(); }
   if (preview && previewVer===contentVer && preview._doc===doc) return preview; // №126: never another tab's picture
   const k=Math.min(1, 2560/Math.max(doc.w,doc.h)), w=Math.round(doc.w*k), h=Math.round(doc.h*k);
-  if (!preview || preview.width!==w || preview.height!==h) preview=watchLost(mk(w,h));
+  if (!preview || preview.width!==w || preview.height!==h || !!preview._f16!==doc16()){ preview=watchLost(mk(w,h)); preview._scr=true; }
   preview._bad=false; flattenInto(preview, w, h);
   previewVer=contentVer; preview._doc=doc; return preview;
 }
@@ -414,7 +457,7 @@ function renderStrokePart(){
   const cc=ctx2(comp); cc.save(); cc.setTransform(1,0,0,1,0,0); cc.globalAlpha=1; cc.globalCompositeOperation='source-over'; cc.beginPath(); cc.rect(...R); cc.clip(); cc.clearRect(...R);
   const smooth = view.s < 2.5; for (const c of [cc, ctx2(tLayer), ctx2(tMask), ctx2(tStroke)]){ c.imageSmoothingEnabled = smooth; c.imageSmoothingQuality = view.s<1 ? 'medium' : 'low'; }
   cc.drawImage(scBelow,0,0); cc.save(); setVT(cc); cc.beginPath(); cc.rect(0,0,doc.w,doc.h); cc.clip(); if (L.visible) drawLayer(cc, L); cc.restore();
-  cc.setTransform(1,0,0,1,0,0); cc.globalAlpha=1; cc.globalCompositeOperation='source-over'; cc.drawImage(scAbove,0,0); cc.restore();
+  cc.setTransform(1,0,0,1,0,0); cc.globalAlpha=1; cc.globalCompositeOperation='source-over'; cc.drawImage(scAbove,0,0); cc.restore(); scrDither(cc, R);
   RCLIP=null;
   vx.save(); vx.setTransform(1,0,0,1,0,0); vx.globalAlpha=1; vx.globalCompositeOperation='source-over'; vx.beginPath(); vx.rect(...R); vx.clip();
   vx.fillStyle=BG; vx.fillRect(...R); setVT(vx); const pat=getChecker(); try{ pat.setTransform(new DOMMatrix().scale(1/view.s)); }catch(e){} vx.fillStyle=pat; vx.fillRect(0,0,doc.w,doc.h);
@@ -422,7 +465,7 @@ function renderStrokePart(){
   renderOverlay(); return true;
 }
 function render(){
-  needRender=false; if(!doc) return; if (!$('#selbar').hidden || !$('#genbar').hidden) placeCtxBars();
+  needRender=false; if(!doc) return; if (!!comp._f16!==doc16()) scrRebit(); if (!$('#selbar').hidden || !$('#genbar').hidden) placeCtxBars();
   if ((stroke||liqStroke) && !fullPending && renderStrokePart()) return;
   fullPending=false;
   const W=vc.width, H=vc.height;
@@ -444,7 +487,7 @@ function render(){
   for (const c of [cc, ctx2(tLayer), ctx2(tMask), ctx2(tStroke)]){ c.imageSmoothingEnabled = smooth; c.imageSmoothingQuality = view.s<1 ? 'medium' : 'low'; }
   cc.save(); setVT(cc); cc.beginPath(); cc.rect(0,0,doc.w,doc.h); cc.clip();
   composeAll(cc);
-  cc.restore();
+  cc.restore(); scrDither(cc);
   vx.setTransform(1,0,0,1,0,0); vx.drawImage(comp,0,0);
   if (xf){ // part of the piece that hangs outside the canvas: shown faded
     vx.save(); setVT(vx); vx.beginPath(); vx.rect(-1e6,-1e6,2e6,2e6); vx.rect(0,0,doc.w,doc.h); vx.clip('evenodd');

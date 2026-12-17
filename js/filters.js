@@ -690,7 +690,7 @@ precision highp float; precision highp int; precision highp sampler2D; precision
 out vec4 o;
 `;
     const prog=src=>{ const pr=gl.createProgram(); gl.attachShader(pr,VS); gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,HEAD+src)); gl.bindAttribLocation(pr,0,'p'); gl.linkProgram(pr);
-      if (!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr)); const u={}; return {pr, u:n=>(n in u)?u[n]:(u[n]=gl.getUniformLocation(pr,n))}; };
+      if (!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr)); const u={}; return {pr, src, u:n=>(n in u)?u[n]:(u[n]=gl.getUniformLocation(pr,n))}; };
     const P={
       // premultiplied channels like filtProcess: rgb·a/255, alpha 0..255
       prep: prog(`uniform usampler2D src;
@@ -730,6 +730,10 @@ void main(){ ivec2 q=ivec2(gl_FragCoord.xy); vec4 d=vec4(texelFetch(src,q,0)); f
     if (sa!=0.0) c=L0+(c-L0)*sat; }
   vec3 n=d.rgb+(clamp(c,0.0,255.0)-d.rgb)*k; o = dith==1 ? DT(n,d.a,q) : vec4(B(n.r),B(n.g),B(n.b),B(d.a)); }`),
     };
+    // 16 бит/канал: те же расчёты, но вход — числа с плавающей точкой (0…255), выход без округления и без дизеринга
+    P.prepF=prog(P.prep.src.replace('uniform usampler2D src;','uniform sampler2D src;'));
+    P.finF=prog(P.fin.src.replace('uniform usampler2D src, wt;','uniform sampler2D src; uniform usampler2D wt;').replace('float B(float v){ return (clamp(roundEven(v),0.0,255.0)+0.25)/255.0; }','float B(float v){ return clamp(v,0.0,255.0); }')
+      .replace('float a=b.a, ia=a>0.5?255.0/a:0.0;','float a=b.a, ia=a>1e-4?255.0/a:0.0;').replace('if (b.a>0.5){','if (b.a>1e-4){')); // самые слабые хвосты размытия не обнуляются
     const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT,1); gl.pixelStorei(gl.PACK_ALIGNMENT,1);
@@ -744,12 +748,13 @@ function fglTex(G, ifmt, fmt, type, W, H, data){ const gl=G.gl, t=gl.createTextu
   for (const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
   gl.texImage2D(gl.TEXTURE_2D,0,ifmt,W,H,0,fmt,type,data||null); return t; }
 function fglFree(){ const G=FGL, s=G.set; G.set=null; if (!G.gl || !s) return; for (const k of ['A','Bt','src','wt','out']) if (s[k]) G.gl.deleteTexture(s[k]); }
-function fglSet(G, W, H, rgba, keep){ // working textures of this size: two float ping-pong targets (+ bytes in / out for the filters)
-  const gl=G.gl; let s=G.set;
-  if (s && (s.W!==W || s.H!==H || s.rgba!==rgba)){ fglFree(); s=null; }
+function fglSet(G, W, H, rgba, keep, fl){ // working textures of this size: two float ping-pong targets (+ bytes in / out for the filters; fl — floats in / out, 16 бит)
+  const gl=G.gl; let s=G.set; fl=!!fl;
+  if (s && (s.W!==W || s.H!==H || s.rgba!==rgba || (rgba && s.fl!==fl))){ fglFree(); s=null; }
   if (!s){ const F = rgba ? gl.RGBA32F : gl.R32F, f = rgba ? gl.RGBA : gl.RED;
-    s={W, H, rgba, A:fglTex(G,F,f,gl.FLOAT,W,H), Bt:fglTex(G,F,f,gl.FLOAT,W,H)};
-    if (rgba){ s.src=fglTex(G,gl.RGBA8UI,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,W,H); s.wt=fglTex(G,gl.R8UI,gl.RED_INTEGER,gl.UNSIGNED_BYTE,W,H); s.out=fglTex(G,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,W,H); }
+    s={W, H, rgba, fl, A:fglTex(G,F,f,gl.FLOAT,W,H), Bt:fglTex(G,F,f,gl.FLOAT,W,H)};
+    if (rgba){ s.src = fl ? fglTex(G,gl.RGBA32F,gl.RGBA,gl.FLOAT,W,H) : fglTex(G,gl.RGBA8UI,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,W,H); s.wt=fglTex(G,gl.R8UI,gl.RED_INTEGER,gl.UNSIGNED_BYTE,W,H);
+      s.out = fl ? fglTex(G,gl.RGBA32F,gl.RGBA,gl.FLOAT,W,H) : fglTex(G,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,W,H); }
     G.set=s; }
   s.keep=keep; return s; }
 function fglDraw(G, P, target){ const gl=G.gl; gl.bindFramebuffer(gl.FRAMEBUFFER,G.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,target,0);
@@ -765,18 +770,19 @@ function filtGL(d, W, H, kind, t, sig, wts, geo, keep){
   if (W*H<FGL_MIN || !FILT_GPU) return false;
   const G=fglGet(); if (!G || W>G.max || H>G.max || (G.soft && FILT_GPU!=='force')) return false;
   try{
-    const gl=G.gl, s=fglSet(G,W,H,true,keep);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,s.src); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,W,H,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,new Uint8Array(d.buffer,d.byteOffset,W*H*4));
+    const fl=d instanceof Float32Array, gl=G.gl, s=fglSet(G,W,H,true,keep,fl);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,s.src);
+    if (fl) gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,W,H,gl.RGBA,gl.FLOAT,d); else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,W,H,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,new Uint8Array(d.buffer,d.byteOffset,W*H*4));
     if (wts){ const w8=new Uint8Array(W*H); for (let i=0;i<w8.length;i++) w8[i]=Math.round(wts[i]*255); gl.bindTexture(gl.TEXTURE_2D,s.wt); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,W,H,gl.RED_INTEGER,gl.UNSIGNED_BYTE,w8); }
     gl.viewport(0,0,W,H);
-    const Pp=G.P.prep; gl.useProgram(Pp.pr); gl.uniform1i(Pp.u('src'),0); gl.bindTexture(gl.TEXTURE_2D,s.src); fglDraw(G,Pp,s.A);
+    const Pp=fl?G.P.prepF:G.P.prep; gl.useProgram(Pp.pr); gl.uniform1i(Pp.u('src'),0); gl.bindTexture(gl.TEXTURE_2D,s.src); fglDraw(G,Pp,s.A);
     fglBlur(G,s,sig);
-    const F=G.P.fin; gl.useProgram(F.pr);
+    const F=fl?G.P.finF:G.P.fin; gl.useProgram(F.pr);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,s.src); gl.uniform1i(F.u('src'),0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,s.A); gl.uniform1i(F.u('bl'),1);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,s.wt); gl.uniform1i(F.u('wt'),2);
     gl.uniform1i(F.u('hasW'), wts?1:0); gl.uniform1i(F.u('kind'), kind==='blur'?0:kind==='sharp'?1:2);
-    { const dz=filtDitherOff(kind,geo); gl.uniform1i(F.u('dith'), dz?1:0); gl.uniform2i(F.u('dof'), dz?dz[0]:0, dz?dz[1]:0); }
+    { const dz=fl?null:filtDitherOff(kind,geo); gl.uniform1i(F.u('dith'), dz?1:0); gl.uniform2i(F.u('dof'), dz?dz[0]:0, dz?dz[1]:0); }
     if (kind==='sharp'){ gl.uniform1f(F.u('amt'), t.amt*2.5); gl.uniform1f(F.u('thr'), t.thr*40); }
     if (kind==='soft'){ const p=softParams(t); geo=geo||{ox:0,oy:0,s:1};
       gl.uniform1f(F.u('am'),p.am); gl.uniform1f(F.u('gl'),p.gl); gl.uniform1f(F.u('vg'),p.vg); gl.uniform1f(F.u('vgEl'),p.el?1:0); gl.uniform1f(F.u('rsp'),p.rsp);
@@ -784,7 +790,7 @@ function filtGL(d, W, H, kind, t, sig, wts, geo, keep){
       gl.uniform1f(F.u('mr'),p.mr); gl.uniform1f(F.u('mg'),p.mg); gl.uniform1f(F.u('mb'),p.mb); gl.uniform1f(F.u('sat'),p.sat); gl.uniform1f(F.u('sa'),p.sa);
       gl.uniform1f(F.u('tc'), (p.tk||p.tn||p.sa)?1:0); gl.uniform3f(F.u('geo'), geo.ox, geo.oy, geo.s); }
     fglDraw(G,F,s.out); if (!fglOk(G)) return false;
-    gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(d.buffer,d.byteOffset,W*H*4));
+    if (fl) gl.readPixels(0,0,W,H,gl.RGBA,gl.FLOAT,d); else gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(d.buffer,d.byteOffset,W*H*4));
     gl.activeTexture(gl.TEXTURE0);
     if (!keep) fglFree(); G.used=true; return true;
   }catch(e){ console.warn('filters on the video card failed, processor path', e); fglFree(); return false; }
@@ -852,6 +858,9 @@ const filtSigma = (kind,t) => kind==='blur' ? 0.3+t.r*t.r*60 : kind==='soft' ? 1
    (colour·opacity): at 1–3 % opacity the colour's own contribution is dithered too, not only the opacity (№243 added noise to
    the unpremultiplied colour, which the canvas then rounded away). Values already whole (an untouched opaque area, an empty
    one) stay exactly as they were — no grain on a flat background. Also in «Софт-фокус» (its halo and vignette). */
+// 16 бит: кусок float16 (0…1) ⇄ числа 0…255 (Float32) — так фильтры считают и на процессоре, и на видеокарте, только без округления
+function f16To255(id){ const s=id.data, f=new Float32Array(s.length); for (let i=0;i<s.length;i++) f[i]=s[i]*255; return {data:f, width:id.width, height:id.height}; }
+function f255To16(o){ const s=o.data, f=new Float16Array(s.length); for (let i=0;i<s.length;i++) f[i]=s[i]/255; return new ImageData(f, o.width, o.height, {pixelFormat:'rgba-float16'}); }
 function filtDitherOff(kind, geo){ if (kind!=='blur' && kind!=='soft') return null; geo=geo||{ox:0,oy:0,s:1}; const s=geo.s||1; return [Math.round(geo.ox/s)|0, Math.round(geo.oy/s)|0]; }
 function dith32(x,y,s){ let n=(Math.imul(x,0x8da6b343)^Math.imul(y,0xd8163841)^Math.imul(s,0xcb1ab31f))>>>0;
   n^=n>>>16; n=Math.imul(n,0x7feb352d)>>>0; n^=n>>>15; n=Math.imul(n,0x846ca68b)>>>0; n^=n>>>16; return (n>>>8)/16777216; }
@@ -877,11 +886,12 @@ function filtProcess(d, W, H, kind, t, sig, wts, geo, keep){ // RGBA bytes in pl
   if (filtGL(d, W, H, kind, t, sig, wts, geo, keep)) return; // №218 the video card; the same picture
   const N=W*H, ch=[0,1,2,3].map(()=>new Float32Array(N));
   for (let i=0;i<N;i++){ const a=d[i*4+3]/255; ch[0][i]=d[i*4]*a; ch[1][i]=d[i*4+1]*a; ch[2][i]=d[i*4+2]*a; ch[3][i]=d[i*4+3]; }
-  if (kind==='blur'){ const bl=ch.map(f=>gauss(Float32Array.from(f),W,H,sig)), dz=filtDitherOff(kind,geo);
-    for (let i=0;i<N;i++){ const k=wts?wts[i]:1; if (k<0.004) continue; const a=bl[3][i], ia=a>0.5?255/a:0, j=i*4;
+  const fl=d instanceof Float32Array; // 16 бит: d — числа 0…255 с дробной частью, дизеринг не нужен
+  if (kind==='blur'){ const bl=ch.map(f=>gauss(Float32Array.from(f),W,H,sig)), dz=fl?null:filtDitherOff(kind,geo);
+    const th=fl?1e-4:0.5; for (let i=0;i<N;i++){ const k=wts?wts[i]:1; if (k<0.004) continue; const a=bl[3][i], ia=a>th?255/a:0, j=i*4;
       const v=[d[j]+(bl[0][i]*ia-d[j])*k, d[j+1]+(bl[1][i]*ia-d[j+1])*k, d[j+2]+(bl[2][i]*ia-d[j+2])*k, d[j+3]+(a-d[j+3])*k];
       if (dz){ const x=i%W; ditherPut(d, j, v[0], v[1], v[2], v[3], x+dz[0], (i-x)/W+dz[1]); } else { d[j]=v[0]; d[j+1]=v[1]; d[j+2]=v[2]; d[j+3]=v[3]; } } }
-  else if (kind==='soft'){ softProcess(d,N,ch,W,H,t,sig,wts,geo,filtDitherOff(kind,geo)); }
+  else if (kind==='soft'){ softProcess(d,N,ch,W,H,t,sig,wts,geo,fl?null:filtDitherOff(kind,geo)); }
   else { const bl=[0,1,2].map(c=>gauss(Float32Array.from(ch[c]),W,H,sig)), amt=t.amt*2.5, thr=t.thr*40;
     for (let i=0;i<N;i++){ const k=wts?wts[i]:1, a=d[i*4+3]; if (k<0.004 || !a) continue; const ia=255/a, j=i*4;
       for (let c=0;c<3;c++){ const v=ch[c][i], diff=v-bl[c][i]; if (Math.abs(diff*ia)<thr) continue; const nv=clamp((v+amt*diff)*ia,0,255); d[j+c]+=(nv-d[j+c])*k; } } }
@@ -904,10 +914,10 @@ function softParams(t){ // №218 shared by the processor and the video card
   return {am, gl, tk, tn, sa, mr, mg, mb, sat, vg, el, cx, cy, rx, ry, rsp}; }
 function softProcess(d,N,ch,W,H,t,sig,wts,geo,dz){
   const bl=ch.map(f=>gauss(Float32Array.from(f),W,H,sig)), {am, gl, tk, tn, sa, mr, mg, mb, sat, vg, el, cx, cy, rx, ry, rsp}=softParams(t);
-  geo=geo||{ox:0, oy:0, s:1};
+  geo=geo||{ox:0, oy:0, s:1}; const th=d instanceof Float32Array?1e-4:0.5;
   for (let i=0;i<N;i++){ const k=wts?wts[i]:1, a=d[i*4+3]; if (k<0.004 || !a) continue; const j=i*4, ia=255/a, ba=bl[3][i];
     let r=ch[0][i]*ia, g=ch[1][i]*ia, b=ch[2][i]*ia;
-    if (ba>0.5){ const bi=255/ba, br=Math.min(255,bl[0][i]*bi), bg=Math.min(255,bl[1][i]*bi), bb=Math.min(255,bl[2][i]*bi);
+    if (ba>th){ const bi=255/ba, br=Math.min(255,bl[0][i]*bi), bg=Math.min(255,bl[1][i]*bi), bb=Math.min(255,bl[2][i]*bi);
       r+=(br-r)*am; g+=(bg-g)*am; b+=(bb-b)*am;
       if (gl>0){ const lb=(0.299*br+0.587*bg+0.114*bb)/255, h=lb<=0.4?0:lb>=1?1:((lb-0.4)/0.6)*((lb-0.4)/0.6)*(3-2*(lb-0.4)/0.6), q=h*gl/255;
         r=255-(255-r)*(1-br*q); g=255-(255-g)*(1-bg*q); b=255-(255-b)*(1-bb*q); } }
@@ -1038,8 +1048,8 @@ function maskBlurOpen(){
   if (dep) depthClose(); if (adjEdit) adjClose();
   const L=AL(); if (!L || !L.mask){ toast('У слоя нет маски'); return; }
   if (!L.mask.enabled){ toast('Маска выключена — включи её (Shift + клик по маске)',2400); return; }
-  const W=doc.w, H=doc.h, orig=ctx2(L.mask.canvas,{willReadFrequently:true}).getImageData(0,0,W,H), a0=new Float32Array(W*H);
-  for (let i=0;i<a0.length;i++) a0[i]=orig.data[i*4+3];
+  const W=doc.w, H=doc.h, F=!!L.mask.canvas._f16, orig=ctx2(L.mask.canvas,{willReadFrequently:true}).getImageData(0,0,W,H,pxf(L.mask.canvas)), a0=new Float32Array(W*H), K=F?255:1; // №255 16-bit mask: float, no dither
+  for (let i=0;i<a0.length;i++) a0[i]=orig.data[i*4+3]*K;
   let w=null, sb=null; if (sel){ const md=ctx2(sel.mask,{willReadFrequently:true}).getImageData(0,0,W,H).data; w=new Float32Array(W*H); for (let i=0;i<w.length;i++) w[i]=md[i*4+3]/255; sb=selBBox(); }
   // №159 a flat mask stays flat under the blur: only around its edges (and inside the selection's box) is there anything to compute
   let x0=W, y0=H, x1=-1, y1=-1;
@@ -1075,13 +1085,13 @@ function mblurWrite(px){ // the mask itself shows the result: original alpha →
   if (px>=0.3 && m.edgeR){ const k=gaussReach(px), e=m.edgeR; R=clipRect(e.x-k, e.y-k, e.w+2*k, e.h+2*k); if (m.sb) R=rectAnd(R, m.sb); if (!R.w || !R.h) R=null; }
   const A = R && m.last ? rectUnion(R, m.last) : (R || m.last); // the last frame's area goes back to the original where it is no longer blurred
   m.shown=px; if (!A) return;
-  const id=new ImageData(A.w, A.h), d=id.data;
+  const F=!!m.L.mask.canvas._f16, id=F ? new ImageData(new Float16Array(A.w*A.h*4), A.w, A.h, {pixelFormat:'rgba-float16'}) : new ImageData(A.w, A.h), d=id.data;
   for (let y=0;y<A.h;y++){ const s0=((A.y+y)*W+A.x)*4; d.set(od.subarray(s0, s0+A.w*4), y*A.w*4); }
   if (R){ const k=gaussReach(px), C=clipRect(R.x-k, R.y-k, R.w+2*k, R.h+2*k), f=new Float32Array(C.w*C.h), a0=m.a0, w=m.w;
     for (let y=0;y<C.h;y++) f.set(a0.subarray((C.y+y)*W+C.x, (C.y+y)*W+C.x+C.w), y*C.w);
     gauss(f, C.w, C.h, px);
     for (let y=0;y<R.h;y++){ const gy=R.y+y, fo=(gy-C.y)*C.w-C.x, dofs=(gy-A.y)*A.w-A.x;
-      for (let x=R.x;x<R.x+R.w;x++){ const i=gy*W+x, kk=w?w[i]:1; if (kk<0.004) continue; d[(dofs+x)*4+3]=Math.floor(dSnap(a0[i]+(f[fo+x]-a0[i])*kk)+dith32(x,gy,7)); } } } // №246 dither
+      for (let x=R.x;x<R.x+R.w;x++){ const i=gy*W+x, kk=w?w[i]:1; if (kk<0.004) continue; const v=a0[i]+(f[fo+x]-a0[i])*kk; d[(dofs+x)*4+3]=F ? clamp(v/255,0,1) : Math.floor(dSnap(v)+dith32(x,gy,7)); } } } // №246 dither (8 bit)
   ctx2(m.L.mask.canvas).putImageData(id, A.x, A.y); m.last=R; m.dirty = m.dirty ? rectUnion(m.dirty, A) : A; m.L.dirty=true; requestRender(); }
 function mblurPreview(){ mblurRaf=0; if (!mblur || mblur.shown===mblur.px) return; mblurWrite(mblur.px); }
 function maskBlurClose(cancel){ const m=mblur; if (!m) return; cancelAnimationFrame(mblurRaf); mblurRaf=0;
@@ -1091,7 +1101,7 @@ function maskBlurApply(){ const m=mblur; if (!m) return;
   if (m.px<0.3){ maskBlurClose(true); return; }
   if (m.shown!==m.px) mblurWrite(m.px);
   try{ localStorage.setItem('proyavka.mblur', String(m.px)); }catch(_){}
-  const r=m.dirty; if (r){ const b=new ImageData(r.w,r.h); for (let y=0;y<r.h;y++){ const s0=((r.y+y)*doc.w+r.x)*4; b.data.set(m.orig.data.subarray(s0, s0+r.w*4), y*r.w*4); }
+  const r=m.dirty; if (r){ const b=m.orig.data instanceof Float16Array ? new ImageData(new Float16Array(r.w*r.h*4), r.w, r.h, {pixelFormat:'rgba-float16'}) : new ImageData(r.w,r.h); for (let y=0;y<r.h;y++){ const s0=((r.y+y)*doc.w+r.x)*4; b.data.set(m.orig.data.subarray(s0, s0+r.w*4), y*r.w*4); }
     pushHist(pxEntry(m.L.mask.canvas,r.x,r.y,r.w,r.h,b)); markDirty(); } // №159 undo keeps only the changed box, not the whole frame
   const px=m.px, inSel=!!m.w;
   maskBlurClose(false);
@@ -1154,10 +1164,10 @@ async function filtApply(){
     const L=f.layer, r=f.box, sig=filtSigma(f.kind,f.t), mg=Math.ceil(sig*3)+2, BAND=filtBand(r.w+2*mg, mg, r.h), before=grabH(L.canvas,r), lx=ctx2(L.canvas,{willReadFrequently:true});
     const work=mk(r.w,r.h), wx=ctx2(work); wx.drawImage(L.canvas,-r.x,-r.y);
     for (let y0=0; y0<r.h; y0+=BAND){ const y1=Math.min(r.h,y0+BAND), a=Math.max(0,r.y+y0-mg), b=Math.min(doc.h,r.y+y1+mg), x0=Math.max(0,r.x-mg), x1=Math.min(doc.w,r.x+r.w+mg), W=x1-x0, H=b-a;
-      const id=lx.getImageData(x0,a,W,H); let w=null;
+      const F16=!!L.canvas._f16, id=F16 ? f16To255(lx.getImageData(x0,a,W,H,{pixelFormat:'rgba-float16'})) : lx.getImageData(x0,a,W,H); let w=null;
       if (f.useSel){ const md=ctx2(sel.mask,{willReadFrequently:true}).getImageData(x0,a,W,H).data; w=new Float32Array(W*H); for (let i=0;i<w.length;i++) w[i]=md[i*4+3]/255; }
       filtProcess(id.data,W,H,f.kind,f.t,sig,w,{ox:x0, oy:a, s:1});
-      wx.putImageData(id, x0-r.x, a-r.y, r.x-x0, r.y+y0-a, r.w, y1-y0);
+      wx.putImageData(F16 ? f255To16(id) : id, x0-r.x, a-r.y, r.x-x0, r.y+y0-a, r.w, y1-y0);
       busyChip(true,(f.kind==='blur'?'Размываю слой… ':f.kind==='soft'?'Софт-фокус… ':'Добавляю резкость… ')+Math.round(y1/r.h*100)+'%'); await nextFrame();
       if (doc!==D || filt!==f) throw new Error('gone'); }
     L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(work,r.x,r.y);
