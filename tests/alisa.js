@@ -531,12 +531,37 @@ const steps = [
           { const d8 = c8.getContext('2d').getImageData(0, 60, 600, 1).data, ff = f16(flatten(1)); let s8 = 0, sf = 0; for (let x = 400; x < 600; x++){ s8 += d8[x * 4]; sf += ff[(60 * 600 + x) * 4] * 255; }
             if (Math.abs(s8 - sf) / 200 > 0.35) bad.push('дизеринг сдвинул яркость: ' + (s8 / 200).toFixed(2) + ' против ' + (sf / 200).toFixed(2)); }
           const jb = await jpegBlob(flatten(1)); if (!jb || jb.size < 100) bad.push('JPEG из 16 бит не собрался');
-          const pb = psdBuffer(); if (!pb || pb.byteLength < 100) bad.push('PSD из 16 бит не собрался');
+          // PSD 16 бит: заголовок, туда и обратно — режим, слой, маска, сведение
+          { const pb = psdBuffer(), bits = new DataView(pb).getUint16(22); if (bits !== 16) bad.push('PSD записан в ' + bits + ' бит, а не 16');
+            const px = [f16(R.layers[1].canvas), f16(R.layers[1].mask.canvas), f16(flatten(1))], tR0 = TABS.cur;
+            await openPsd(new File([pb], 'проба16.psd')); const P = doc;
+            if (P.bits !== 16) bad.push('PSD 16 открылся не в 16 битах');
+            else { const L1 = P.layers.find(x => x.name === R.layers[1].name);
+              if (!L1 || !L1.mask) bad.push('после PSD нет слоя с маской'); else {
+                let r = samePM(f16(L1.canvas), px[0], 1 / 4096); if (r) bad.push('слой после PSD 16: ' + r);
+                r = samePM(f16(L1.mask.canvas), px[1], 1 / 4096); if (r) bad.push('маска после PSD 16: ' + r);
+                r = samePM(f16(flatten(1)), px[2], 1 / 2048); if (r) bad.push('картинка после PSD 16: ' + r); } }
+            const tP = TABS.list.find(t => t.doc === P); if (tP) await tabClose(tP); if (TABS.cur !== tR0) await tabSwitch(tR0); }
           // обратно в 8
           docSetBits(8); if (R.bits || R.layers[0].canvas._f16) bad.push('перевод в 8 бит не сработал');
           await tabClose(TABS.cur);
         } catch (e) { bad.push('ошибка: ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
         finally { [TSLEEP.on, S.opacity, S.gradDither, S.gradMode, S.gradType, S.color, sel] = keep; const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0); }
+        return bad; });
+      check(!res.length, res.join(' ‖ '));
+  }},
+  { name: 'PSD 16 бит на айпаде: открывается 8-битным документом, картинка та же (±1 уровень)', desk: false, run: async page => {
+      const res = await page.evaluate(async () => { const bad = [], D0 = doc;
+        try { if (!F16_OK) return bad;
+          createDoc(200, 100, '16 на айпаде'); const D = doc; D.bits = 16; D.layers = [newLayer('Фон', true), newLayer('Слой')]; D.active = 1;
+          const g = D.layers[1].ctx.createLinearGradient(0, 0, 200, 0); g.addColorStop(0, 'rgba(40,120,250,0)'); g.addColorStop(1, 'rgba(40,120,250,0.8)'); D.layers[1].ctx.fillStyle = g; D.layers[1].ctx.fillRect(0, 0, 200, 100);
+          const ref = to8(flatten(1)).getContext('2d').getImageData(0, 0, 200, 100).data, pb = psdBuffer(); D.bits = undefined;
+          await openPsd(new File([pb], 'с ПК.psd')); const P = doc;
+          if (P.bits) bad.push('на айпаде открылся 16-битным'); if (P.layers.some(L => L.canvas && L.canvas._f16)) bad.push('на айпаде холсты float16');
+          const d = flatten(1).getContext('2d').getImageData(0, 0, 200, 100).data; let m = 0; for (let i = 0; i < d.length; i++) m = Math.max(m, Math.abs(d[i] - ref[i])); if (m > 2) bad.push('картинка другая, разница ' + m);
+          for (const t of TABS.list.filter(t => t.doc === P || t.doc === D)) await tabClose(t);
+        } catch (e) { bad.push('ошибка: ' + e.message); }
+        finally { const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0); }
         return bad; });
       check(!res.length, res.join(' ‖ '));
   }},

@@ -10619,6 +10619,20 @@ function readDataRLE(reader, pixelData, width, height, _bitDepth, step, offsets,
                 skipBytes(reader, lengths[li]);
             }
         }
+        else if (_bitDepth === 16) { // Проявка: 16-bit RLE (Photoshop's composite of a 16-bit PSD)
+            const row = new Uint8Array(width * 2);
+            for (let y = 0, p = offset | 0; y < height; y++, li++) {
+                const length = lengths[li];
+                const buffer = readBytes(reader, length);
+                let x = 0;
+                for (let i = 0; i < length && x < row.length; i++) {
+                    let header = buffer[i];
+                    if (header > 128) { const value = buffer[++i]; header = (256 - header) | 0; for (let j = 0; j <= header && x < row.length; j++) row[x++] = value; }
+                    else if (header < 128) { for (let j = 0; j <= header && x < row.length; j++) row[x++] = buffer[++i]; }
+                }
+                for (let k = 0; k < width; k++, p = (p + step) | 0) data[p] = (row[k * 2] << 8) | row[k * 2 + 1];
+            }
+        }
         else {
             for (let y = 0, p = offset | 0; y < height; y++, li++) {
                 const length = lengths[li];
@@ -11092,7 +11106,7 @@ function writePsd(writer, psd, options = {}) {
     if ((psd.width > 30000 || psd.height > 30000) && !options.psb)
         throw new Error('Document size is too large (max is 30000x30000, use PSB format instead)');
     const bitsPerChannel = (_a = psd.bitsPerChannel) !== null && _a !== void 0 ? _a : 8;
-    if (bitsPerChannel !== 8)
+    if (bitsPerChannel !== 8 && !(bitsPerChannel === 16 && options.raw16)) // Проявка: 16 бит — каналы уже закодированы (options.raw16)
         throw new Error('bitsPerChannel other than 8 are not supported for writing');
     verifyBitCount(psd);
     const imageResources = Object.assign({}, psd.imageResources);
@@ -11106,7 +11120,7 @@ function writePsd(writer, psd, options = {}) {
     }
     if (imageData && (psd.width !== imageData.width || psd.height !== imageData.height))
         throw new Error('Document canvas must have the same size as document');
-    const globalAlpha = !!imageData && (0, helpers_1.hasAlpha)(imageData);
+    const globalAlpha = options.raw16 ? !!options.alpha16 : !!imageData && (0, helpers_1.hasAlpha)(imageData); // Проявка: 16 бит — прозрачность композита знаем сами
     const maxBufferSize = Math.max(getLargestLayerSize(psd.children), 4 * 2 * psd.width * psd.height + 2 * psd.height);
     writer.tempBuffer = new Uint8Array(maxBufferSize);
     // header
@@ -11162,8 +11176,7 @@ function writePsd(writer, psd, options = {}) {
     const height = imageData ? imageData.height : psd.height;
     const data = { data: new Uint8Array(width * height * 4), width, height };
     writeUint16(writer, 1 /* Compression.RleCompressed */); // Photoshop doesn't support zip compression of composite image data
-    if (helpers_1.RAW_IMAGE_DATA && psd.imageDataRaw) {
-        console.log('writing raw image data');
+    if ((helpers_1.RAW_IMAGE_DATA || options.raw16) && psd.imageDataRaw) {
         writeBytes(writer, psd.imageDataRaw);
     }
     else {
@@ -11455,7 +11468,7 @@ function getMaskChannels(tempBuffer, layerData, layer, mask, options, realMask) 
     bottom = top + height;
     let buffer;
     let compression;
-    if (helpers_1.RAW_IMAGE_DATA && layer[realMask ? 'realMaskDataRaw' : 'maskDataRaw']) {
+    if ((helpers_1.RAW_IMAGE_DATA || options.raw16) && layer[realMask ? 'realMaskDataRaw' : 'maskDataRaw']) {
         buffer = layer[realMask ? 'realMaskDataRaw' : 'maskDataRaw'];
         compression = layer[realMask ? 'realMaskDataRawCompression' : 'maskDataRawCompression'];
     }
@@ -11559,15 +11572,14 @@ function getLayerChannels(tempBuffer, layer, background, options) {
         1 /* ChannelID.Color1 */,
         2 /* ChannelID.Color2 */,
     ];
-    if (!background || options.noBackground || layer.mask || (0, helpers_1.hasAlpha)(imageData) || (helpers_1.RAW_IMAGE_DATA && ((_a = layer.imageDataRaw) === null || _a === void 0 ? void 0 : _a['-1']))) {
+    if (!background || options.noBackground || layer.mask || (0, helpers_1.hasAlpha)(imageData) || ((helpers_1.RAW_IMAGE_DATA || options.raw16) && ((_a = layer.imageDataRaw) === null || _a === void 0 ? void 0 : _a['-1']))) {
         channelIds.unshift(-1 /* ChannelID.Transparency */);
     }
     channels = channelIds.map(id => {
         const offset = (0, helpers_1.offsetForChannel)(id, false); // TODO: psd.colorMode === ColorMode.CMYK);
         let data;
         let compression;
-        if (helpers_1.RAW_IMAGE_DATA && layer.imageDataRaw) {
-            // console.log('written raw layer image data');
+        if ((helpers_1.RAW_IMAGE_DATA || options.raw16) && layer.imageDataRaw) {
             data = layer.imageDataRaw[id];
             compression = layer.imageDataRawCompression[id];
         }

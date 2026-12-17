@@ -332,8 +332,10 @@ $('#fOpen').addEventListener('change', async e=>{ const fs=[...e.target.files]; 
 async function openPsd(f){
   if (!window.agPsd) throw new Error('Библиотека PSD не загрузилась');
   const buf=await f.arrayBuffer();
-  const psd=agPsd.readPsd(buf,{skipThumbnail:true,skipCompositeImageData:false}), prof=iccParse(psd.imageResources&&psd.imageResources.iccProfile); // №116
-  createDoc(psd.width, psd.height, f.name.replace(/\.psd$/i,'')); { const ri=psd.imageResources&&psd.imageResources.resolutionInfo; if (ri && ri.horizontalResolution) doc.dpi=Math.round(ri.horizontalResolution); }
+  const bits=buf.byteLength>26 ? new DataView(buf).getUint16(22) : 8, b16=bits===16 && F16_OK && IS_DESK; // 16-битный PSD: на ПК — 16-битный документ, иначе 8
+  const psd=agPsd.readPsd(buf,{skipThumbnail:true,skipCompositeImageData:false,...(bits===16?{useImageData:true}:{})}), prof=iccParse(psd.imageResources&&psd.imageResources.iccProfile); // №116
+  if (bits===16) psd16Canvases(psd, b16);
+  createDoc(psd.width, psd.height, f.name.replace(/\.psd$/i,'')); if (b16){ doc.bits=16; doc.layers=[newLayer('Фон',true)]; doc.active=0; } { const ri=psd.imageResources&&psd.imageResources.resolutionInfo; if (ri && ri.horizontalResolution) doc.dpi=Math.round(ri.horizontalResolution); }
   const layers=[];
   (function walk(ch, P){ for(const c of ch||[]){
     if(c.children){ const G=newGroup(c.name||'Группа'); G.visible=!c.hidden; G.opacity=c.opacity??1; G.blend=c.blendMode==='pass through'?'pass':psdToBlend(c.blendMode||'normal'); G.clip=!!c.clipping; G.collapsed=!c.opened; G.parent=P;
@@ -360,9 +362,12 @@ async function openPsd(f){
 function psdMask(cm, owner){
   const m=newMask(owner), mx=m.ctx, def=(cm.defaultColor??255);
   mx.clearRect(0,0,doc.w,doc.h); if(def>0){ mx.fillStyle=`rgba(255,255,255,${def/255})`; mx.fillRect(0,0,doc.w,doc.h); }
-  const mc=cm.canvas, g=ctx2(mc).getImageData(0,0,mc.width,mc.height), d=g.data;
-  for(let i=0;i<d.length;i+=4){ const v=d[i]; d[i]=d[i+1]=d[i+2]=255; d[i+3]=v; }
-  const tmp=mk(mc.width,mc.height); ctx2(tmp).putImageData(g,0,0);
+  const mc=cm.canvas; let tmp;
+  if (cm._id16 && doc16()){ const s=cm._id16.data, f=new Float16Array(s.length); for (let i=0;i<s.length;i+=4){ f[i]=f[i+1]=f[i+2]=1; f[i+3]=s[i]/65535; } // 16 бит: серое маски — в прозрачность без округления
+    tmp=mk(mc.width,mc.height,true); ctx2(tmp).putImageData(new ImageData(f,mc.width,mc.height,{pixelFormat:'rgba-float16'}),0,0); }
+  else { const g=ctx2(mc).getImageData(0,0,mc.width,mc.height), d=g.data;
+    for(let i=0;i<d.length;i+=4){ const v=d[i]; d[i]=d[i+1]=d[i+2]=255; d[i+3]=v; }
+    tmp=mk(mc.width,mc.height); ctx2(tmp).putImageData(g,0,0); }
   mx.clearRect(cm.left||0,cm.top||0,mc.width,mc.height); mx.drawImage(tmp,cm.left||0,cm.top||0);
   m.enabled=!cm.disabled; return m;
 }
@@ -651,18 +656,61 @@ async function exportImg(kind){
     busy(false); await saveFile(safeName()+(kind==='png50'?'_preview':'')+(kind==='jpg'?'.jpg':'.png'), blob);
   }catch(err){ console.error(err); busy(false); toast('Экспорт не удался: '+(err.message||'ошибка'),4000); }
 }
+/* ============ PSD 16 бит ============
+   Запись: каналы слоёв и масок — «ZIP с предсказанием» (как пишет сам Фотошоп в 16 битах: разности соседей по строке,
+   16 бит big-endian, zlib), композит — RLE по байтам строки. ag-psd 16 бит не пишет: каналы кодируем здесь и отдаём
+   готовыми (options.raw16, правка в vendor/ag-psd.js). Чтение: 16-битный PSD открывается в 16 битах (ПК) или в 8 (айпад). */
+const q16 = v => v>0 ? (v<1 ? Math.round(v*65535) : 65535) : 0;
+function psd16Chan(f, w, h, ch, buf){ // one channel of float16 RGBA → zip with prediction
+  const b=buf||new Uint8Array(w*h*2);
+  for (let y=0;y<h;y++){ let prev=0; for (let x=0,i=y*w*4+ch,o=y*w*2;x<w;x++,i+=4,o+=2){ const q=q16(f[i]), d=(q-prev)&0xFFFF; prev=q; b[o]=d>>8; b[o+1]=d&255; } }
+  return fflate.zlibSync(b,{level:1}); }
+function packBits(a, o){ let i=0, p=0; const n=a.length;
+  while (i<n){ let r=1; while (i+r<n && r<128 && a[i+r]===a[i]) r++;
+    if (r>=2){ o[p++]=257-r; o[p++]=a[i]; i+=r; continue; }
+    const s0=i; i++; while (i<n && i-s0<128 && !(i+1<n && a[i]===a[i+1])) i++;
+    o[p++]=i-s0-1; for (let k=s0;k<i;k++) o[p++]=a[k]; }
+  return p; }
+function psd16Comp(f, w, h){ // the composite: RLE, white matte under transparency (like ag-psd / Photoshop)
+  let ga=false; for (let i=3;i<f.length;i+=4) if (f[i]<1){ ga=true; break; }
+  const nc=ga?4:3, row=new Uint8Array(w*2), pk=new Uint8Array(w*2+Math.ceil(w*2/128)+8), counts=new Uint16Array(nc*h), parts=[]; let tot=0;
+  for (let c=0;c<nc;c++) for (let y=0;y<h;y++){
+    for (let x=0,i=y*w*4;x<w;x++,i+=4){ let v=f[i+c]; if (ga && c<3){ const a=f[i+3]; v=v*a+(1-a); } const q=q16(v); row[x*2]=q>>8; row[x*2+1]=q&255; }
+    const n=packBits(row,pk); counts[c*h+y]=n; parts.push(pk.slice(0,n)); tot+=n; }
+  const out=new Uint8Array(nc*h*2+tot), dv=new DataView(out.buffer); let o=nc*h*2;
+  for (let k=0;k<counts.length;k++) dv.setUint16(k*2,counts[k]); for (const pt of parts){ out.set(pt,o); o+=pt.length; }
+  return {raw:out, alpha:ga}; }
+const psdFake = (w,h) => ({width:w, height:h, data:new Uint8Array(0)}); // sizes for ag-psd; the pixels go pre-encoded
+function psd16Layer(o, c){ const w=c.width, h=c.height, f=ctx2(c).getImageData(0,0,w,h,{pixelFormat:'rgba-float16'}).data, b=new Uint8Array(w*h*2);
+  delete o.canvas; o.imageData=psdFake(w,h);
+  o.imageDataRaw={'-1':psd16Chan(f,w,h,3,b), 0:psd16Chan(f,w,h,0,b), 1:psd16Chan(f,w,h,1,b), 2:psd16Chan(f,w,h,2,b)}; o.imageDataRawCompression={'-1':3,0:3,1:3,2:3}; }
+function psd16Mask(o, mc){ const w=mc.width, h=mc.height, f=ctx2(mc).getImageData(0,0,w,h,pxf(mc)).data, K=mc._f16?1:255;
+  const g=new Float32Array(w*h*4); for (let i=3;i<f.length;i+=4) g[i-3]=f[i]/K; // the mask lives in the alpha
+  o.mask.imageData=psdFake(w,h); delete o.mask.canvas; o.maskDataRaw=psd16Chan(g,w,h,0); o.maskDataRawCompression=3; }
+// opening: ag-psd gives Uint16 pixels (useImageData) — into float16 canvases (PC) or 8-bit ones
+function u16Canvas(id, f16){ const w=id.width, h=id.height, s=id.data, c=mk(w,h,f16);
+  if (f16){ const f=new Float16Array(s.length); for (let i=0;i<s.length;i++) f[i]=s[i]/65535; ctx2(c).putImageData(new ImageData(f,w,h,{pixelFormat:'rgba-float16'}),0,0); }
+  else { const d=new Uint8ClampedArray(s.length); for (let i=0;i<s.length;i++) d[i]=(s[i]+128)/257; ctx2(c).putImageData(new ImageData(d,w,h),0,0); }
+  return c; }
+function psd16Canvases(psd, f16){
+  const walk=ch=>{ for (const c of ch||[]){ if (c.imageData && c.imageData.data instanceof Uint16Array){ c.canvas=u16Canvas(c.imageData,f16); c.imageData=undefined; }
+      if (c.mask && c.mask.imageData && c.mask.imageData.data instanceof Uint16Array){ c.mask._id16=c.mask.imageData; c.mask.canvas=u16Canvas(c.mask.imageData,false); c.mask.imageData=undefined; }
+      walk(c.children); } };
+  walk(psd.children); if (psd.imageData && psd.imageData.data instanceof Uint16Array){ psd.canvas=u16Canvas(psd.imageData,f16); psd.imageData=undefined; } }
 function psdBuffer(){
       if(!window.agPsd||!window.fflate) throw new Error('Библиотеки PSD не загрузились');
-      const linked=[], bySrc=new Map(); // №109: originals of smart objects, embedded
+      const b16=doc.bits===16, linked=[], bySrc=new Map(); // №109: originals of smart objects, embedded; b16 — PSD 16 бит
       const build=P=>kidsOf(P).map(L=>{
         const o = isGroup(L) ? {name:L.name, opacity:L.opacity, hidden:!L.visible, blendMode:L.blend==='pass'?'pass through':blendToPsd(L.blend), opened:!L.collapsed, clipping:!!L.clip, children:build(L)}
                 : L.kind==='adj' ? {name:L.name, opacity:L.opacity, hidden:!L.visible, blendMode:blendToPsd(L.blend), clipping:!!L.clip, adjustment:adjForPsd(L.adj)}
-                             : {name:L.name, canvas:to8(L.canvas), left:0, top:0, opacity:L.opacity, hidden:!L.visible, blendMode:blendToPsd(L.blend), clipping:!!L.clip};
-        if (L.mask){ const m=mk(doc.w,doc.h), mx=ctx2(m); mx.fillStyle='#000'; mx.fillRect(0,0,doc.w,doc.h); mx.drawImage(L.mask.canvas,0,0); o.mask={canvas:to8(m),left:0,top:0,defaultColor:0,disabled:!L.mask.enabled}; }
+                             : {name:L.name, canvas:b16?L.canvas:to8(L.canvas), left:0, top:0, opacity:L.opacity, hidden:!L.visible, blendMode:blendToPsd(L.blend), clipping:!!L.clip};
+        if (L.mask){ const m=mk(doc.w,doc.h), mx=ctx2(m); mx.fillStyle='#000'; mx.fillRect(0,0,doc.w,doc.h); mx.drawImage(L.mask.canvas,0,0); o.mask={canvas:to8(m),left:0,top:0,defaultColor:0,disabled:!L.mask.enabled}; if (b16) psd16Mask(o, L.mask.canvas); }
+        if (b16 && o.canvas) psd16Layer(o, o.canvas);
         if (L.smart && !isGroup(L) && L.kind!=='adj') smartPsd(o, L, linked, bySrc);
         return o; });
       const children=build(null);
-      return agPsd.writePsd({width:doc.w,height:doc.h,children,canvas:to8(flatten(1)),...(linked.length?{linkedFiles:linked}:{}),imageResources:{iccProfile:srgbIcc(), resolutionInfo:{horizontalResolution:doc.dpi||72,horizontalResolutionUnit:'PPI',widthUnit:'Inches',verticalResolution:doc.dpi||72,verticalResolutionUnit:'PPI',heightUnit:'Inches'}}},{generateThumbnail:false});
+      let comp16=null; if (b16){ const fl=flatten(1); comp16=psd16Comp(ctx2(fl).getImageData(0,0,doc.w,doc.h,pxf(fl)).data, doc.w, doc.h); }
+      return agPsd.writePsd({width:doc.w,height:doc.h,children,...(b16?{bitsPerChannel:16, imageDataRaw:comp16.raw}:{canvas:to8(flatten(1))}),...(linked.length?{linkedFiles:linked}:{}),imageResources:{iccProfile:srgbIcc(), resolutionInfo:{horizontalResolution:doc.dpi||72,horizontalResolutionUnit:'PPI',widthUnit:'Inches',verticalResolution:doc.dpi||72,verticalResolutionUnit:'PPI',heightUnit:'Inches'}}},{generateThumbnail:false, ...(b16?{raw16:true, alpha16:comp16.alpha}:{})});
 }
 
 /* ============ №116 цветовой профиль: Проявка работает в sRGB ============
