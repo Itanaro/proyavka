@@ -314,7 +314,23 @@ function strokeMove(px,py,pressure,ev){
   if (stroke.sm){ const k=S.smooth*0.85; x=stroke.sm[0]+(x-stroke.sm[0])*(1-k); y=stroke.sm[1]+(y-stroke.sm[1])*(1-k); }
   stroke.sm=[x,y];
   strokeFeed(x,y,stroke.pr);
+  stroke.lastT=performance.now(); strokeIdleArm();
   requestStrokeRender();
+}
+/* №256: the pen stands still (or creeps by a hair) — the line catches up with its tip without waiting for the next event.
+   The smoothing and the curve through midpoints always kept the end of the line a little behind the pen; a pen that sends
+   a steady stream (the old Wacom) hid that, a pen that sends events only when it moves (XP-Pen X3) left the tail hanging
+   until the next move. Like Photoshop's «catch up» in Smoothing. */
+function strokeIdleArm(){ const st=stroke; if (st && !st.idleT) st.idleT=setTimeout(()=>strokeIdle(st), 16); }
+function strokeIdle(st){
+  st.idleT=0; if (stroke!==st || !st.raw || !st.sm) return;
+  if (performance.now()-(st.lastT||0) < 14){ strokeIdleArm(); return; } // events are still coming: nothing to catch up
+  const k=S.smooth*0.85;
+  if (k>0 && Math.hypot(st.raw[0]-st.sm[0], st.raw[1]-st.sm[1])>=0.25){
+    for (let i=0;i<2;i++){ const x=st.sm[0]+(st.raw[0]-st.sm[0])*(1-k), y=st.sm[1]+(st.raw[1]-st.sm[1])*(1-k); st.sm=[x,y]; strokeFeed(x,y,st.pr); }
+    requestStrokeRender(); strokeIdleArm(); return; }
+  const P=st.pts; if (P && P.length>1 && st.m){ const last=P[P.length-1]; // close the curve up to the pen tip; the next move starts from here
+    if (Math.hypot(last.x-st.m.x, last.y-st.m.y)>=0.25){ strokeDabs(st.m,last); st.pts=[last]; st.m=null; requestStrokeRender(); } }
 }
 // smoothed points → a curve through their midpoints (no corners on fast strokes) → dabs
 function strokeFeed(x,y,p){

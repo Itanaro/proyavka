@@ -2397,6 +2397,24 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, '16 бит: не так — ' + k);
   }},
 
+  { name: '№256: перо остановилось — линия кисти сама догоняет кончик пера (сглаживание и хвост кривой), без следующего движения', run: async page => {
+      const r = await page.evaluate(async () => {
+        const keep = { tool: S.tool, smooth: S.smooth, size: S.size }; S.tool = 'brush'; S.smooth = 0.5; S.size = 6; activeTool = 'brush';
+        const st = stage.getBoundingClientRect(), x0 = st.width / 2 - 40, y0 = st.height / 2;
+        const A = (sx, sy) => { const [x, y] = toDoc(sx, sy).map(Math.round), d = ctx2(strokeBuf).getImageData(x - 1, y - 1, 3, 3).data; let m = 0; for (let i = 3; i < d.length; i += 4) m = Math.max(m, d[i]); return m; };
+        const o = {};
+        if (!strokeBegin([x0, y0])) return { begin: false };
+        for (let i = 0; i <= 12; i++) strokeMove(x0 + i * 6, y0, 0.8, null);
+        o.lagBefore = A(x0 + 72, y0) === 0;            // the tip is still behind the pen right after the moves
+        await new Promise(r => setTimeout(r, 300));
+        o.caughtUp = A(x0 + 72, y0) > 0;               // …and reaches it while the pen stands still
+        strokeMove(x0 + 72, y0 + 30, 0.8, null); await new Promise(r => setTimeout(r, 300));
+        o.continues = A(x0 + 72, y0 + 30) > 0 && A(x0 + 72, y0 + 15) > 0; // the line goes on from there without a gap
+        strokeEnd(true); Object.assign(S, { tool: keep.tool, smooth: keep.smooth, size: keep.size }); activeTool = null;
+        return o; });
+      for (const [k, v] of Object.entries(r)) check(v, 'догон пера: не так — ' + k);
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });
