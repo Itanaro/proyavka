@@ -248,7 +248,7 @@ function depthMaskFrom(o, fn){ const c=mk(o.w,o.h), x=ctx2(c), id=x.createImageD
 function occlApply(){
   const t=dep.t, o=dep.occ, L=dep.occL; if (!o || !L || t.oref==null){ toast('Сначала тапни туда, где стоит объект'); return; }
   const small=depthMaskFrom(o, v=>occlW(v,t));
-  if (L.mask){ const m=L.mask.canvas, before=grab(m,{x:0,y:0,w:doc.w,h:doc.h}), mx=L.mask.ctx; mx.save(); mx.globalCompositeOperation='destination-in'; mx.imageSmoothingQuality='high'; mx.drawImage(small,0,0,doc.w,doc.h); mx.restore();
+  if (L.mask){ const m=L.mask.canvas, before=grabH(m,{x:0,y:0,w:doc.w,h:doc.h}), mx=L.mask.ctx; mx.save(); mx.globalCompositeOperation='destination-in'; mx.imageSmoothingQuality='high'; mx.drawImage(small,0,0,doc.w,doc.h); mx.restore();
     pushHist(pxEntry(m,0,0,doc.w,doc.h,before)); }
   else { const m=newMask(L); m.ctx.clearRect(0,0,doc.w,doc.h); m.ctx.imageSmoothingQuality='high'; m.ctx.drawImage(small,0,0,doc.w,doc.h); L.mask=m; pushHist({undo(){ L.mask=null; layersChanged(); }, redo(){ L.mask=m; layersChanged(); }, bytes:doc.w*doc.h*4}); }
   L.dirty=true; thumbSoon(L); depthClose(); doc.editMask=false; layersChanged(); markDirty(); requestRender();
@@ -1133,13 +1133,13 @@ async function filtApply(){
         const T=f.temp; T.ctx.clearRect(r.x,r.y,r.w,r.h); T.ctx.drawImage(c,r.x,r.y); noiseSepOff(f, true); f.temp=null;
         insertLayer(T, doc.layers.indexOf(L)+1); T.clip=true; T.dirty=true; thumbSoon(T); layersChanged(); markDirty();
         toast('Шум — отдельным слоем «'+T.name+'» в Перекрытии · ослабь непрозрачностью',2200); }
-      else { const before=grab(L.canvas,r); L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(c,r.x,r.y);
+      else { const before=grabH(L.canvas,r); L.ctx.clearRect(r.x,r.y,r.w,r.h); L.ctx.drawImage(c,r.x,r.y);
         pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); markDirty(); }
       try{ localStorage.setItem('proyavka.noise', JSON.stringify({amt:f.t.amt, dist:f.t.dist, mono:f.t.mono, size:f.t.size, sep:f.t.sep})); }catch(_){}
     }catch(e){ console.error(e); toast('Не получилось: '+(e.message==='webgl'?'нужна WebGL2':'не хватило памяти — попробуй с выделением')); }
     busyChip(false); filtClose(true); return; }
   if (f.kind==='lens'){
-    try{ const L=f.layer, r=f.box, before=grab(L.canvas,r), m=Math.ceil(lensPx(f.t.r))+2, rr=clipRect(r.x-m,r.y-m,r.w+2*m,r.h+2*m);
+    try{ const L=f.layer, r=f.box, before=grabH(L.canvas,r), m=Math.ceil(lensPx(f.t.r))+2, rr=clipRect(r.x-m,r.y-m,r.w+2*m,r.h+2*m);
       const src=mk(rr.w,rr.h); ctx2(src).drawImage(L.canvas,-rr.x,-rr.y);
       const out=lensBlurGL(src, null, Object.assign(lensParams(f.t,1),{fw:doc.w,fh:doc.h})); if(!out) throw new Error('webgl');
       const res=mk(r.w,r.h), rx=ctx2(res);
@@ -1151,7 +1151,7 @@ async function filtApply(){
     busyChip(false); filtClose(true); return; }
   try{
     const t0=performance.now(); FGL.used=false;
-    const L=f.layer, r=f.box, sig=filtSigma(f.kind,f.t), mg=Math.ceil(sig*3)+2, BAND=filtBand(r.w+2*mg, mg, r.h), before=grab(L.canvas,r), lx=ctx2(L.canvas,{willReadFrequently:true});
+    const L=f.layer, r=f.box, sig=filtSigma(f.kind,f.t), mg=Math.ceil(sig*3)+2, BAND=filtBand(r.w+2*mg, mg, r.h), before=grabH(L.canvas,r), lx=ctx2(L.canvas,{willReadFrequently:true});
     const work=mk(r.w,r.h), wx=ctx2(work); wx.drawImage(L.canvas,-r.x,-r.y);
     for (let y0=0; y0<r.h; y0+=BAND){ const y1=Math.min(r.h,y0+BAND), a=Math.max(0,r.y+y0-mg), b=Math.min(doc.h,r.y+y1+mg), x0=Math.max(0,r.x-mg), x1=Math.min(doc.w,r.x+r.w+mg), W=x1-x0, H=b-a;
       const id=lx.getImageData(x0,a,W,H); let w=null;

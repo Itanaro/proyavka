@@ -557,7 +557,7 @@ async function harmApply(){
   const h=harm; if(!h) return; if(!h.f){ harmClose(); return; }
   busy(true,'Подгоняю цвет…'); await nextFrame();
   try{
-    const L=h.layer, r=h.box, before=grab(L.canvas,r), id=grab(L.canvas,r), n=r.w*r.h;
+    const L=h.layer, r=h.box, before=grabH(L.canvas,r), id=grab(L.canvas,r), n=r.w*r.h;
     let w=null; if (h.useSel){ const md=grab(sel.mask,r).data; w=new Float32Array(n); for (let i=0;i<n;i++) w[i]=md[i*4+3]/255; }
     applyHarm(id.data, w, n, harmLUT(h.f,h.r,h.t));
     L.ctx.putImageData(id,r.x,r.y); pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); markDirty();

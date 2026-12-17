@@ -136,10 +136,10 @@ function xfApply(){
   const smartTo=(PL, src, Mn)=>{ // №109: a smart object gets a new matrix and is drawn again from its original
     const old=PL.smart, nw={src, M:Mn}, ob=old?smartBox(old):null, nb=smartBox(nw);
     let R = ob && ob.w && ob.h ? (nb.w && nb.h ? rectUnion(ob,nb) : ob) : nb; if (!R.w || !R.h) R={x:0,y:0,w:1,h:1};
-    const before=grab(PL.canvas,R); PL.smart=nw; smartRender(PL); thumbSoon(PL);
+    const before=grabH(PL.canvas,R); PL.smart=nw; smartRender(PL); thumbSoon(PL);
     const e=compound(pxEntry(PL.canvas,R.x,R.y,R.w,R.h,before), {undo(){ PL.smart=old; PL.dirty=true; PL.saved=false; }, redo(){ PL.smart=nw; PL.dirty=true; PL.saved=false; }}); e.smartOk=true; return e; };
   const applyTo=(L, fl)=>{
-    const lx=L.ctx, before=grab(L.canvas,U);
+    const lx=L.ctx, before=grabH(L.canvas,U);
     if (!t.placed){
       if (t.fromSel){ lx.globalCompositeOperation='destination-out'; lx.drawImage(t.selMask,0,0); lx.globalCompositeOperation='source-over'; }
       else lx.clearRect(t.orig.x,t.orig.y,t.orig.w,t.orig.h);
@@ -152,7 +152,7 @@ function xfApply(){
     if (t.parts){ for (const [PL,fl] of t.parts) es.push(PL.smart && !t.fromSel ? smartTo(PL, PL.smart.src, smartMat(smartMat(M, t.flipAcc||[1,0,0,1,0,0]), smartMat([1,0,0,1,-t.orig.x,-t.orig.y], PL.smart.M))) : applyTo(PL,fl)); }
     else if (t.smart) es.push(smartTo(L, t.float, M));
     else es.push(applyTo(L, t.float));
-    if (t.maskParts) for (const [ML,patch] of t.maskParts){ const mc=ML.mask.canvas, mx=ML.mask.ctx, before=grab(mc,U);
+    if (t.maskParts) for (const [ML,patch] of t.maskParts){ const mc=ML.mask.canvas, mx=ML.mask.ctx, before=grabH(mc,U);
       mx.fillStyle='#fff'; mx.fillRect(t.orig.x,t.orig.y,t.orig.w,t.orig.h);
       mx.save(); mx.imageSmoothingEnabled=true; mx.imageSmoothingQuality='high'; mx.setTransform(...M); mx.clearRect(0,0,w,h); mx.drawImage(patch,0,0); mx.restore();
       ML.dirty=true; thumbSoon(ML); es.push(pxEntry(mc,U.x,U.y,U.w,U.h,before)); }
@@ -440,7 +440,7 @@ function toggleMask(hide){
 }
 function invertMask(){
   const L=AL(); if(!L.mask){ toast('У слоя нет маски'); return; }
-  const before=grab(L.mask.canvas,{x:0,y:0,w:doc.w,h:doc.h}), m=L.mask.ctx;
+  const before=grabH(L.mask.canvas,{x:0,y:0,w:doc.w,h:doc.h}), m=L.mask.ctx;
   m.globalCompositeOperation='xor'; m.fillStyle='#fff'; m.fillRect(0,0,doc.w,doc.h); m.globalCompositeOperation='source-over'; // alpha a -> 1-a
   pushHist(pxEntry(L.mask.canvas,0,0,doc.w,doc.h,before)); L.dirty=true; thumbSoon(L); layersChanged(); requestRender(); toast('Маска инвертирована',1000);
 }
@@ -458,7 +458,7 @@ function groupMaskDown(){
   markDirty(); toast('Маска группы перенесена на слои внутри · у группы можно сделать новую (Alt+«+ Маска» — чёрная)',3200); }
 function removeMask(apply){
   const L=AL(); if(!L.mask) return; const m=L.mask; if (isGroup(L)) apply=false;
-  if (apply){ const before=grab(L.canvas,{x:0,y:0,w:doc.w,h:doc.h}); L.ctx.globalCompositeOperation='destination-in'; L.ctx.drawImage(m.canvas,0,0); L.ctx.globalCompositeOperation='source-over';
+  if (apply){ const before=grabH(L.canvas,{x:0,y:0,w:doc.w,h:doc.h}); L.ctx.globalCompositeOperation='destination-in'; L.ctx.drawImage(m.canvas,0,0); L.ctx.globalCompositeOperation='source-over';
     const px=pxEntry(L.canvas,0,0,doc.w,doc.h,before); L.mask=null; doc.editMask=false;
     pushHist(compound(px,{undo(){L.mask=m;},redo(){L.mask=null;doc.editMask=false;}})); }
   else { L.mask=null; doc.editMask=false; pushHist({undo(){L.mask=m;},redo(){L.mask=null;doc.editMask=false;}}); }
@@ -473,7 +473,7 @@ function mergeDown(){
   if (isGroup(lo)){ toast('Ниже группа — слить с ней нельзя'); return; }
   if (lo.kind==='adj'){ toast('Ниже корректирующий слой — слить с ним нельзя'); return; }
   if (lo.parent!==up.parent){ toast('Это нижний слой в группе — ниже слить не с чем'); return; }
-  const before=grab(lo.canvas,{x:0,y:0,w:doc.w,h:doc.h});
+  const before=grabH(lo.canvas,{x:0,y:0,w:doc.w,h:doc.h});
   const lm=lo.mask; // №166: the lower layer's mask is applied on the way (as Photoshop does) — no «apply it first»; a switched-off mask just goes
   if (lm){ if (lm.enabled){ lo.ctx.save(); lo.ctx.globalCompositeOperation='destination-in'; lo.ctx.drawImage(lm.canvas,0,0); lo.ctx.restore(); } lo.mask=null; }
   let src=up.canvas;
@@ -494,7 +494,7 @@ function adjMergeDown(i){
     if (isGroup(y)){ toast('Ниже коррекции — группа «'+y.name+'»: выдели слой, в который слить, Ctrl+клик, и Ctrl+E',3200); return; }
     break; }
   if (k<0){ toast('Ниже нет обычного слоя — коррекцию некуда впечатать',2400); return; }
-  const lo=doc.layers[k], before=grab(lo.canvas,{x:0,y:0,w:doc.w,h:doc.h});
+  const lo=doc.layers[k], before=grabH(lo.canvas,{x:0,y:0,w:doc.w,h:doc.h});
   if (up.visible) adjComposite(lo.ctx, up, {}); // the correction is baked into that layer
   const px=pxEntry(lo.canvas,0,0,doc.w,doc.h,before);
   doc.layers.splice(i,1); doc.active=doc.layers.indexOf(lo); doc.editMask=false; doc.pick=null;
@@ -504,7 +504,7 @@ function adjMergeDown(i){
 }
 function clearLayer(){
   if (isGroup(AL()) && !(doc.editMask && AL().mask)){ ungroup(); return; }
-  const L=AL(), tgt=doc.editMask&&L.mask?L.mask.canvas:L.canvas, before=grab(tgt,{x:0,y:0,w:doc.w,h:doc.h});
+  const L=AL(), tgt=doc.editMask&&L.mask?L.mask.canvas:L.canvas, before=grabH(tgt,{x:0,y:0,w:doc.w,h:doc.h});
   const x=ctx2(tgt); if(tgt!==L.canvas){ x.fillStyle='#fff'; x.fillRect(0,0,doc.w,doc.h); } else x.clearRect(0,0,doc.w,doc.h);
   pushHist(pxEntry(tgt,0,0,doc.w,doc.h,before)); L.dirty=true; thumbSoon(L); requestRender();
 }
@@ -1034,10 +1034,10 @@ document.addEventListener('pointerdown',e=>{ const a=document.activeElement; if 
 document.addEventListener('keydown',e=>{ if (e.key==='Escape' && !$('#lyCtx').hidden) $('#lyCtx').hidden=true; });
 $('#bImg').onclick=e=>{ e.stopPropagation(); closePops('imgmenu'); const m=$('#imgmenu'); if (!m.hidden){ m.hidden=true; return; }
   { const L=doc&&AL(), s=!!(L&&L.smart); $('#imgSmart').textContent = s ? 'Растрировать смарт-объект' : 'В смарт-объект'; $('#imgSmartRep').hidden=!s; }
-  m.querySelector('#imgInfo').textContent = doc ? doc.w+'×'+doc.h+' px · '+(doc.dpi||72)+' ppi · '+((doc.w/(doc.dpi||72))*2.54).toFixed(1)+'×'+((doc.h/(doc.dpi||72))*2.54).toFixed(1)+' см' : '';
+  bitsShow(); m.querySelector('#imgInfo').textContent = doc ? doc.w+'×'+doc.h+' px · '+(doc.bits===16?'16 бит · ':'')+(doc.dpi||72)+' ppi · '+((doc.w/(doc.dpi||72))*2.54).toFixed(1)+'×'+((doc.h/(doc.dpi||72))*2.54).toFixed(1)+' см' : '';
   const r=$('#bImg').getBoundingClientRect(); m.style.left=Math.round(r.left)+'px'; m.hidden=false; };
 document.querySelectorAll('#imgmenu [data-i]').forEach(b=>b.onclick=()=>{ closePops(); if (!doc) return; const i=b.dataset.i; if (aip && !aiSettle()) return;
-  ({crop:cropOpen, isize:imageSizeDialog, csize:canvasSizeDialog, expand:expandDialog, detail:()=>cropOpen({detail:true}), xf:()=>setTool('transform'), pup:pupOpen, rmbg:()=>rmbgOpen(), stamp:()=>{ if (!panelBusy()) stampVisible(); }, mergevis:()=>{ if (!panelBusy()) mergeVisible(); }, smart:()=>{ if (AL().smart) smartRasterize(); else smartConvert(); }, smartrep:smartReplace})[i](); });
+  ({crop:cropOpen, isize:imageSizeDialog, csize:canvasSizeDialog, expand:expandDialog, detail:()=>cropOpen({detail:true}), xf:()=>setTool('transform'), pup:pupOpen, rmbg:()=>rmbgOpen(), stamp:()=>{ if (!panelBusy()) stampVisible(); }, mergevis:()=>{ if (!panelBusy()) mergeVisible(); }, smart:()=>{ if (AL().smart) smartRasterize(); else smartConvert(); }, smartrep:smartReplace, b8:()=>docSetBits(8), b16:()=>docSetBits(16)})[i](); });
 /* №160: «Просмотр» (ПК), как в Фотошопе — то, что меняет вид, а не картинку; было в конце «Изображения» */
 $('#bView').onclick=e=>{ e.stopPropagation(); closePops('viewmenu'); const m=$('#viewmenu'); if (!m.hidden){ m.hidden=true; return; }
   const r=$('#bView').getBoundingClientRect(); m.style.left=Math.round(r.left)+'px'; m.hidden=false;

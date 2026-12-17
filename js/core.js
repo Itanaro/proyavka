@@ -3,7 +3,15 @@
 /* ============ basics ============ */
 const $ = s => document.querySelector(s);
 const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
-const mk = (w,h) => { const c = document.createElement('canvas'); c.width = Math.max(1,w|0); c.height = Math.max(1,h|0); return c; };
+/* 16 бит/канал (ПК): холст браузера в полуплавающих числах (float16) — кисть, слои, маски, наложение считаются в 16 битах.
+   Документ в 16 битах (doc.bits===16) — все холсты, созданные через mk(), такие же; b16 — задать явно. c._f16 — метка такого холста. */
+const F16_OK = (()=>{ try{ if (typeof Float16Array==='undefined') return false; const c=document.createElement('canvas'); c.width=c.height=1; const x=c.getContext('2d',{colorType:'float16'});
+  if (!x || !x.getContextAttributes || x.getContextAttributes().colorType!=='float16') return false; return x.getImageData(0,0,1,1,{pixelFormat:'rgba-float16'}).data instanceof Float16Array; }catch(_){ return false; } })();
+const doc16 = () => { try{ return !!(doc && doc.bits===16); }catch(_){ return false; } };
+const mk = (w,h,b16) => { const c = document.createElement('canvas'); c.width = Math.max(1,w|0); c.height = Math.max(1,h|0);
+  if (F16_OK && (b16===undefined ? doc16() : b16)){ const x=c.getContext('2d',{colorType:'float16'}); if (x && x.getContextAttributes().colorType==='float16') c._f16=true; }
+  return c; };
+const pxf = c => c && c._f16 ? {pixelFormat:'rgba-float16'} : undefined; // getImageData без потери точности (история, сон вкладок, хранение)
 const ctx2 = (c, opts) => c.getContext('2d', opts);
 let toastT;
 function toast(msg, ms=2400){ let t=$('#toast'); if(!t){t=document.createElement('div');t.id='toast';$('#app').appendChild(t);} t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,ms); }
@@ -589,13 +597,14 @@ function pcTouch(){ if (doc){ doc.unsaved=true; doc.editN=(doc.editN|0)+1; } /* 
 function pxEntry(canvas, x,y,w,h, before){
   // swap-based: undo and redo both exchange stored pixels with the canvas
   let stored = before;
-  const swap = () => { const c=ctx2(canvas); const cur=c.getImageData(x,y,w,h); c.putImageData(stored,x,y); stored=cur; };
-  return { undo:swap, redo:swap, bytes:w*h*4, canvas }; // canvas: №109 — the auto-rasterising check finds smart objects by it
+  const swap = () => { const c=ctx2(canvas); const cur=c.getImageData(x,y,w,h,pxf(canvas)); c.putImageData(stored,x,y); stored=cur; };
+  return { undo:swap, redo:swap, bytes:w*h*(canvas._f16?8:4), canvas }; // canvas: №109 — the auto-rasterising check finds smart objects by it
 }
 const compound = (...es) => ({ es, undo(){ for(let i=es.length-1;i>=0;i--) es[i].undo(); }, redo(){ for(const e of es) e.redo(); }, bytes: es.reduce((a,e)=>a+(e.bytes||0),0) });
 function undo(){ if (filtBusyNow()) return; if (crop){ toast('Сначала заверши кадрирование: Enter или Esc',1600); return; } if (pup){ toast('В марионетке: убери булавку или нажми «Сбросить»',1600); return; } if(edge){ edgeCancel(); return; } if (mblur){ maskBlurClose(true); toast('Размытие маски отменено',900); return; } if (adjEdit) adjClose(); if(stroke||xf||liqStroke) return; const e=undoStack.pop(); if(!e){ toast('Нечего отменять'); return; } e.undo(); redoStack.push(e); if (!e.sel) pcTouch(); afterHist('Отменено', e.sel); if (e.liq && liq===e.liq) liq.cv=contentVer; }
 function redo(){ if (filtBusyNow()) return; if (pup||crop) return; if (adjEdit) adjClose(); if(stroke||xf||liqStroke) return; const e=redoStack.pop(); if(!e){ toast("Нечего возвращать"); return; } e.redo(); undoStack.push(e); if (!e.sel) pcTouch(); afterHist("Возвращено", e.sel); if (e.liq && liq===e.liq) liq.cv=contentVer; }
 function afterHist(msg, selOnly){ if(selOnly){ requestRender(); toast(msg,900); return; } doc.active=clamp(doc.active,0,doc.layers.length-1); if(!AL().mask) doc.editMask=false; doc.layers.forEach(L=>L.dirty=true); layersChanged(); requestRender(); markDirty(); toast(msg,900); }
 function grab(canvas,r){ return ctx2(canvas).getImageData(r.x,r.y,r.w,r.h); }
+function grabH(canvas,r){ return ctx2(canvas).getImageData(r.x,r.y,r.w,r.h,pxf(canvas)); } // «до» для истории: в 16 битах — без округления до 8
 function clipRect(x,y,w,h){ const x0=clamp(Math.floor(x),0,doc.w), y0=clamp(Math.floor(y),0,doc.h), x1=clamp(Math.ceil(x+w),0,doc.w), y1=clamp(Math.ceil(y+h),0,doc.h); return {x:x0,y:y0,w:x1-x0,h:y1-y0}; }
 

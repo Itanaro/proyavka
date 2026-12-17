@@ -287,7 +287,7 @@ function strokeBegin(p){
   let op;
   if (target==='content') op = erase ? 'destination-out' : 'source-over';
   else op = erase ? 'source-over' : 'destination-out'; // mask: brush hides, eraser reveals
-  if (!strokeBuf || strokeBuf.width!==doc.w || strokeBuf.height!==doc.h){ strokeBuf=mk(doc.w,doc.h); if(!ctx2(strokeBuf)){ toast('Не хватает памяти для кисти'); strokeBuf=null; return false; } }
+  if (!strokeBuf || strokeBuf.width!==doc.w || strokeBuf.height!==doc.h || !!strokeBuf._f16!==doc16()){ strokeBuf=mk(doc.w,doc.h); if(!ctx2(strokeBuf)){ toast('Не хватает памяти для кисти'); strokeBuf=null; return false; } }
   const sb=ctx2(strokeBuf); sb.setTransform(1,0,0,1,0,0); sb.clearRect(0,0,doc.w,doc.h);
   const usesLib = S.tool==='brush'||S.tool==='eraser', B = usesLib ? curBrush() : null, col = target==='mask'||cloning ? '#ffffff' : S.color;
   stroke = { layer:L, target, op, opacity:S.opacity, sprite: B && B.tip ? tintTip(B, col) : getSprite(col, B ? B.p.hardness : undefined),
@@ -368,7 +368,7 @@ function strokeEnd(cancel){
   if (r.w<1||r.h<1){ requestRender(); return; }
   if (st.inpaint){ inpaintFromStroke(st, r); return; }
   const tgt = st.target==='mask' ? st.layer.mask.canvas : st.layer.canvas;
-  const before = grab(tgt,r);
+  const before = grabH(tgt,r);
   const reg=mk(r.w,r.h), rx=ctx2(reg); rx.drawImage(strokeBuf, r.x,r.y,r.w,r.h, 0,0,r.w,r.h);
   if (st.grain){ const pat=rx.createPattern(st.grain,'repeat'); try{ pat.setTransform(new DOMMatrix().translate(-r.x,-r.y).scale(st.grainScale)); }catch(e){} rx.globalCompositeOperation='destination-in'; rx.fillStyle=pat; rx.fillRect(0,0,r.w,r.h); rx.globalCompositeOperation='source-over'; }
   if (sel){ rx.globalCompositeOperation='destination-in'; rx.drawImage(sel.mask, r.x,r.y,r.w,r.h, 0,0,r.w,r.h); }
@@ -380,7 +380,7 @@ function strokeEnd(cancel){
       rx.globalCompositeOperation='source-in'; rx.drawImage(c.src, -(r.x+c.ox), -(r.y+c.oy)); rx.globalCompositeOperation='source-over'; } }
   if (st.lerp && !st.clone){ const tx0=ctx2(tgt); tx0.save(); tx0.globalAlpha=st.opacity; tx0.globalCompositeOperation='destination-out'; tx0.drawImage(reg,r.x,r.y); tx0.restore(); }
   // №246 a see-through stroke («Непрозрачность» under ~40 %) is laid in float with dither — no rings on the soft edge
-  if (!st.lerp && st.target==='content' && st.opacity<0.4 && (st.op==='source-over'||st.op==='destination-out')) ditherOver(tgt, reg, r, st.opacity, st.op==='destination-out', ditherSalt());
+  if (!st.lerp && st.target==='content' && st.opacity<0.4 && !tgt._f16 && (st.op==='source-over'||st.op==='destination-out')) ditherOver(tgt, reg, r, st.opacity, st.op==='destination-out', ditherSalt());
   else { const tx=ctx2(tgt); tx.save(); tx.globalAlpha=st.opacity*(st.lerpK??1); tx.globalCompositeOperation=st.lerp?'lighter':st.op; tx.drawImage(reg,r.x,r.y); tx.restore(); }
   pushHist(pxEntry(tgt, r.x,r.y,r.w,r.h, before));
   st.layer.dirty=true; thumbSoon(st.layer); requestRender();
@@ -543,7 +543,7 @@ function selBBox(){
 }
 function selTarget(){ const L=AL(); return doc.editMask&&L.mask ? L.mask.canvas : L.canvas; }
 function selFill(){
-  if(!sel || !pixelOnly(true)) return; const r=selBBox(); if(!r.w||!r.h) return; const tgt=selTarget(), before=grab(tgt,r);
+  if(!sel || !pixelOnly(true)) return; const r=selBBox(); if(!r.w||!r.h) return; const tgt=selTarget(), before=grabH(tgt,r);
   const reg=mk(r.w,r.h), rx=ctx2(reg); rx.fillStyle = doc.editMask ? '#fff' : S.color; rx.fillRect(0,0,r.w,r.h);
   rx.globalCompositeOperation='destination-in'; rx.drawImage(sel.mask,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
   const t=ctx2(tgt); if(doc.editMask){ t.globalCompositeOperation='destination-out'; } t.drawImage(reg,r.x,r.y); t.globalCompositeOperation='source-over';
@@ -551,7 +551,7 @@ function selFill(){
 }
 function selDelete(){
   if (mblur){ toast('Сначала примени или отмени размытие маски'); return; } if (filtBusyNow()) return;
-  if(!sel || !pixelOnly(true)) return; const r=selBBox(); if(!r.w||!r.h) return; const tgt=selTarget(), before=grab(tgt,r);
+  if(!sel || !pixelOnly(true)) return; const r=selBBox(); if(!r.w||!r.h) return; const tgt=selTarget(), before=grabH(tgt,r);
   const t=ctx2(tgt);
   if (doc.editMask){ const reg=mk(r.w,r.h), rx=ctx2(reg); rx.fillStyle='#fff'; rx.fillRect(0,0,r.w,r.h); rx.globalCompositeOperation='destination-in'; rx.drawImage(sel.mask,r.x,r.y,r.w,r.h,0,0,r.w,r.h); t.drawImage(reg,r.x,r.y); }
   else { t.globalCompositeOperation='destination-out'; t.drawImage(sel.mask,r.x,r.y,r.w,r.h,r.x,r.y,r.w,r.h); t.globalCompositeOperation='source-over'; }
@@ -578,7 +578,7 @@ function selCut(){ // №151 Ctrl+X like Photoshop: the selected part goes to th
   if (doc.editMask && AL().mask){ toast('Сейчас выбрана маска — Ctrl+X вырезает картинку слоя: кликни по миниатюре слоя',2600); return; }
   if (!pixelOnly()) return; const r=selBBox(); if (!r.w||!r.h) return;
   const was=clip; copySel(false); if (!clip || clip===was) return;
-  const L=AL(), before=grab(L.canvas,r), x=L.ctx; x.globalCompositeOperation='destination-out'; x.drawImage(sel.mask,r.x,r.y,r.w,r.h,r.x,r.y,r.w,r.h); x.globalCompositeOperation='source-over';
+  const L=AL(), before=grabH(L.canvas,r), x=L.ctx; x.globalCompositeOperation='destination-out'; x.drawImage(sel.mask,r.x,r.y,r.w,r.h,r.x,r.y,r.w,r.h); x.globalCompositeOperation='source-over';
   pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); requestRender();
   toast('Вырезано · '+clip.c.width+'×'+clip.c.height+' · Ctrl+V — вставить на новый слой на то же место',1800); }
 function clipCopy(c){ const q=mk(c.width,c.height); ctx2(q).drawImage(c,0,0); return q; }
@@ -593,7 +593,7 @@ function selCopyToLayer(){
 }
 function selToMask(){
   if(!sel) return; const L=AL();
-  if (L.mask){ const before=grab(L.mask.canvas,{x:0,y:0,w:doc.w,h:doc.h}); const m=L.mask.ctx; m.globalCompositeOperation='destination-in'; m.drawImage(sel.mask,0,0); m.globalCompositeOperation='source-over'; pushHist(pxEntry(L.mask.canvas,0,0,doc.w,doc.h,before)); }
+  if (L.mask){ const before=grabH(L.mask.canvas,{x:0,y:0,w:doc.w,h:doc.h}); const m=L.mask.ctx; m.globalCompositeOperation='destination-in'; m.drawImage(sel.mask,0,0); m.globalCompositeOperation='source-over'; pushHist(pxEntry(L.mask.canvas,0,0,doc.w,doc.h,before)); }
   else { const mask=newMask(L,true); L.mask=mask; doc.editMask=true; pushHist({undo(){L.mask=null;doc.editMask=false;},redo(){L.mask=mask;}}); }
   L.dirty=true; deselect(); layersChanged(); requestRender(); toast('Маска создана из выделения');
 }

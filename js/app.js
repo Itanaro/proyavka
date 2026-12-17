@@ -319,7 +319,7 @@ function smartBeginTransform(L, target, opts){
 function smartChange(L, nw){ // new state + redraw; one undo entry the auto-rasteriser leaves alone
   const old=L.smart, ob=old?smartBox(old):null, nb=nw?smartBox(nw):null;
   let R = ob && ob.w && ob.h ? (nb && nb.w && nb.h ? rectUnion(ob,nb) : ob) : (nb||{x:0,y:0,w:0,h:0}); if (!R.w || !R.h) R={x:0,y:0,w:1,h:1};
-  const before=grab(L.canvas,R); L.smart=nw; if (nw) smartRender(L); thumbSoon(L);
+  const before=grabH(L.canvas,R); L.smart=nw; if (nw) smartRender(L); thumbSoon(L);
   const e=compound(pxEntry(L.canvas,R.x,R.y,R.w,R.h,before), {undo(){ L.smart=old; L.dirty=true; L.saved=false; }, redo(){ L.smart=nw; L.dirty=true; L.saved=false; }}); e.smartOk=true; return e; }
 function smartFlag(L, nw){ // only the flag changes (the pixels stay): convert / rasterise
   const old=L.smart; L.smart=nw; L.dirty=true; L.saved=false; thumbSoon(L);
@@ -380,6 +380,47 @@ function pngSync(cv){ // synchronous PNG (psdBuffer is synchronous): RGBA, "Sub"
   const hd=new Uint8Array(13), hv=new DataView(hd.buffer); hv.setUint32(0,w); hv.setUint32(4,h); hd[8]=8; hd[9]=6; chunk('IHDR',hd); chunk('IDAT',z); chunk('IEND',new Uint8Array(0));
   const out=new Uint8Array(parts.reduce((a,p)=>a+p.length,0)); let o=0; for (const p of parts){ out.set(p,o); o+=p.length; } return out;
 }
+/* 16 бит/канал: слой в хранилище — PNG 16 бит (RGBA, без предумножения, фильтр Sub), кодируется и читается в фоновом потоке */
+function png16Enc(f, w, h){ const st=w*8, raw=new Uint8Array((st+1)*h);
+  for (let y=0;y<h;y++){ const o=y*(st+1), row=raw.subarray(o+1,o+1+st), b=y*w*4; raw[o]=1;
+    for (let i=0;i<w*4;i++){ const v=f[b+i], q=v>0 ? (v<1 ? Math.round(v*65535) : 65535) : 0; row[i*2]=q>>8; row[i*2+1]=q&255; }
+    for (let k=st-1;k>=8;k--) row[k]=(row[k]-row[k-8])&255; }
+  const z=fflate.zlibSync(raw,{level:3}), parts=[new Uint8Array([137,80,78,71,13,10,26,10])];
+  const chunk=(type,data)=>{ const b=new Uint8Array(12+data.length), v=new DataView(b.buffer); v.setUint32(0,data.length); for (let i=0;i<4;i++) b[4+i]=type.charCodeAt(i); b.set(data,8); v.setUint32(8+data.length, ~crc32(b.subarray(4,8+data.length))>>>0); parts.push(b); };
+  const hd=new Uint8Array(13), hv=new DataView(hd.buffer); hv.setUint32(0,w); hv.setUint32(4,h); hd[8]=16; hd[9]=6; chunk('IHDR',hd); chunk('IDAT',z); chunk('IEND',new Uint8Array(0));
+  const out=new Uint8Array(parts.reduce((a,p)=>a+p.length,0)); let o=0; for (const p of parts){ out.set(p,o); o+=p.length; } return out; }
+function png16Dec(u){ const v=new DataView(u.buffer,u.byteOffset,u.byteLength); let p=8, w=0, h=0; const idat=[];
+  while (p+8<=u.length){ const n=v.getUint32(p), t=String.fromCharCode(u[p+4],u[p+5],u[p+6],u[p+7]);
+    if (t==='IHDR'){ w=v.getUint32(p+8); h=v.getUint32(p+12); if (u[p+16]!==16 || u[p+17]!==6) throw new Error('not RGBA16'); }
+    else if (t==='IDAT') idat.push(u.subarray(p+8,p+8+n)); else if (t==='IEND') break; p+=12+n; }
+  const zl=new Uint8Array(idat.reduce((a,x)=>a+x.length,0)); let o=0; for (const x of idat){ zl.set(x,o); o+=x.length; }
+  const raw=fflate.unzlibSync(zl), st=w*8, f=new Float16Array(w*h*4); let prev=new Uint8Array(st), cur;
+  for (let y=0;y<h;y++){ const ft=raw[y*(st+1)]; cur=raw.subarray(y*(st+1)+1, (y+1)*(st+1));
+    for (let k=0;k<st;k++){ const a=k>=8?cur[k-8]:0, b=prev[k], c=k>=8?prev[k-8]:0; let x=cur[k];
+      if (ft===1) x+=a; else if (ft===2) x+=b; else if (ft===3) x+=(a+b)>>1; else if (ft===4){ const pp=a+b-c, pa=Math.abs(pp-a), pb=Math.abs(pp-b), pc=Math.abs(pp-c); x+= pa<=pb&&pa<=pc ? a : pb<=pc ? b : c; }
+      cur[k]=x&255; }
+    const b=y*w*4; for (let i=0;i<w*4;i++) f[b+i]=((cur[i*2]<<8)|cur[i*2+1])/65535; prev=cur; }
+  return {f, w, h}; }
+let p16W=null, p16Seq=0; const p16Wait=new Map();
+function p16Worker(){ if (p16W!==null) return p16W;
+  try{ const src='importScripts('+JSON.stringify(new URL('vendor/fflate.js', location.href).href)+');let crcT=null;'+crc32.toString()+png16Enc.toString()+png16Dec.toString()+
+      'self.onmessage=e=>{const m=e.data;try{if(m.op==="enc"){const u=png16Enc(m.f,m.w,m.h);self.postMessage({id:m.id,u},[u.buffer]);}else{const r=png16Dec(new Uint8Array(m.buf));self.postMessage({id:m.id,f:r.f,w:r.w,h:r.h},[r.f.buffer]);}}catch(err){self.postMessage({id:m.id,err:String(err)});}};';
+    p16W=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})));
+    p16W.onmessage=e=>{ const w=p16Wait.get(e.data.id); if (!w) return; p16Wait.delete(e.data.id); e.data.err ? w.rej(new Error(e.data.err)) : w.res(e.data); };
+    p16W.onerror=()=>{ for (const w of p16Wait.values()) w.rej(new Error('worker')); p16Wait.clear(); p16W=false; };
+  }catch(e){ p16W=false; }
+  return p16W; }
+async function p16Call(m, tr){ const W=p16Worker();
+  if (W) try{ return await new Promise((res,rej)=>{ const id=++p16Seq; m.id=id; p16Wait.set(id,{res,rej}); W.postMessage(m,tr||[]); }); }catch(e){ console.warn('png16 worker → main', e); if (m.op==='enc' && m.f.buffer.byteLength===0) throw e; }
+  if (m.op==='enc') return {u:png16Enc(m.f,m.w,m.h)}; return png16Dec(new Uint8Array(m.buf)); }
+async function layerBlob(c){ // a layer / mask picture for storage: PNG 16 for a 16-bit canvas, a plain PNG otherwise
+  if (!c._f16) return toBlobBg(c,'image/png');
+  const f=ctx2(c).getImageData(0,0,c.width,c.height,{pixelFormat:'rgba-float16'}).data, r=await p16Call({op:'enc', f, w:c.width, h:c.height}, [f.buffer]);
+  return new Blob([r.u],{type:'image/png'}); }
+async function layerFill(x, blob, w, h, clear){ // a stored picture back into a layer / mask context
+  if (x.canvas._f16){ const hd=new Uint8Array(await blob.slice(0,26).arrayBuffer());
+    if (hd[24]===16 && hd[25]===6){ const r=await p16Call({op:'dec', buf:await blob.arrayBuffer()}); x.putImageData(new ImageData(r.f, r.w, r.h, {pixelFormat:'rgba-float16'}),0,0); return; } }
+  const im=await createImageBitmap(blob); if (clear) x.clearRect(0,0,w,h); x.drawImage(im,0,0); im.close&&im.close(); }
 function uuid4(){ if (window.crypto && crypto.randomUUID) return crypto.randomUUID(); const b=crypto.getRandomValues(new Uint8Array(16)); b[6]=(b[6]&15)|64; b[8]=(b[8]&63)|128; const x=[...b].map(v=>v.toString(16).padStart(2,'0')).join(''); return x.slice(0,8)+'-'+x.slice(8,12)+'-'+x.slice(12,16)+'-'+x.slice(16,20)+'-'+x.slice(20); }
 function smartPsd(o, L, linked, bySrc){ const S=L.smart; let id=bySrc.get(S.src);
   if (!id){ id=uuid4(); bySrc.set(S.src,id); linked.push({id, name:(String(L.name||'Смарт-объект').replace(/[\\/:*?"<>|]+/g,' ').trim()||'Смарт-объект')+'.png', type:'png ', creator:'8BIM', data:pngSync(S.src)}); }
@@ -1235,7 +1276,7 @@ function gradStops(onMask){ // two colours as [r,g,b,a]
 function gradRender(g, r, onMask){ // the gradient over the rect r of the document, cut by the selection
   const c=mk(r.w,r.h), cx=ctx2(c,{willReadFrequently:true}), [A,B]=gradStops(onMask), css=q=>'rgba('+q[0]+','+q[1]+','+q[2]+','+q[3]+')';
   const x0=g.x0-r.x, y0=g.y0-r.y, x1=g.x1-r.x, y1=g.y1-r.y;
-  if (S.gradDither){ // Photoshop's «Дизеринг»: no stripes on smooth skies and skin. №246: computed in float and dithered here,
+  if (S.gradDither && !c._f16){ // Photoshop's «Дизеринг» (в 16 битах не нужен: градиент холста и так плавный): no stripes on smooth skies and skin. №246: computed in float and dithered here,
     // the opacity too («Основной → прозрачный» had only a few levels of it); before, noise of ±0.5 was rounded back away
     const id=cx.createImageData(r.w,r.h), d=id.data, salt=ditherSalt(), dx=x1-x0, dy=y1-y0, L2=Math.max(1e-6,dx*dx+dy*dy), R=Math.max(1,Math.hypot(dx,dy)), rad=S.gradType==='radial';
     for (let y=0,j=0;y<r.h;y++) for (let x=0;x<r.w;x++,j+=4){ const px=x+0.5-x0, py=y+0.5-y0, t=Math.min(1,Math.max(0, rad ? Math.hypot(px,py)/R : (px*dx+py*dy)/L2)), u=1-t;
@@ -1247,18 +1288,18 @@ function gradRender(g, r, onMask){ // the gradient over the rect r of the docume
   return c; }
 function gradApply(g){
   if (!doc || !pixelOnly(true)) return; const r=sel ? selBBox() : {x:0,y:0,w:doc.w,h:doc.h}; if (!r.w||!r.h) return;
-  const L=AL(), onMask=!!(doc.editMask && L.mask), tgt=selTarget(), before=grab(tgt,r), op=S.opacity;
+  const L=AL(), onMask=!!(doc.editMask && L.mask), tgt=selTarget(), before=grabH(tgt,r), op=S.opacity;
   const G=gradRender(g, r, onMask), t=ctx2(tgt);
   if (onMask){ // a mask keeps its value in the alpha: blend the grey of the gradient into it, as much as the gradient covers
-    const gd=ctx2(G,{willReadFrequently:true}).getImageData(0,0,r.w,r.h).data, id=ctx2(tgt,{willReadFrequently:true}).getImageData(r.x,r.y,r.w,r.h), m=id.data;
-    for (let i=0;i<m.length;i+=4){ const a=gd[i+3]/255*op; if (!a) continue; m[i]=m[i+1]=m[i+2]=255; m[i+3]=Math.round(m[i+3]*(1-a)+gd[i]*a); }
+    const K=tgt._f16?1:255, KG=G._f16?1:255, gd=ctx2(G,{willReadFrequently:true}).getImageData(0,0,r.w,r.h,pxf(G)).data, id=ctx2(tgt,{willReadFrequently:true}).getImageData(r.x,r.y,r.w,r.h,pxf(tgt)), m=id.data;
+    for (let i=0;i<m.length;i+=4){ const a=gd[i+3]/KG*op; if (!a) continue; m[i]=m[i+1]=m[i+2]=K; const v=m[i+3]*(1-a)+gd[i]/KG*K*a; m[i+3]=K===1?v:Math.round(v); }
     t.putImageData(id,r.x,r.y); }
-  else if (S.gradDither && op<1) ditherOver(tgt, G, r, op, false, ditherSalt()); // №246 «Непрозрачность» below 100 % keeps the dither
+  else if (S.gradDither && op<1 && !tgt._f16) ditherOver(tgt, G, r, op, false, ditherSalt()); // №246 «Непрозрачность» below 100 % keeps the dither
   else { t.save(); t.globalAlpha=op; t.globalCompositeOperation='source-over'; t.drawImage(G,r.x,r.y); t.restore(); }
   pushHist(pxEntry(tgt,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); requestRender(); }
 function fillWith(hex){ // Alt+Backspace — main colour, Ctrl+Backspace — background colour; selection or the whole layer
   if (!pixelOnly(true)) return; const r=sel ? selBBox() : {x:0,y:0,w:doc.w,h:doc.h}; if (!r.w||!r.h) return;
-  const tgt=selTarget(), before=grab(tgt,r), onMask=doc.editMask && AL().mask;
+  const tgt=selTarget(), before=grabH(tgt,r), onMask=doc.editMask && AL().mask;
   let col=hex; if (onMask){ const [R,G,B]=hexToRgb(hex), g=Math.round(0.299*R+0.587*G+0.114*B); col='rgb('+g+','+g+','+g+')'; }
   const reg=mk(r.w,r.h), rx=ctx2(reg); rx.fillStyle=col; rx.fillRect(0,0,r.w,r.h);
   if (sel){ rx.globalCompositeOperation='destination-in'; rx.drawImage(sel.mask,r.x,r.y,r.w,r.h,0,0,r.w,r.h); }
@@ -1270,7 +1311,7 @@ function fillWith(hex){ // Alt+Backspace — main colour, Ctrl+Backspace — bac
   pushHist(pxEntry(tgt,r.x,r.y,r.w,r.h,before)); AL().dirty=true; thumbSoon(AL()); requestRender(); }
 function invertPixels(){ // Ctrl+I on pixels: negative of the layer (inside the selection, if any)
   if (!pixelOnly()) return; const L=AL(), r=sel ? selBBox() : {x:0,y:0,w:doc.w,h:doc.h}; if (!r.w||!r.h) return;
-  const before=grab(L.canvas,r), id=ctx2(L.canvas,{willReadFrequently:true}).getImageData(r.x,r.y,r.w,r.h), d=id.data;
+  const before=grabH(L.canvas,r), id=ctx2(L.canvas,{willReadFrequently:true}).getImageData(r.x,r.y,r.w,r.h), d=id.data;
   for (let i=0;i<d.length;i+=4){ d[i]=255-d[i]; d[i+1]=255-d[i+1]; d[i+2]=255-d[i+2]; }
   const inv=mk(r.w,r.h); ctx2(inv).putImageData(id,0,0);
   const x=L.ctx; if (sel){ const m=ctx2(inv); m.globalCompositeOperation='destination-in'; m.drawImage(sel.mask,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
@@ -1280,7 +1321,7 @@ function invertPixels(){ // Ctrl+I on pixels: negative of the layer (inside the 
 function selCutToLayer(){ // Ctrl+Shift+J: the selected part moves to a new layer — one undo
   if (!sel || !pixelOnly()) return; const src=AL(), r=selBBox(); if (!r.w||!r.h) return;
   const L=newLayer(src.name+' · вырезано'); L.ctx.drawImage(src.canvas,0,0); L.ctx.globalCompositeOperation='destination-in'; L.ctx.drawImage(sel.mask,0,0); L.ctx.globalCompositeOperation='source-over';
-  const before=grab(src.canvas,r), x=src.ctx; x.globalCompositeOperation='destination-out'; x.drawImage(sel.mask,r.x,r.y,r.w,r.h,r.x,r.y,r.w,r.h); x.globalCompositeOperation='source-over';
+  const before=grabH(src.canvas,r), x=src.ctx; x.globalCompositeOperation='destination-out'; x.drawImage(sel.mask,r.x,r.y,r.w,r.h,r.x,r.y,r.w,r.h); x.globalCompositeOperation='source-over';
   const e1=pxEntry(src.canvas,r.x,r.y,r.w,r.h,before), prevActive=doc.active, idx=doc.active+1; L.parent=src.parent;
   const ins=()=>{ doc.layers.splice(idx,0,L); doc.active=idx; doc.editMask=false; }, rem=()=>{ doc.layers.splice(doc.layers.indexOf(L),1); doc.active=prevActive; };
   ins(); pushHist(compound(e1,{undo:rem, redo:ins, bytes:doc.w*doc.h*4})); src.dirty=true; thumbSoon(src); layersChanged(); requestRender(); toast('Вырезано на новый слой',1200); }
@@ -1392,11 +1433,11 @@ async function autosave(force, D0){
       L.dirty=false; L.saved=true; if (need) cleared.push(L); // cleared before encoding: an edit made meanwhile marks it dirty again
       try{
         if (!isGroup(L) && L.kind!=='adj'){ if (L.smart){ keys.push('s'+L.id); if (L._srcSaved!==L.smart.src || !(D.keys||[]).includes('s'+L.id)){ put[P+'s'+L.id]=await toBlobBg(L.smart.src,'image/png'); srcDone.push([L,L.smart.src]); } } // №109: the original only, the picture is drawn from it
-          else { keys.push('c'+L.id); if (need) put[P+'c'+L.id]=await toBlobBg(L.canvas,'image/png'); } }
-        if (L.mask){ keys.push('m'+L.id); if (need) put[P+'m'+L.id]=await toBlobBg(L.mask.canvas,'image/png'); }
+          else { keys.push('c'+L.id); if (need) put[P+'c'+L.id]=await layerBlob(L.canvas); } }
+        if (L.mask){ keys.push('m'+L.id); if (need) put[P+'m'+L.id]=await layerBlob(L.mask.canvas); }
       }catch(e){ throw e; }
     }
-    put[P+'meta']={ refs:(D.refs||[]).map(r=>({k:r.k, name:r.name, w:r.w, h:r.h, crop:r.crop||undefined})), file:D.fileName||null, pc:D.pc||null, pcDirty:!!D.pcDirty, owner:D.owner||acctId(), w:D.w, h:D.h, dpi:D.dpi||72, notes:D.notes||null, notesHide:!!D.notesHide, unsaved:D.unsaved, savedAt:D.savedAt||undefined, name:D.name, active:D.active, uid, keys, layers:D.layers.map(L=>({id:L.id,kind:L.kind||'layer',name:L.name,visible:L.visible,opacity:L.opacity,blend:L.blend,collapsed:!!L.collapsed,parent:L.parent?L.parent.id:null,adj:L.adj||undefined,clip:L.clip||undefined,smart:L.smart?{M:L.smart.M.slice(),w:L.smart.src.width,h:L.smart.src.height}:undefined,mask:L.mask?{enabled:L.mask.enabled}:null})), t:Date.now() };
+    put[P+'meta']={ refs:(D.refs||[]).map(r=>({k:r.k, name:r.name, w:r.w, h:r.h, crop:r.crop||undefined})), file:D.fileName||null, pc:D.pc||null, pcDirty:!!D.pcDirty, owner:D.owner||acctId(), w:D.w, h:D.h, bits:D.bits===16?16:undefined, dpi:D.dpi||72, notes:D.notes||null, notesHide:!!D.notesHide, unsaved:D.unsaved, savedAt:D.savedAt||undefined, name:D.name, active:D.active, uid, keys, layers:D.layers.map(L=>({id:L.id,kind:L.kind||'layer',name:L.name,visible:L.visible,opacity:L.opacity,blend:L.blend,collapsed:!!L.collapsed,parent:L.parent?L.parent.id:null,adj:L.adj||undefined,clip:L.clip||undefined,smart:L.smart?{M:L.smart.M.slice(),w:L.smart.src.width,h:L.smart.src.height}:undefined,mask:L.mask?{enabled:L.mask.enabled}:null})), t:Date.now() };
     try{ const k=Math.min(1,360/Math.max(D.w,D.h)), cur=doc; let th; doc=D; try{ th=flatten(k,true); } finally{ doc=cur; } put[P+'thumb']=await toBlob(th,'image/jpeg',0.8); }catch(_){}
     const lib=await libGet(), e={id:D.id, name:D.name, file:D.fileName||null, pc:D.pc?D.pc.path:null, w:D.w, h:D.h, t:Date.now(), n:D.layers.filter(x=>!isGroup(x)).length, owner:D.owner||acctId(), dev:DEVICE_ID}, i=lib.findIndex(x=>x.id===D.id);
     if (i>=0) lib[i]=e; else lib.unshift(e);
@@ -1421,20 +1462,20 @@ async function restore(id){
     const P=PFX(id), m=await idbGet(P+'meta'); if(!m||!m.layers||!m.layers.length) return false;
     busy(true,'Открываю «'+(m.name||'документ')+'»…'); await nextFrame(); recentUnhide(id);
     resetDocState(); doc=null;
-    const D={id, refs:(m.refs||[]).map(r=>Object.assign({}, r, {c:null})), fileName:m.file||null, pc:m.pc||null, pcDirty: m.pcDirty===undefined ? !!(m.pc && m.pc.mtime && m.t && m.t>m.pc.mtime+60000) : !!m.pcDirty, owner:m.owner||'local', keys:m.keys||[], w:m.w,h:m.h,dpi:m.dpi||72,notes:m.notes||null,notesHide:!!m.notesHide,unsaved:m.unsaved,savedAt:m.savedAt||0,name:m.name,layers:[],active:0,editMask:false}; doc=D; // №170: saved before №168 (no pcDirty) and changed here after the file was opened — those edits never reached the PC
+    const D={id, bits:(m.bits===16 && F16_OK)?16:undefined, refs:(m.refs||[]).map(r=>Object.assign({}, r, {c:null})), fileName:m.file||null, pc:m.pc||null, pcDirty: m.pcDirty===undefined ? !!(m.pc && m.pc.mtime && m.t && m.t>m.pc.mtime+60000) : !!m.pcDirty, owner:m.owner||'local', keys:m.keys||[], w:m.w,h:m.h,dpi:m.dpi||72,notes:m.notes||null,notesHide:!!m.notesHide,unsaved:m.unsaved,savedAt:m.savedAt||0,name:m.name,layers:[],active:0,editMask:false}; doc=D; // №170: saved before №168 (no pcDirty) and changed here after the file was opened — those edits never reached the PC
     const byId=new Map();
     for (const l of m.layers){
       if (l.kind==='group'){ const G=newGroup(l.name); G.id=l.id; Object.assign(G,{visible:l.visible,opacity:l.opacity,blend:l.blend,collapsed:l.collapsed}); G.__p=l.parent; byId.set(G.id,G);
-        if (l.mask){ G.mask=newMask(G); G.mask.enabled=l.mask.enabled; const mb=await idbGet(P+'m'+l.id); if(mb){ const im=await createImageBitmap(mb); G.mask.ctx.clearRect(0,0,D.w,D.h); G.mask.ctx.drawImage(im,0,0); im.close&&im.close(); } }
+        if (l.mask){ G.mask=newMask(G); G.mask.enabled=l.mask.enabled; const mb=await idbGet(P+'m'+l.id); if(mb) await layerFill(G.mask.ctx, mb, D.w, D.h, true); }
         G.dirty=false; G.saved=true; D.layers.push(G); continue; }
       const isA = l.kind==='adj' && l.adj && adjNormalize(l.adj);
       const L = isA ? newAdj(ADJ_FROM_PSD[l.adj.type], l.name) : newLayer(l.name); L.__p=l.parent; byId.set(l.id,L); L.id=l.id; Object.assign(L,{visible:l.visible,opacity:l.opacity,blend:l.blend});
       if (isA){ L.adj=adjNormalize(l.adj); L.clip=!!l.clip; }
       else { L.clip=!!l.clip; const sb=l.smart && await idbGet(P+'s'+l.id);
         if (sb){ const im=await createImageBitmap(sb), src=mk(im.width,im.height); ctx2(src).drawImage(im,0,0); im.close&&im.close(); L.smart={src, M:l.smart.M}; L._srcSaved=src; smartRender(L); } // №109
-        else { const cb=await idbGet(P+'c'+l.id); if(cb){ const im=await createImageBitmap(cb); L.ctx.drawImage(im,0,0); im.close&&im.close(); } } }
+        else { const cb=await idbGet(P+'c'+l.id); if(cb) await layerFill(L.ctx, cb, D.w, D.h); } }
       await nextFrame();
-      if (l.mask){ L.mask=newMask(L); L.mask.enabled=l.mask.enabled; const mb=await idbGet(P+'m'+l.id); if(mb){ const im=await createImageBitmap(mb); L.mask.ctx.clearRect(0,0,D.w,D.h); L.mask.ctx.drawImage(im,0,0); im.close&&im.close(); } }
+      if (l.mask){ L.mask=newMask(L); L.mask.enabled=l.mask.enabled; const mb=await idbGet(P+'m'+l.id); if(mb) await layerFill(L.mask.ctx, mb, D.w, D.h, true); }
       L.dirty=false; L.saved=true; D.layers.push(L);
     }
     for (const L of D.layers){ L.parent = L.__p!=null ? (byId.get(L.__p)||null) : null; delete L.__p; }

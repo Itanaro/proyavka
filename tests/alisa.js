@@ -478,6 +478,68 @@ const steps = [
         return bad; }, STUB);
       check(!res.length, res.join(' ‖ '));
   }},
+  { name: '16 бит/канал: режим документа (холсты float16), градиент 5 % без ступенек, история, хранение (PNG 16), сон вкладки — без потерь; экспорт в 8 с дизерингом; обратно в 8 бит', desk: true, run: async page => {
+      const res = await page.evaluate(async () => { const bad = [], D0 = doc, keep = [TSLEEP.on, S.opacity, S.gradDither, S.gradMode, S.gradType, S.color, sel];
+        const f16 = c => c.getContext('2d').getImageData(0, 0, c.width, c.height, { pixelFormat: 'rgba-float16' }).data;
+        const same = (a, b, tol) => { if (a.length !== b.length) return 'размер'; let m = 0; for (let i = 0; i < a.length; i++){ const d = Math.abs(a[i] - b[i]); if (d > m) m = d; } return m <= tol ? '' : 'разница ' + m.toFixed(6); };
+        // предумноженный вид (как холст хранит внутри): у почти прозрачного пикселя цвет без предумножения читается с ошибкой ×1/прозрачность
+        const samePM = (a, b, tol) => { if (a.length !== b.length) return 'размер'; let m = 0; for (let i = 0; i < a.length; i += 4) for (let k = 0; k < 4; k++){ const d = Math.abs((k < 3 ? a[i + k] * a[i + 3] : a[i + 3]) - (k < 3 ? b[i + k] * b[i + 3] : b[i + 3])); if (d > m) m = d; } return m <= tol ? '' : 'разница ' + m.toFixed(6); };
+        const levels = (c, y) => { const d = f16(c), s = new Set(); for (let x = 0; x < c.width; x++) s.add(d[(y * c.width + x) * 4]); return s.size; };
+        try {
+          if (!F16_OK) { bad.push('в тестовом браузере нет float16-холста'); return bad; }
+          createDoc(600, 400, '16 бит'); const D = doc; D.pristine = false;
+          const bg = D.layers[0]; bg.ctx.fillStyle = 'rgb(18,18,28)'; bg.ctx.fillRect(0, 0, 600, 400); D.active = 1; const L = AL(); L.mask = newMask(L);
+          const h0 = undoStack.length; docSetBits(16);
+          if (D.bits !== 16) bad.push('режим не стал 16');
+          if (!bg.canvas._f16 || !L.canvas._f16 || !L.mask.canvas._f16) bad.push('холсты не float16');
+          undo(); if (D.bits === 16 || bg.canvas._f16) bad.push('отмена не вернула 8 бит'); redo(); if (D.bits !== 16 || !bg.canvas._f16) bad.push('повтор не вернул 16 бит');
+          if (undoStack.length !== h0 + 1) bad.push('перевод режима — не один шаг истории');
+          // градиент «Основной → прозрачный» на 5 % по тёмному фону: в 8 битах это ~8 ступенек
+          Object.assign(S, { opacity: 0.05, gradDither: true, gradMode: 'fgtr', gradType: 'linear', color: '#ff6030' }); sel = null;
+          const g0 = f16(L.canvas); gradApply({ x0: 0, y0: 60, x1: 600, y1: 60 });
+          const flat = flatten(1); if (!flat._f16) bad.push('сведение не в 16 битах');
+          const lv = levels(flat, 60); if (lv < 100) bad.push('на градиенте 5 % только ' + lv + ' уровней (в 16 битах должно быть сотни)');
+          const g1 = f16(L.canvas); undo(); let e = same(f16(L.canvas), g0, 0); if (e) bad.push('отмена градиента не точная: ' + e); redo(); e = same(f16(L.canvas), g1, 0); if (e) bad.push('повтор градиента не точный: ' + e);
+          // мазок по маске градиентом — маска тоже в 16 битах
+          D.editMask = true; S.opacity = 0.04; gradApply({ x0: 0, y0: 0, x1: 600, y1: 0 }); D.editMask = false;
+          { const d = f16(L.mask.canvas), s = new Set(); for (let x = 0; x < 600; x++) s.add(d[(60 * 600 + x) * 4 + 3]); if (s.size < 25) bad.push('маска 4 %: только ' + s.size + ' уровней'); }
+          // мягкая кисть 3 % — движок мазка в 16 битах, отмена точная
+          { const k = { tool: S.tool, flow: S.flow, hardness: S.hardness, toolSizes: S.toolSizes, pSize: S.pSize, pOpac: S.pOpac, smooth: S.smooth };
+            fitView(); S.tool = 'brush'; S.color = '#78d28c'; S.opacity = 0.03; S.flow = 1; S.hardness = 0; S.toolSizes = { brush: 300 }; S.pSize = false; S.pOpac = false; S.smooth = 0; spriteKey = '';
+            const b0 = f16(L.canvas); strokeBegin(toScr(150, 200)); for (let q = 0; q <= 15; q++) strokeMove(...toScr(150 + q * 20, 200), 1, null); strokeEnd(false);
+            const d = f16(L.canvas), st = new Set(); for (let y = 0; y < 400; y++) st.add(d[(y * 600 + 300) * 4 + 3]);
+            if (st.size < 40) bad.push('кисть 3 %: только ' + st.size + ' уровней прозрачности поперёк мазка');
+            const b1 = f16(L.canvas); undo(); let r = same(f16(L.canvas), b0, 0); if (r) bad.push('отмена мазка не точная: ' + r); redo(); r = same(f16(L.canvas), b1, 0); if (r) bad.push('повтор мазка не точный: ' + r);
+            Object.assign(S, k); spriteKey = ''; }
+          // хранение: PNG 16 туда и обратно
+          const keepPx = [f16(bg.canvas), f16(L.canvas), f16(L.mask.canvas)];
+          await autosave(true); const id = D.id;
+          const ok = await restore(id); if (!ok) bad.push('документ не открылся из хранилища');
+          else { const R = doc; if (R.bits !== 16) bad.push('после открытия режим не 16');
+            const c = [R.layers[0].canvas, R.layers[1].canvas, R.layers[1].mask && R.layers[1].mask.canvas];
+            if (c.some(x => !x || !x._f16)) bad.push('после открытия холсты не float16');
+            else c.forEach((x, i) => { const r = samePM(f16(x), keepPx[i], 1 / 4096); if (r) bad.push(['фон', 'слой', 'маска'][i] + ' после хранения: ' + r); }); }
+          const R = doc;
+          // сон вкладки бит в бит
+          TSLEEP.on = true; const tR = TABS.list.find(t => t.doc === R), px0 = f16(R.layers[1].canvas);
+          createDoc(100, 100, 'другой'); const tC = TABS.cur; tR.used = Date.now() - 60000;
+          const n = await tabSleep(tR, true); if (n < 2) bad.push('16-битная вкладка не уснула');
+          await tabSwitch(tR); e = same(f16(R.layers[1].canvas), px0, 0); if (e) bad.push('после сна не бит в бит: ' + e);
+          await tabClose(tC);
+          // экспорт: 8 бит с дизерингом — средняя яркость полосы та же, не ступеньки
+          const c8 = to8(flatten(1)); if (c8._f16) bad.push('to8 оставил 16 бит');
+          { const d8 = c8.getContext('2d').getImageData(0, 60, 600, 1).data, ff = f16(flatten(1)); let s8 = 0, sf = 0; for (let x = 400; x < 600; x++){ s8 += d8[x * 4]; sf += ff[(60 * 600 + x) * 4] * 255; }
+            if (Math.abs(s8 - sf) / 200 > 0.35) bad.push('дизеринг сдвинул яркость: ' + (s8 / 200).toFixed(2) + ' против ' + (sf / 200).toFixed(2)); }
+          const jb = await jpegBlob(flatten(1)); if (!jb || jb.size < 100) bad.push('JPEG из 16 бит не собрался');
+          const pb = psdBuffer(); if (!pb || pb.byteLength < 100) bad.push('PSD из 16 бит не собрался');
+          // обратно в 8
+          docSetBits(8); if (R.bits || R.layers[0].canvas._f16) bad.push('перевод в 8 бит не сработал');
+          await tabClose(TABS.cur);
+        } catch (e) { bad.push('ошибка: ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
+        finally { [TSLEEP.on, S.opacity, S.gradDither, S.gradMode, S.gradType, S.color, sel] = keep; const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0); }
+        return bad; });
+      check(!res.length, res.join(' ‖ '));
+  }},
 ];
 
 module.exports = steps;

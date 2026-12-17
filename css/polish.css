@@ -495,3 +495,6 @@ body.desk #rail #bSdq2{margin-top:0}
 .dlg .clk{color:var(--muted);font-size:12.5px}
 .dlg .actions .pri.dg{background:var(--danger);color:#fff} .dlg .actions button:disabled{opacity:.5}
 .dlg .clw{color:var(--fg)} .dlg .clw b{font-weight:600}
+
+/* 16 бит/канал: текущий режим в «Изображении» — галочкой, как в Фотошопе */
+#imgmenu #imgB8.on::after,#imgmenu #imgB16.on::after{content:"\2713";margin-left:auto;padding-left:12px;color:var(--accent)}

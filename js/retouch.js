@@ -107,7 +107,7 @@ async function patchUp(){
       for (let i=0;i<N;i++){ const j=i*4; d[j]=out[j]; d[j+1]=out[j+1]; d[j+2]=out[j+2]; d[j+3]=Math.round(M[i]*out[j+3]/255); }
       const L=newLayer('Заплатка'); L.ctx.putImageData(res,r.x,r.y); insertLayer(L, doc.active+1, 'Заплатка — на новом слое');
     } else {
-      const L=AL(), before=grab(L.canvas,r);
+      const L=AL(), before=grabH(L.canvas,r);
       for (let i=0;i<N;i++){ const j=i*4, a=M[i]/255; for (let k=0;k<4;k++) d[j+k]=Dd[j+k]+(out[j+k]-Dd[j+k])*a; }
       L.ctx.putImageData(res,r.x,r.y); pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L); toast('Заплатка поставлена',1000);
     }
@@ -460,7 +460,7 @@ function writeFill(r, D, G, soft, name, LT, allT){ const ALL = allT===undefined 
     for (let i=0;i<N;i++){ const j=i*4; d[j]=G[j]; d[j+1]=G[j+1]; d[j+2]=G[j+2]; d[j+3]=soft[i]; }
     const L=newLayer(name); L.ctx.putImageData(res,r.x,r.y); insertLayer(L, doc.active+1, name+' — на новом слое');
   } else {
-    const L=LT||AL(), before=grab(L.canvas,r);
+    const L=LT||AL(), before=grabH(L.canvas,r);
     for (let i=0;i<N;i++){ const j=i*4, a=soft[i]/255; d[j]=D[j]+(G[j]-D[j])*a; d[j+1]=D[j+1]+(G[j+1]-D[j+1])*a; d[j+2]=D[j+2]+(G[j+2]-D[j+2])*a; d[j+3]=D[j+3]+(255-D[j+3])*a; }
     L.ctx.putImageData(res,r.x,r.y); pushHist(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); L.dirty=true; thumbSoon(L);
   }
@@ -475,7 +475,7 @@ function writeFillTop(r, G, soft){ setTimeout(()=>{ clearTimeout(saveT); saveT=s
   for (let i=0;i<N;i++){ const j=i*4; d[j]=G[j]; d[j+1]=G[j+1]; d[j+2]=G[j+2]; d[j+3]=soft[i]; } px.putImageData(im,0,0);
   const T=doc.layers[doc.layers.length-1];
   if (T && T.removed && T.name===REMOVED_NAME && !T.parent && shown(T) && T.opacity===1 && T.blend==='source-over' && !T.smart && T.kind!=='adj' && !isGroup(T) && !(T.mask&&T.mask.enabled)){
-    const before=grab(T.canvas,r); T.ctx.drawImage(pc, r.x, r.y); pushHist(pxEntry(T.canvas,r.x,r.y,r.w,r.h,before)); T.dirty=true; thumbSoon(T);
+    const before=grabH(T.canvas,r); T.ctx.drawImage(pc, r.x, r.y); pushHist(pxEntry(T.canvas,r.x,r.y,r.w,r.h,before)); T.dirty=true; thumbSoon(T);
   } else {
     const L=newLayer(REMOVED_NAME); L.removed=true; L.ctx.drawImage(pc, r.x, r.y);
     const act=doc.active; insertLayer(L, doc.layers.length); L.parent=null; // always at the very top, outside any group
@@ -796,7 +796,7 @@ async function removeBackground(){
   let r; try{ r=await matteOf(src,'matting'); }catch(e){ busy(false); console.error(e); toast('Фон не отделился: '+(e.message||'ошибка'),4000); return; }
   const m=mk(r.W,r.H), mx=ctx2(m), id=mx.createImageData(r.W,r.H); for (let i=0,j=0;i<r.a8.length;i++,j+=4){ id.data[j]=id.data[j+1]=id.data[j+2]=255; id.data[j+3]=r.a8[i]; } mx.putImageData(id,0,0);
   const full=mk(doc.w,doc.h), fx=ctx2(full); fx.imageSmoothingQuality='high'; fx.drawImage(m, b.x,b.y,b.w,b.h);
-  if (L.mask){ const before=grab(L.mask.canvas,{x:0,y:0,w:doc.w,h:doc.h}), t=L.mask.ctx; t.globalCompositeOperation='destination-in'; t.drawImage(full,0,0); t.globalCompositeOperation='source-over'; pushHist(pxEntry(L.mask.canvas,0,0,doc.w,doc.h,before)); }
+  if (L.mask){ const before=grabH(L.mask.canvas,{x:0,y:0,w:doc.w,h:doc.h}), t=L.mask.ctx; t.globalCompositeOperation='destination-in'; t.drawImage(full,0,0); t.globalCompositeOperation='source-over'; pushHist(pxEntry(L.mask.canvas,0,0,doc.w,doc.h,before)); }
   else { const mask={canvas:full, ctx:fx, enabled:true}; L.mask=mask; pushHist({undo(){ L.mask=null; doc.editMask=false; }, redo(){ L.mask=mask; }, bytes:doc.w*doc.h*4}); }
   L.dirty=true; thumbSoon(L); busy(false); layersChanged(); requestRender();
   toast('Фон спрятан маской ('+r.by+') — край мягкий; маску можно поправить кистью',3200);

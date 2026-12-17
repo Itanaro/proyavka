@@ -90,7 +90,7 @@ async function tabClose(t){
   if (t.doc) await tabsSaveBg(t.doc);
   TABS.list.splice(TABS.list.indexOf(t),1); t.doc=null; t.st=null; tabsRender(); tabsPersist();
 }
-function tabMB(t){ const D=t.doc; if (!D) return 0; let n=0; for (const L of D.layers){ if (!isGroup(L) && L.kind!=='adj') n++; if (L.mask) n++; } return n*D.w*D.h*4/1048576; }
+function tabMB(t){ const D=t.doc; if (!D) return 0; let n=0; for (const L of D.layers){ if (!isGroup(L) && L.kind!=='adj') n++; if (L.mask) n++; } return n*D.w*D.h*(D.bits===16?8:4)/1048576; }
 async function tabsPark(){
   const live=TABS.list.filter(t=>t.doc && t!==TABS.cur).sort((a,b)=>(a.used||0)-(b.used||0));
   const maxN = IS_DESK ? 40 : 2, maxMB = IS_DESK ? 7000 : 600;
@@ -111,7 +111,7 @@ function docSleepCanvases(D, st){ const out=new Set(), add=c=>{ if (c && c.width
   const lay=L=>{ if (!L) return; add(L.canvas); if (L.mask) add(L.mask.canvas); if (L.smart) add(L.smart.src); };
   for (const L of D.layers) lay(L);
   if (st){ if (st.sel) add(st.sel.mask);
-    const walk=e=>{ if (!e) return; if (e.ls) e.ls.forEach(lay); if (e.es) e.es.forEach(walk); };
+    const walk=e=>{ if (!e) return; if (e.ls) e.ls.forEach(lay); if (e.cv) e.cv.forEach(add); if (e.es) e.es.forEach(walk); };
     (st.undo||[]).forEach(walk); (st.redo||[]).forEach(walk); }
   return [...out]; }
 const docAsleep = D => !!(D && D._zz && D._zz.length);
@@ -128,7 +128,7 @@ async function tabSleep(t, now){
       if (c._zz || c.width<=1) continue;
       // pixels as ImageData (plain RAM; a «read often» canvas still kept video memory in the test). Premultiplied → straight → premultiplied
       // is exact (tests/alisa.js «№251» checks it bit for bit, faint pixels too)
-      c._zz=ctx2(c).getImageData(0,0,c.width,c.height); c.width=c.height=1; (D._zz||(D._zz=[])).push(c); n++; }
+      c._zz=ctx2(c).getImageData(0,0,c.width,c.height,pxf(c)); c.width=c.height=1; (D._zz||(D._zz=[])).push(c); n++; }
   }catch(e){ console.warn('tab sleep', e); docWake(D); }
   finally{ D._zzBusy=false; }
   return n; }
@@ -394,6 +394,34 @@ document.addEventListener('paste', e=>{
   if (homeOn){ if (f && !acctNeedsLogin()){ e.preventDefault(); { const cf=new File([f], 'Из буфера.'+((f.type.split('/')[1]||'png').replace('jpeg','jpg')), {type:f.type}); cf._clip=true; openFilesAsDocs([cf]); } } return; } // №86: a picture pasted on the home screen opens as a document
   if (own){ e.preventDefault(); pasteClip(); return; }
   if (f){ e.preventDefault(); placeFile(f); } });
+/* ============ 16 бит/канал ============
+   Изображение → Режим → 8 / 16 бит/канал (только ПК). В 16 битах холсты слоёв и масок — float16 (mk() смотрит на doc.bits).
+   to8 — картинка для файла в 8 бит с дизерингом (как «Использовать дизеринг» в настройках цвета Фотошопа): без него слабые
+   градиенты при выводе снова легли бы ступеньками. Перевод режима — один шаг истории (старые холсты живут в шаге). */
+function to8(c){ if (!c || !c._f16) return c;
+  const w=c.width, h=c.height, s=ctx2(c).getImageData(0,0,w,h,{pixelFormat:'rgba-float16'}).data, o=mk(w,h,false), x=ctx2(o), id=x.createImageData(w,h), d=id.data;
+  for (let y=0,j=0;y<h;y++) for (let X=0;X<w;X++,j+=4){ const a=s[j+3]; if (a>0) ditherPut(d,j,s[j]*255,s[j+1]*255,s[j+2]*255,a*255,X,y,11); }
+  x.putImageData(id,0,0); return o; }
+function canvasRebit(c, b16){ // a copy of c in the other mode: up — exact, down — with dither
+  if (!b16) return to8(c); const n=mk(c.width,c.height,true); ctx2(n).drawImage(c,0,0); return n; }
+function docSetBits(bits){
+  if (!doc || (doc.bits||8)===bits) return;
+  if (bits===16 && !F16_OK){ toast('Этот браузер не умеет 16 бит на канал — нужна программа Проявки для ПК',3200); return; }
+  if (panelBusy()) return;
+  const ob=doc.bits||8, hold=[]; // [owner, old canvas, new canvas]
+  busy(true, bits===16 ? 'Перевожу в 16 бит/канал…' : 'Перевожу в 8 бит/канал…');
+  try{
+    for (const L of doc.layers){ if (!isGroup(L) && L.kind!=='adj' && L.canvas) hold.push([L, L.canvas, canvasRebit(L.canvas, bits===16)]);
+      if (L.mask) hold.push([L.mask, L.mask.canvas, canvasRebit(L.mask.canvas, bits===16)]); }
+  }catch(e){ busy(false); console.warn('rebit', e); toast('Не хватило памяти на перевод режима',3200); return; }
+  const D=doc, use=(k,b)=>{ for (const h of hold){ h[0].canvas=h[k]; h[0].ctx=ctx2(h[k]); } D.bits=b===16?16:undefined;
+    strokeBuf=null; strokeCacheDrop(); liveCacheFree(); previewDrop(); for (const L of D.layers){ L.dirty=true; L.saved=false; } D._metaDirty=true; };
+  use(2, bits);
+  pushHist({undo(){ use(1, ob); }, redo(){ use(2, bits); }, bytes:hold.reduce((a,h)=>a+h[1].width*h[1].height*(h[1]._f16?8:4),0), cv:hold.map(h=>h[1]).concat(hold.map(h=>h[2]))});
+  busy(false); layersChanged(); requestRender(); bitsShow(); toast(bits===16 ? '16 бит/канал' : '8 бит/канал (с дизерингом)',1600);
+}
+function bitsShow(){ const a=$('#imgB8'), b=$('#imgB16'); if (!a||!b) return; const ok=IS_DESK && F16_OK; a.hidden=b.hidden=!ok; const hd=$('#imgBitsH'); if (hd) hd.hidden=!ok;
+  const v=doc&&doc.bits===16?16:8; a.classList.toggle('on', v===8); b.classList.toggle('on', v===16); }
 function flatten(scale=1, white){
   const w=Math.round(doc.w*scale), h=Math.round(doc.h*scale), c=mk(w,h), x=ctx2(c);
   x.imageSmoothingQuality='high'; if (white){ x.fillStyle='#fff'; x.fillRect(0,0,w,h); }
@@ -460,6 +488,7 @@ function jpeg444(px, w, h, q){ // №202: own baseline JPEG — 4:4:4 (colour at
 }
 const JPEG_Q=97; // №202: ≈ Photoshop 11–12
 async function jpegBlob(c){ // the flat picture as a Photoshop-grade JPEG (4:4:4), in a worker when possible; the browser's own encoder only as a last resort
+  c=to8(c); // 16 бит → 8 с дизерингом
   const d=ctx2(c).getImageData(0,0,c.width,c.height).data, w=c.width, h=c.height;
   try{ const u8=await new Promise((res,rej)=>{ const W=new Worker(URL.createObjectURL(new Blob([jpeg444.toString()+';self.onmessage=e=>{try{const o=jpeg444(e.data.d,e.data.w,e.data.h,e.data.q);self.postMessage(o,[o.buffer]);}catch(err){self.postMessage(String(err));}};'],{type:'text/javascript'})));
       const T=setTimeout(()=>{ W.terminate(); rej(new Error('timeout')); },120000);
@@ -618,7 +647,7 @@ async function exportImg(kind){
       return;
     }
     const c=flatten(kind==='png50'?0.5:1, kind==='jpg');
-    const blob=await blobSrgb(kind==='jpg' ? await jpegBlob(c) : await toBlob(c,'image/png')); // №116: with the sRGB profile; №202: JPEG 4:4:4
+    const blob=await blobSrgb(kind==='jpg' ? await jpegBlob(c) : await toBlob(to8(c),'image/png')); // №116: with the sRGB profile; №202: JPEG 4:4:4
     busy(false); await saveFile(safeName()+(kind==='png50'?'_preview':'')+(kind==='jpg'?'.jpg':'.png'), blob);
   }catch(err){ console.error(err); busy(false); toast('Экспорт не удался: '+(err.message||'ошибка'),4000); }
 }
@@ -628,12 +657,12 @@ function psdBuffer(){
       const build=P=>kidsOf(P).map(L=>{
         const o = isGroup(L) ? {name:L.name, opacity:L.opacity, hidden:!L.visible, blendMode:L.blend==='pass'?'pass through':blendToPsd(L.blend), opened:!L.collapsed, clipping:!!L.clip, children:build(L)}
                 : L.kind==='adj' ? {name:L.name, opacity:L.opacity, hidden:!L.visible, blendMode:blendToPsd(L.blend), clipping:!!L.clip, adjustment:adjForPsd(L.adj)}
-                             : {name:L.name, canvas:L.canvas, left:0, top:0, opacity:L.opacity, hidden:!L.visible, blendMode:blendToPsd(L.blend), clipping:!!L.clip};
-        if (L.mask){ const m=mk(doc.w,doc.h), mx=ctx2(m); mx.fillStyle='#000'; mx.fillRect(0,0,doc.w,doc.h); mx.drawImage(L.mask.canvas,0,0); o.mask={canvas:m,left:0,top:0,defaultColor:0,disabled:!L.mask.enabled}; }
+                             : {name:L.name, canvas:to8(L.canvas), left:0, top:0, opacity:L.opacity, hidden:!L.visible, blendMode:blendToPsd(L.blend), clipping:!!L.clip};
+        if (L.mask){ const m=mk(doc.w,doc.h), mx=ctx2(m); mx.fillStyle='#000'; mx.fillRect(0,0,doc.w,doc.h); mx.drawImage(L.mask.canvas,0,0); o.mask={canvas:to8(m),left:0,top:0,defaultColor:0,disabled:!L.mask.enabled}; }
         if (L.smart && !isGroup(L) && L.kind!=='adj') smartPsd(o, L, linked, bySrc);
         return o; });
       const children=build(null);
-      return agPsd.writePsd({width:doc.w,height:doc.h,children,canvas:flatten(1),...(linked.length?{linkedFiles:linked}:{}),imageResources:{iccProfile:srgbIcc(), resolutionInfo:{horizontalResolution:doc.dpi||72,horizontalResolutionUnit:'PPI',widthUnit:'Inches',verticalResolution:doc.dpi||72,verticalResolutionUnit:'PPI',heightUnit:'Inches'}}},{generateThumbnail:false});
+      return agPsd.writePsd({width:doc.w,height:doc.h,children,canvas:to8(flatten(1)),...(linked.length?{linkedFiles:linked}:{}),imageResources:{iccProfile:srgbIcc(), resolutionInfo:{horizontalResolution:doc.dpi||72,horizontalResolutionUnit:'PPI',widthUnit:'Inches',verticalResolution:doc.dpi||72,verticalResolutionUnit:'PPI',heightUnit:'Inches'}}},{generateThumbnail:false});
 }
 
 /* ============ №116 цветовой профиль: Проявка работает в sRGB ============
@@ -812,7 +841,7 @@ async function deliverGo(name, zip){ // zip (№131, iPad): both files in one .z
     if (SZ) doc.layers.splice(at,1);
     try{ if (typeof glDelivered==='function') glDelivered(); }catch(_){} // №236 the genfill journal: how each kept fill looks in the delivered frame (no safe-zone marks)
     try{ buf=psdBuffer(); flat=flatten(doc.w*4===doc.h*3 ? DELIVER_PNG_W/doc.w : 0.5); } finally{ if (SZ) doc.layers.splice(at,0,SZ); }
-    const psd=new Blob([buf],{type:'image/vnd.adobe.photoshop'}), png=await blobSrgb(await toBlob(flat,'image/png'));
+    const psd=new Blob([buf],{type:'image/vnd.adobe.photoshop'}), png=await blobSrgb(await toBlob(to8(flat),'image/png'));
     files=[[name+'.psd',psd],[name+'.png',png]];
     if (zip && !dir){ const z={}; for (const [n,b] of files) z[n]=new Uint8Array(await b.arrayBuffer()); files=[[name+'.zip', new Blob([fflate.zipSync(z,{level:0})],{type:'application/zip'})]]; } }
   catch(e){ busy(false); console.error(e); toast('Не собралось: '+(e.message||'ошибка'),4000); return; }
@@ -1000,7 +1029,7 @@ async function catsOpenVersion(rel, v){ // a past version — its own document, 
 }
 async function catsBlob(path){ // the document as the file at path: PSD, or a flat PNG / JPEG
   if (/\.ps[db]$/i.test(path)) return new Blob([psdBuffer()]);
-  const jpg=/\.jpe?g$/i.test(path); const c=flatten(1, jpg); return await blobSrgb(jpg ? await jpegBlob(c) : await toBlob(c,'image/png')); }
+  const jpg=/\.jpe?g$/i.test(path); const c=flatten(1, jpg); return await blobSrgb(jpg ? await jpegBlob(c) : await toBlob(to8(c),'image/png')); }
 async function catsSave(){
   if (!doc || !doc.pc) return; if (!settle()) return;
   let path=doc.pc.path, base=doc.pc.mtime||0;

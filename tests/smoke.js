@@ -2384,6 +2384,19 @@ const steps = [
       for (const [k, v] of Object.entries(r)) if (k !== 'dbg') check(v, 'Сторож видеопамяти: не так — ' + k + ' ' + r.dbg);
   }},
 
+  { name: '16 бит/канал: «Изображение → 16 бит/канал» на ПК — галочка, режим в строке размера, Ctrl+Z обратно; на айпаде пунктов нет', run: async page => {
+      const r = await page.evaluate(async () => { const o = {}; const D0 = doc; createDoc(300, 200, 'Биты'); const D = doc;
+        $('#bImg').click(); const b16 = $('#imgB16'), shown = !b16.hidden;
+        o.menu = IS_DESK ? shown : !shown;
+        if (IS_DESK){ b16.click(); o.bits = D.bits === 16 && D.layers[0].canvas._f16;
+          $('#bImg').click(); o.check = $('#imgB16').classList.contains('on') && !$('#imgB8').classList.contains('on') && /16 бит/.test($('#imgInfo').textContent); closePops();
+          undo(); o.undo = !D.bits && !D.layers[0].canvas._f16; }
+        else closePops();
+        const t = TABS.list.find(t => t.doc === D); if (t) await tabClose(t); const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0);
+        return o; });
+      for (const [k, v] of Object.entries(r)) check(v, '16 бит: не так — ' + k);
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });

@@ -47,7 +47,7 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
   d.textContent='Ошибка: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''); document.body&&document.body.appendChild(d); }catch(_){} });
 </script>
 <link rel="stylesheet" href="css/base.css?v=8f83158a">
-<link rel="stylesheet" href="css/polish.css?v=0dadbb78" id="polish">
+<link rel="stylesheet" href="css/polish.css?v=a4f026cd" id="polish">
 <link rel="stylesheet" href="css/themes.css?v=ab63eddc" id="themes">
 </head>
 <body>
@@ -254,6 +254,9 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
     <button data-i="crop">Кадрировать <small>C</small></button>
     <button data-i="isize">Размер изображения… <small>Ctrl+Alt+I</small></button>
     <button data-i="csize">Размер холста… <small>Ctrl+Alt+C</small></button>
+    <div class="aih" id="imgBitsH" hidden>Режим</div>
+    <button data-i="b8" id="imgB8" hidden>8 бит/канал</button>
+    <button data-i="b16" id="imgB16" hidden title="Без ступенек на слабых мазках, размытиях и градиентах. Память ×2; в JPEG/PNG — с дизерингом">16 бит/канал</button>
     <button data-i="expand">✦ Расширить кадр…</button>
     <button data-i="detail">✦ Доводка <small>перерисовать кусок</small></button>
     <hr>
@@ -399,20 +402,20 @@ if (typeof self!=='undefined' && typeof window==='undefined'){
 if (typeof module!=='undefined') module.exports={inpaint};
 
 </script>
-<script>const APP_VERSION='2026-12-16 · №252 Очистить всё одной кнопкой';</script>
-<script src="js/core.js?v=8d011c4d"></script>
-<script src="js/paint.js?v=ebfdff8a"></script>
-<script src="js/filters.js?v=d7eac65a"></script>
+<script>const APP_VERSION='2026-12-17 · №253 16 бит/канал (этап 1)';</script>
+<script src="js/core.js?v=f3bbc945"></script>
+<script src="js/paint.js?v=34702986"></script>
+<script src="js/filters.js?v=82793d82"></script>
 <script src="js/ai.js?v=c1875470"></script>
-<script src="js/adjust.js?v=f2e626a2"></script>
-<script src="js/retouch.js?v=bd66930b"></script>
-<script src="js/layers.js?v=1f660f73"></script>
-<script src="js/aiedit.js?v=13802a95"></script>
-<script src="js/puppet.js?v=005a51a1"></script>
+<script src="js/adjust.js?v=ff98b2d4"></script>
+<script src="js/retouch.js?v=acb7c646"></script>
+<script src="js/layers.js?v=e91002be"></script>
+<script src="js/aiedit.js?v=b350b3f8"></script>
+<script src="js/puppet.js?v=e1bc297b"></script>
 <script src="js/recolor.js?v=6d93e1c5"></script>
 <script src="js/ideogram.js?v=55b43ec6"></script>
-<script src="js/docs.js?v=76fe0380"></script>
-<script src="js/app.js?v=cfc36d5b"></script>
+<script src="js/docs.js?v=e6cbe53d"></script>
+<script src="js/app.js?v=25190092"></script>
 <script src="js/link.js?v=e421a700"></script>
 
 <script>

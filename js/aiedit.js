@@ -235,7 +235,7 @@ function aeLayerBox(L){ if (L._aeFloat){ const f=L._aeFloat; return {x:f.x, y:f.
 function aeTouch(L){ const M=AE.modal; if (M) M.touched.add(L); }
 function aeFloatOf(L){ // a layer about to be scaled/moved becomes a floating picture, like a smart object until it is rasterised
   if (L._aeFloat) return L._aeFloat; const b=aeLayerBox(L), img=mk(b.w||1,b.h||1); ctx2(img).drawImage(L.canvas, b.x,b.y,b.w,b.h, 0,0,b.w,b.h);
-  const before=grab(L.canvas,{x:0,y:0,w:doc.w,h:doc.h}); if (AE.modal) AE.modal.hist.push(pxEntry(L.canvas,0,0,doc.w,doc.h,before));
+  const before=grabH(L.canvas,{x:0,y:0,w:doc.w,h:doc.h}); if (AE.modal) AE.modal.hist.push(pxEntry(L.canvas,0,0,doc.w,doc.h,before));
   return L._aeFloat={img, x:b.x, y:b.y, w:b.w, h:b.h}; }
 function aeLayerProxy(L){ return {
   get id(){ return L.id; }, get name(){ return L.name; }, set name(v){ L.name=String(v); layersChanged(); },
@@ -293,7 +293,7 @@ const AE_IMAGING={
     return {imageData:aeFromCanvas(c, comps), sourceBounds:{left:r.x, top:r.y, right:r.x+r.w, bottom:r.y+r.h}, level:0}; }); },
   async putPixels(o){ return aeAuto(M=>{ const L=aeLayerById(o.layerID!=null?o.layerID:AL().id); if (!L || isGroup(L)) throw new Error('нет слоя для записи');
     const t=o.targetBounds||{left:0,top:0}, c=aeToCanvas(o.imageData), r=clipRect(Math.round(t.left||0), Math.round(t.top||0), c.width, c.height); if (!r.w||!r.h) return;
-    const before=grab(L.canvas,r), x=L.ctx; if (o.replace!==false) x.clearRect(r.x,r.y,r.w,r.h); x.drawImage(c, r.x-Math.round(t.left||0), r.y-Math.round(t.top||0), r.w, r.h, r.x, r.y, r.w, r.h);
+    const before=grabH(L.canvas,r), x=L.ctx; if (o.replace!==false) x.clearRect(r.x,r.y,r.w,r.h); x.drawImage(c, r.x-Math.round(t.left||0), r.y-Math.round(t.top||0), r.w, r.h, r.x, r.y, r.w, r.h);
     M.hist.push(pxEntry(L.canvas,r.x,r.y,r.w,r.h,before)); delete L._aeFloat; aeTouch(L); }); },
   async encodeImageData(o){ const c=aeToCanvas(o.imageData), jpg=/jpe?g/i.test(o.format||'jpg'); // Photoshop's default is JPEG
     const url=c.toDataURL(jpg?'image/jpeg':'image/png', jpg ? clamp((o.quality||90)/100,0.1,1) : undefined);

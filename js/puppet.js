@@ -234,13 +234,13 @@ function pupApply(){
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; for (let i=0;i<P.n;i++){ const x=P.cur[2*i], y=P.cur[2*i+1]; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
   const ob=clipRect(x0-2,y0-2,x1-x0+4,y1-y0+4); if (!ob.w||!ob.h){ pupClose(); return; }
   const src=clipRect(P.tb.x,P.tb.y,P.tb.w,P.tb.h), u={x:Math.min(ob.x,src.x), y:Math.min(ob.y,src.y)}; u.w=Math.max(ob.x+ob.w,src.x+src.w)-u.x; u.h=Math.max(ob.y+ob.h,src.y+src.h)-u.y;
-  const L=P.layer, before=grab(L.canvas,u), x=L.ctx;
+  const L=P.layer, before=grabH(L.canvas,u), x=L.ctx;
   const out=mk(ob.w,ob.h); ctx2(out).drawImage(pupDraw(ob,1),0,0);
   if (P.selMask){ x.globalCompositeOperation='destination-out'; x.drawImage(P.selMask, src.x,src.y,src.w,src.h, src.x,src.y,src.w,src.h); }
   else x.clearRect(src.x,src.y,src.w,src.h);
   x.globalCompositeOperation='source-over'; x.drawImage(out, ob.x, ob.y);
   const ents=[pxEntry(L.canvas,u.x,u.y,u.w,u.h,before)];
-  if (P.maskSrc && L.mask){ const mb=grab(L.mask.canvas,u), mx=L.mask.ctx, cov=mk(ob.w,ob.h), wm=mk(ob.w,ob.h); ctx2(cov).drawImage(pupDraw(ob,1,'cover'),0,0); ctx2(wm).drawImage(pupDraw(ob,1,'mask'),0,0);
+  if (P.maskSrc && L.mask){ const mb=grabH(L.mask.canvas,u), mx=L.mask.ctx, cov=mk(ob.w,ob.h), wm=mk(ob.w,ob.h); ctx2(cov).drawImage(pupDraw(ob,1,'cover'),0,0); ctx2(wm).drawImage(pupDraw(ob,1,'mask'),0,0);
     mx.globalCompositeOperation='destination-out'; mx.drawImage(cov,ob.x,ob.y); mx.globalCompositeOperation='source-over'; mx.drawImage(wm,ob.x,ob.y); ents.push(pxEntry(L.mask.canvas,u.x,u.y,u.w,u.h,mb)); }
   pushHist(ents.length>1 ? compound(...ents) : ents[0]); L.dirty=true; thumbSoon(L);
   pupClose(); layersChanged(); toast('Деформация применена'+(ents.length>1?' (вместе с маской)':''),1200);
