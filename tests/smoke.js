@@ -2147,6 +2147,16 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Общие пресеты: не так — ' + k);
   }},
 
+  { name: '№260: полоса ИИ — «Софт-фокус» на месте «Расширить кадр»', run: async page => {
+      const r = await page.evaluate(async () => { const out = {}, rail = document.getElementById('airail'), bs = [...rail.querySelectorAll('[data-ai]')].map(b => b.dataset.ai);
+        out.second = bs[1] === 'soft'; out.noExpand = !bs.includes('expand'); out.inAiMenu = !!document.querySelector('#aimenu [data-a="expand"]');
+        const n0 = doc.layers.length, act0 = doc.active, A = newLayer('Т·полоса'); A.ctx.fillStyle = '#666'; A.ctx.fillRect(0, 0, doc.w, doc.h); insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); layersChanged();
+        rail.querySelector('[data-ai="soft"]').click(); await nextFrame(); out.opens = !!filt && filt.kind === 'soft' && !$('#filtbar').hidden;
+        rail.querySelector('[data-ai="soft"]').click(); await nextFrame(); out.closes = !filt && $('#filtbar').hidden;
+        doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.min(act0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'Полоса ИИ: не так — ' + k);
+  }},
+
   { name: '№191: Фильтры → Софт-фокус (мягкость, сияние, температура)', run: async page => {
       const r = await page.evaluate(async () => {
         const out = {}, n0 = doc.layers.length, act0 = doc.active, sel0 = sel;
