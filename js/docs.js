@@ -119,7 +119,7 @@ function docWake(D){ const a=D && D._zz; if (!a) return 0; D._zz=null; const t0=
   for (const c of a){ const z=c._zz; if (!z) continue; c._zz=null; c.width=z.width; c.height=z.height; ctx2(c).putImageData(z,0,0); }
   return performance.now()-t0; }
 async function tabSleep(t, now){
-  const D=t && t.doc; if (!tsleepOn() || !D || t===TABS.cur || D._zzBusy) return 0; D._zzBusy=true; let n=0;
+  const D=t && t.doc; if (!tsleepOn() || !D || t===TABS.cur || D._zzBusy) return 0; D._zzBusy=true; let n=0; workMark('сон вкладки');
   try{ await tabsSaveBg(D); // the save reads the canvases — first it, then sleep
     const list=docSleepCanvases(D, t.st);
     for (const c of list){

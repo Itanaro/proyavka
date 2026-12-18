@@ -167,7 +167,7 @@ setInterval(()=>{ if (document.visibilityState!=='visible') return; if (Date.now
    по щелчку открывается из сохранённого (без истории шагов). Текущий документ не трогаем. Работает и когда окно Проявки свёрнуто. */
 const VG={on:IS_ELECTRON, busy:false, FREE_MB:4096, IDLE:60000}; // on — только ПК-программа (тест включает руками)
 async function vramGuard(){
-  if (!VG.on || VG.busy || !pultOk() || !TABS.list.some(t=>t.doc && t!==TABS.cur)) return; VG.busy=true;
+  if (!VG.on || VG.busy || !pultOk() || !TABS.list.some(t=>t.doc && t!==TABS.cur)) return; VG.busy=true; workMark('сторож видеопамяти');
   try{ const s=(PULT.st && Date.now()-PULT.at<15000) ? PULT.st : await pultLoad(); const v=s && s.vram;
     if (!v || !v.total || v.total-v.used>=VG.FREE_MB) return;
     // №251: сначала усыпить фоновые вкладки (в оперативку, с историей) — и последнюю покинутую тоже. Видеопамять так уже свободна.

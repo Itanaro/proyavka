@@ -2446,6 +2446,13 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'догон пера: не так — ' + k);
   }},
 
+  { name: '№259 журнал подвисаний: зависание страницы ≥ 1,5 с пишется строкой «[сбой] подвисание…» с тем, что работало перед этим', run: async page => {
+      const lines = []; const on = m => { if (m.text().startsWith('[сбой] подвисание')) lines.push(m.text()); }; page.on('console', on);
+      await page.evaluate(() => { slowNoteT = 0; workMark('проба'); setTimeout(() => { const t = performance.now(); while (performance.now() - t < 1700); }, 50); });
+      await page.waitForTimeout(2000); page.off('console', on);
+      check(lines.length === 1 && /проба/.test(lines[0]), 'строки нет или без «перед этим»: ' + JSON.stringify(lines));
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });

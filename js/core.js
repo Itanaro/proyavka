@@ -421,6 +421,18 @@ function gpuNote(what){ try{
 }catch(_){} }
 window.addEventListener('error', e=>{ const m=String(e && (e.message || (e.error && e.error.message)) || ''); if (/allocation|out of memory|Invalid array length|ArrayBuffer/i.test(m)) gpuNote('не хватило памяти: '+m.slice(0,160)); });
 window.addEventListener('unhandledrejection', e=>{ const m=String(e && e.reason && (e.reason.message||e.reason) || ''); if (/allocation|out of memory|Invalid array length|ArrayBuffer/i.test(m)) gpuNote('не хватило памяти: '+m.slice(0,160)); });
+/* №259 журнал подвисаний: страница зависла ≥ 1,5 с или перо/мышь/клавиша ждали ответа ≥ 1 с — строкой «[сбой] …»
+   в журнал ПК-программы, с тем, что работало перед этим (автосохранение, сон вкладки, сторож видеопамяти).
+   «ждал» большое, а подвисания нет — значит, касание задержали до страницы (драйвер пера, Windows). */
+const recentWork=[]; function workMark(w){ recentWork.push([performance.now(), w]); if (recentWork.length>12) recentWork.shift(); }
+let slowNoteT=0;
+function slowNote(what, t0){ const now=Date.now(); if (now-slowNoteT<8000) return; slowNoteT=now;
+  const near=recentWork.filter(([t])=>t>t0-8000).map(([t,w])=>w+' '+((t-t0)/1000).toFixed(1)+' с'); gpuNoteT[what]=0;
+  gpuNote(what+(near.length?' · перед этим: '+near.join(', '):'')); }
+try{ new PerformanceObserver(l=>{ for (const e of l.getEntries()) if (e.duration>=1500) slowNote('подвисание страницы '+(e.duration/1000).toFixed(1)+' с', e.startTime); }).observe({type:'longtask'}); }catch(_){}
+try{ new PerformanceObserver(l=>{ for (const e of l.getEntries()){ if (e.duration<1000 || !/^(pointer|mouse|click|key)/.test(e.name)) continue;
+    slowNote('медленный отклик: '+e.name+' — ждал '+Math.round(e.processingStart-e.startTime)+' мс, обработка '+Math.round(e.processingEnd-e.processingStart)+' мс', e.startTime); } })
+  .observe({type:'event', durationThreshold:1000}); }catch(_){}
 function canvasLost(c){ try{ const x=c && c.getContext('2d'); return !!(x && x.isContextLost && x.isContextLost()); }catch(_){ return false; } }
 function previewDrop(){ preview=null; previewVer=0; navBase=null; navKey=''; try{ if (s2) s2.key=''; }catch(_){} }
 function onCacheLost(e){ gpuNote('сброшен холст навигации'+(e&&e.type==='contextrestored'?' (восстановлен)':'')); previewDrop(); setTimeout(()=>{ if (!doc) return; requestRender(); navDraw(); }, 50); }
