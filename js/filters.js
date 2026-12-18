@@ -901,12 +901,13 @@ function filtProcess(d, W, H, kind, t, sig, wts, geo, keep){ // RGBA bytes in pl
    Радиус — size of the halo; Сияние — light areas bloom (Screen of the blurred highlights);
    Температура / Оттенок / Насыщенность — colour of the result, brightness kept (like «Фотофильтр» with «Сохранить свечение»).
    Виньетка — a very soft darkening of the frame's edges around the document centre (her huge 5 % black brush, blurred again):
-   no visible ring, it starts right from the centre and reaches at most −50 % in the corners. geo maps the piece to document pixels. */
+   no visible ring, it starts right from the centre; at 100 % the farthest corner goes black (№257; before — −50 %). geo maps the piece to document pixels. */
 function softParams(t){ // №218 shared by the processor and the video card
   const am=t.amt*0.8, gl=t.glow*1.1,
     tk=(t.temp-0.5)*2, tn=(t.tint-0.5)*2, sa=(t.sat-0.5)*2,
     mr=(1+0.2*tk)*(1+0.05*tn), mg=(1+0.03*tk)*(1-0.12*tn), mb=(1-0.24*tk)*(1+0.05*tn), sat=sa>=0 ? 1+sa*0.8 : 1+sa,
-    vg=(t.vig||0)*0.5, ve=t.ve, el=!!(ve && ve.a>0.005 && ve.b>0.005), cx=el?ve.cx*doc.w:doc.w/2, cy=el?ve.cy*doc.h:doc.h/2,
+    vg=(t.vig||0), ve=t.ve, // №257 twice as dense: 100 % — black corners (was −50 %)
+    el=!!(ve && ve.a>0.005 && ve.b>0.005), cx=el?ve.cx*doc.w:doc.w/2, cy=el?ve.cy*doc.h:doc.h/2,
     rx=el?ve.a*doc.w:doc.w/2, ry=el?ve.b*doc.h:doc.h/2;
   // №194 with the ellipse: inside it nothing darkens; outside the darkening starts from zero with zero slope (no seam) and is fullest in the farthest corner
   let rmax=1; if (el) for (const [X,Y] of [[0,0],[doc.w,0],[0,doc.h],[doc.w,doc.h]]) rmax=Math.max(rmax, Math.hypot((X-cx)/rx,(Y-cy)/ry));

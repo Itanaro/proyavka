@@ -2131,7 +2131,7 @@ const steps = [
         filt.t.temp = 1; filtPreview(); const w = px(filt.prev, sx(30), sx(30)); out.warm = w[0] > w[2] + 10;
         filt.t.temp = 0; filtPreview(); const c = px(filt.prev, sx(30), sx(30)); out.cool = c[2] > c[0] + 10;
         filt.t.temp = 0.5; filt.t.vig = 1; filtPreview(); const vc = px(filt.prev, sx(3), sx(3));
-        out.vignette = $('#filtbar').textContent.includes('Виньетка') && vc[0] < 40 && vc[0] > 25; // corners about −50 %, soft
+        out.vignette = $('#filtbar').textContent.includes('Виньетка') && vc[0] < 8; // №257: at 100 % the corners go black
         { const cy = Math.round(filt.ph / 2), cxp = Math.round(filt.pw / 2); const cc = px(filt.prev, cxp, cy); out.vigCentre = cc[0] >= 62; }
         // №194 the untouched ellipse: inside — nothing, just outside — barely, corners — dark; drag inside moves it
         filt.t.ve = { cx: 0.5, cy: 0.5, a: 0.3, b: 0.3 }; filtPreview(); renderOverlay();
