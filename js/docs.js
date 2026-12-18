@@ -388,8 +388,33 @@ async function placeFile(f){
   }catch(err){ toast('Картинка не открылась'); }
 }
 /* drag & drop (Split View with Photos/Files) and paste */
-$('#stage').addEventListener('dragover', e=>{ e.preventDefault(); e.dataTransfer.dropEffect='copy'; });
-$('#stage').addEventListener('drop', e=>{ e.preventDefault(); const f=[...(e.dataTransfer.files||[])].find(f=>f.type.startsWith('image/')); if(f) placeFile(f); else toast('Сюда можно перетащить картинку'); });
+/* №258 like Photoshop: a picture dropped ON the open picture is placed as a layer; dropped anywhere else (the grey
+   around the picture, the panels, the top bar) — or a PSD dropped anywhere — opens as a new document (tab).
+   Before, only the home screen and the narrow tab strip opened files; a PSD on the stage just said «only a picture». */
+const isOpenable=f=>/\.psd$/i.test(f.name) || /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|tiff?|avif|heic)$/i.test(f.name);
+const PLACEABLE=/^image\/(png|jpeg|webp|gif|bmp|avif|heic|heif)$/i;
+const hasFiles=e=>{ const t=e.dataTransfer&&e.dataTransfer.types; return !!t && [...t].includes('Files'); };
+function dropOnPicture(e){ // is the pointer over the picture itself (not the grey around it)?
+  if (!doc) return false; const [x,y]=toDoc(...stagePos(e));
+  return x>=0 && y>=0 && x<=doc.w && y<=doc.h; }
+function dropDecide(e){ // 'place' — goes into this picture as a layer; 'open' — new document(s)
+  const it=[...(e.dataTransfer&&e.dataTransfer.items||[])].filter(i=>i.kind==='file');
+  const psd=it.some(i=>!PLACEABLE.test(i.type)); // a PSD comes with an empty type or image/vnd.adobe.photoshop
+  return (!psd && dropOnPicture(e)) ? 'place' : 'open'; }
+$('#stage').addEventListener('dragover', e=>{ e.preventDefault(); e.stopPropagation(); if (!hasFiles(e)) return;
+  const m=dropDecide(e); e.dataTransfer.dropEffect='copy'; document.body.classList.toggle('dropOpen', m==='open'); document.body.classList.toggle('dropPlace', m==='place'); });
+$('#stage').addEventListener('dragleave', e=>{ if (!$('#stage').contains(e.relatedTarget)) document.body.classList.remove('dropOpen','dropPlace'); });
+$('#stage').addEventListener('drop', async e=>{ e.preventDefault(); e.stopPropagation(); document.body.classList.remove('dropOpen','dropPlace');
+  const m=dropDecide(e); const fs=await dropFiles(e); if (!fs.length) return;
+  if (m==='place' && !fs.some(f=>/\.psd$/i.test(f.name))){ const f=fs.find(f=>PLACEABLE.test(f.type)); if (f){ placeFile(f); return; } }
+  const ok=fs.filter(isOpenable); if (ok.length) openFilesAsDocs(ok); else toast('Открываются PSD, PNG, JPG и другие картинки'); });
+// the rest of the window (panels, top bar, rulers…): files dropped there open as documents; spots with their own drop
+// (tab strip, references, home screen) stop the event first. Also keeps Electron from navigating to a dropped file.
+document.addEventListener('dragover', e=>{ if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect='copy'; document.body.classList.remove('dropPlace'); if (doc && !homeOn) document.body.classList.add('dropOpen'); });
+document.addEventListener('dragleave', e=>{ if (!e.relatedTarget) document.body.classList.remove('dropOpen','dropPlace'); });
+document.addEventListener('drop', async e=>{ if (!hasFiles(e)) return; e.preventDefault(); document.body.classList.remove('dropOpen','dropPlace');
+  if (homeOn) return; if (typeof acctNeedsLogin==='function' && acctNeedsLogin()) return;
+  const fs=(await dropFiles(e)).filter(isOpenable); if (fs.length) openFilesAsDocs(fs); });
 document.addEventListener('paste', e=>{
   const items=[...(e.clipboardData?.items||[])], it=items.find(i=>i.type.startsWith('image/')), f=it&&it.getAsFile(), inField=e.target.matches&&e.target.matches('input,textarea');
   const own = clip && !clip.stale && !(inField && items.some(i=>i.type==='text/plain')); // our Ctrl+C is the freshest copy

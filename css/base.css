@@ -110,6 +110,8 @@ body.tooling #tabs .tab,body.tooling #tabs .tplus,body.tooling #zoomBadge{pointe
 #tabs .tplus{flex:none;width:28px;height:28px;border-radius:9px;color:var(--muted);border:1px dashed var(--line)}
 #tabs .tplus:hover{color:var(--fg)}
 #tabs.drop{outline:2px dashed var(--accent);border-radius:10px}
+body.dropOpen #tabs{outline:2px dashed var(--accent);border-radius:10px} /* №258 drop here = opens as a new tab */
+body.dropPlace #stage{box-shadow:inset 0 0 0 2px var(--accent)} /* №258 drop here = a layer in this picture */
 
 /* floating action bars */
 .fbar{position:absolute;left:50%;bottom:40px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);width:max-content;max-width:calc(100% - 32px)}

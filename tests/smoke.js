@@ -310,6 +310,37 @@ const steps = [
       await page.evaluate(() => { undo(); undo(); setTool('brush'); });
   }},
 
+  { name: '№258 Перетаскивание при открытых кадрах: на картинку — слоем, мимо неё и на панели — новой вкладкой, PSD — всегда вкладкой', run: async page => {
+      const r = await page.evaluate(async () => {
+        const c = mk(200, 150), x = ctx2(c); x.fillStyle = '#3a6'; x.fillRect(0, 0, 200, 150);
+        const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+        const fire = (el, cx, cy, file) => { const dt = new DataTransfer(); dt.items.add(file); const st = document.getElementById('stage').getBoundingClientRect();
+          el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: st.left + cx, clientY: st.top + cy, dataTransfer: dt })); };
+        const wait = async (f, ms = 4000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await new Promise(r => setTimeout(r, 50)); return f(); };
+        const back = async name => { for (const t of TABS.list.filter(t => t.doc && t.doc.name === name)) await tabClose(t);
+          const t = TABS.list.find(t => t.doc === home); if (t && TABS.cur !== t) await tabSwitch(t); return wait(() => doc === home); };
+        const home = doc, n0 = doc.layers.length, out = {}; home.pristine = false; // a blank untouched tab is replaced by the next opened one (by design)
+        // 1) onto the picture itself → a placed layer in this document (Photoshop's «place»)
+        const [sx, sy] = [view.x + doc.w * view.s / 2, view.y + doc.h * view.s / 2];
+        fire(document.getElementById('stage'), sx, sy, new File([blob], 'на-картинку.png', { type: 'image/png' }));
+        out.placed = await wait(() => !!xf) && doc === home && doc.layers.length === n0 + 1;
+        if (xf) xfCancel(); out.cancelled = doc.layers.length === n0;
+        // 2) onto the grey around the picture → a new document
+        const st = document.getElementById('stage').getBoundingClientRect(); view.x = st.width - 20; view.y = st.height - 20; requestRender();
+        fire(document.getElementById('stage'), 5, 5, new File([blob], 'мимо.png', { type: 'image/png' }));
+        out.openedGrey = await wait(() => doc !== home && doc.name === 'мимо' && doc.w === 200);
+        out.backGrey = await back('мимо'); fitView();
+        // 3) onto a panel (outside the stage) → a new document too
+        fire(document.getElementById('top') || document.body, 5, 5, new File([blob], 'на-панель.png', { type: 'image/png' }));
+        out.openedPanel = await wait(() => doc !== home && doc.name === 'на-панель' && doc.w === 200);
+        out.backPanel = await back('на-панель');
+        // 4) a PSD on the picture is not «placed» — it opens (decided before reading it)
+        const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array(4)], 'кат.psd', { type: '' }));
+        out.psdOpens = dropDecide({ dataTransfer: dt, clientX: 0, clientY: 0 }) === 'open';
+        return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'перетаскивание: не так — ' + k);
+  }},
+
   { name: 'Помещённая картинка: кнопки панели трансформа — на ней, Марионетка — на ней', run: async page => {
       const r = await page.evaluate(async () => {
         const n0 = doc.layers.length, base = doc.layers[doc.active];
