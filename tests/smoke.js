@@ -2157,6 +2157,21 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'Полоса ИИ: не так — ' + k);
   }},
 
+  { name: '№261: звёздочка несохранённого на вкладке и в верхней строке', run: async page => {
+      const r = await page.evaluate(async () => { const out = {}, D = doc, pc0 = D.pc, pd0 = D.pcDirty, u0 = D.unsaved;
+        const tab = () => document.querySelector('#tabs .tab.on'), shown = el => !!el && getComputedStyle(el.querySelector('.tm')).display !== 'none';
+        D.pc = null; D.unsaved = false; unsavedMark(); out.cleanTab = !shown(tab()); out.cleanTop = !shown($('#docName'));
+        const n0 = doc.layers.length, A = newLayer('Т·звезда'); insertLayer(A, doc.layers.length); doc.active = doc.layers.indexOf(A); layersChanged();
+        A.ctx.fillStyle = '#888'; A.ctx.fillRect(0, 0, 20, 20); pcTouch(); await nextFrame();
+        out.dirtyTab = shown(tab()); out.dirtyTop = shown($('#docName'));
+        await docSavedMark(D, D.editN | 0); out.savedTab = !shown(tab()); out.savedTop = !shown($('#docName'));
+        D.pc = { path: 'a/z.psd', mtime: 1 }; D.pcDirty = true; unsavedMark(); out.cloudDirty = shown(tab());
+        D.pcDirty = false; pcStateMark(); out.cloudClean = !shown(tab());
+        D.pc = pc0; D.pcDirty = pd0; doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.max(0, Math.min(doc.active, doc.layers.length - 1)); layersChanged(); requestRender();
+        D.unsaved = u0; unsavedMark(); out.clean = doc.layers.length === n0; return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'Звёздочка несохранённого: не так — ' + k);
+  }},
+
   { name: '№191: Фильтры → Софт-фокус (мягкость, сияние, температура)', run: async page => {
       const r = await page.evaluate(async () => {
         const out = {}, n0 = doc.layers.length, act0 = doc.active, sel0 = sel;

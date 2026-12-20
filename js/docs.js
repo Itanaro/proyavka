@@ -154,7 +154,8 @@ function tabsRender(){
     const nm=document.createElement('span'); nm.className='tn'; nm.textContent=(t===TABS.cur&&doc?docLabel(doc):(t.file||t.name))||'Без названия';
     const x=document.createElement('button'); x.className='tx'; x.textContent='✕'; x.setAttribute('aria-label','Закрыть'); x.onclick=e=>{ e.stopPropagation(); tabClose(t); };
     const pcm=document.createElement('i'); pcMarkSet(pcm, t===TABS.cur&&doc ? doc.pc : t.doc ? t.doc.pc : t.pc);
-    b.append(pcm,nm,x); b.onclick=()=>tabSwitch(t); b.onauxclick=e=>{ if (e.button===1){ e.preventDefault(); tabClose(t); } }; box.append(b); }
+    const um=document.createElement('b'); um.className='tm'; um.textContent='*'; um.title='Есть правки, которых нет в файле'; if (docMod(t===TABS.cur?doc:t.doc)) b.classList.add('mod'); // №261
+    b.append(pcm,nm,um,x); b.onclick=()=>tabSwitch(t); b.onauxclick=e=>{ if (e.button===1){ e.preventDefault(); tabClose(t); } }; box.append(b); }
   const plus=document.createElement('button'); plus.className='tplus'; plus.textContent='＋'; plus.title='Открыть ещё (можно сразу несколько файлов)'; plus.onclick=()=>openDialog(); box.append(plus);
   tabsLayout(); const on=box.querySelector('.tab.on'); if (on) on.scrollIntoView({block:'nearest', inline:'nearest'});
 }
@@ -1228,7 +1229,14 @@ function pcStateText(D){ const st=pcState(D), here=IS_DESK?'этом компь�
     : st==='dirty' ? 'Есть правки, которые ещё не ушли на ПК — уйдут сами, когда 20 с ничего не трогаешь.'
     : st==='queued' ? 'Компьютер не отвечал — сохранение ждёт на '+here+' и уйдёт само, как только ПК ответит.'
     : 'Всё на ПК: '+nm+' в облачной папке'+(D.catsSaved?' · сохранено в '+pcHm(D.catsSaved):' такой же, как здесь')+'.'; }
-function pcStateMark(){ const el=$('#docPc'); if (!el) return; const D=doc, st=pcState(D);
+/* №261 её просьба: видно, сохранён ли документ в файл — звёздочка после имени на вкладке и в верхней строке, как в Фотошопе.
+   Есть правки, которых нет ни в одном файле: облачный кат — файл на ПК отстал (pcDirty), остальные — метка unsaved №238
+   (Ctrl+S / «Сохранить как» PSD, «Сдать кат» её снимают). Старые документы без метки — без звёздочки до первой правки. */
+const docMod = D => !!D && (D.pc && D.pc.path ? D.pcDirty===true : D.unsaved===true);
+function unsavedMark(){ const on=docMod(doc), dn=$('#docName'); if (dn) dn.classList.toggle('mod', on);
+  const box=$('#tabs'); if (!box) return; const els=box.querySelectorAll('.tab');
+  TABS.list.forEach((t,i)=>{ const b=els[i]; if (!b) return; const D=t===TABS.cur?doc:t.doc; b.classList.toggle('mod', docMod(D)); }); }
+function pcStateMark(){ try{ unsavedMark(); }catch(_){} const el=$('#docPc'); if (!el) return; const D=doc, st=pcState(D);
   el.classList.toggle('dirty', ['dirty','fail','offauto','queued','paused'].includes(st)); el.classList.toggle('warn', ['fail','offauto','paused'].includes(st));
   if (D) el.title=pcStateText(D); }
 async function pcStateTap(e){ e.stopPropagation(); e.preventDefault(); const D=doc; if (!D) return; const st=pcState(D), msg=pcStateText(D);

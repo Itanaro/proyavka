@@ -1448,7 +1448,7 @@ async function autosave(force, D0){
   saving=false; if (dirtyDoc && doc===D) markDirty();
 }
 /* №238: the document is in a file now (Ctrl+S / «Сохранить как» PSD, «Сдать кат», облачная папка) — «Очистить память» may remove its working copy */
-async function docSavedMark(D, n0){ if (!D || (D.editN|0)!==n0) return; D.unsaved=false; D.savedAt=Date.now();
+async function docSavedMark(D, n0){ if (!D || (D.editN|0)!==n0) return; D.unsaved=false; D.savedAt=Date.now(); try{ unsavedMark(); }catch(_){} // №261
   for (let i=0; saving && i<600; i++) await new Promise(r=>setTimeout(r,50));
   try{ const P=PFX(D.id), m=await idbGet(P+'meta'); if (m && (D.editN|0)===n0){ m.unsaved=false; m.savedAt=D.savedAt; await idbPut({[P+'meta']:m}); } }catch(_){} }
 async function flushSave(){

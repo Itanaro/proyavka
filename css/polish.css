@@ -498,3 +498,7 @@ body.desk #rail #bSdq2{margin-top:0}
 
 /* 16 бит/канал: текущий режим в «Изображении» — галочкой, как в Фотошопе */
 #imgmenu #imgB8.on::after,#imgmenu #imgB16.on::after{content:"\2713";margin-left:auto;padding-left:12px;color:var(--accent)}
+
+/* №261 несохранённые правки — звёздочка после имени, как в Фотошопе */
+#tabs .tab .tm,#docName .tm{display:none;flex:none;color:var(--accent);font-weight:700;font-size:15px;line-height:1;margin-left:-1px}
+#tabs .tab.mod .tm,#docName.mod .tm{display:inline}

@@ -648,7 +648,7 @@ function pushHist(e){
   if (undoStack.length>80){ const o=undoStack.shift(); histBytes-=o.bytes||0; if (doc) doc.histFull=false; }
   if (!e.sel){ markDirty(); pcTouch(); } // selection changes do not touch pixels
 }
-function pcTouch(){ if (doc){ doc.unsaved=true; doc.editN=(doc.editN|0)+1; } /* №238: not in any file since this edit */ if (doc && doc.pc){ const was=doc.pcDirty; doc.pcDirty=true; doc.pcEdit=(doc.pcEdit|0)+1; doc.pcEditAt=Date.now(); if (!was && typeof pcStateMark==='function') pcStateMark(); } } // №168: the file in the cloud folder is behind this document
+function pcTouch(){ if (doc){ const u=doc.unsaved===true; doc.unsaved=true; doc.editN=(doc.editN|0)+1; if (!u && !doc.pc && typeof unsavedMark==='function') unsavedMark(); } /* №238: not in any file since this edit */ if (doc && doc.pc){ const was=doc.pcDirty; doc.pcDirty=true; doc.pcEdit=(doc.pcEdit|0)+1; doc.pcEditAt=Date.now(); if (!was && typeof pcStateMark==='function') pcStateMark(); } } // №168: the file in the cloud folder is behind this document
 function pxEntry(canvas, x,y,w,h, before){
   // swap-based: undo and redo both exchange stored pixels with the canvas
   let stored = before;
