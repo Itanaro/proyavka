@@ -2478,6 +2478,34 @@ const steps = [
       check(lines.length === 1 && /проба/.test(lines[0]), 'строки нет или без «перед этим»: ' + JSON.stringify(lines));
   }},
 
+  { name: '№262: цепочка маски — сцеплена: маска едет со слоем; расцеплена: слой без маски, маска без слоя (Ctrl+T), фон маски белый/чёрный', run: async page => {
+      const r = await page.evaluate(() => { deselect(); const L = newLayer('Цепь'); L.ctx.fillStyle = '#c00'; L.ctx.fillRect(100, 100, 300, 300); insertLayer(L, doc.active + 1);
+        L.mask = newMask(L); L.mask.ctx.clearRect(150, 150, 60, 60); doc.editMask = false; layersChanged();
+        const ma = (x, y) => L.mask.ctx.getImageData(x, y, 1, 1).data[3], la = (x, y) => L.ctx.getImageData(x, y, 1, 1).data[3], out = {};
+        beginTransform(); xf.cx += 100; xfApply(); out.linked = [ma(175, 175), ma(275, 175), la(450, 200)]; undo();
+        out.chainUi = !!document.querySelector('#lyList .mlink') && !document.querySelector('#lyList .mlink.off');
+        maskLinkToggle(L); out.unl = L.mask.linked === false && !!document.querySelector('#lyList .mlink.off');
+        beginTransform(); xf.cx += 100; xfApply(); out.layerOnly = [ma(175, 175), ma(275, 175), la(450, 200)]; undo();
+        doc.editMask = true; beginTransform(); out.tgt = xf && xf.target; xf.cx += 50; xfApply(); out.maskOnly = [ma(225, 175), ma(160, 175), la(120, 120), la(450, 200)]; undo(); out.back = [ma(175, 175), ma(225, 175) === 255 ? 1 : 0];
+        L.mask.ctx.clearRect(0, 0, doc.w, doc.h); L.mask.ctx.fillStyle = '#fff'; L.mask.ctx.fillRect(500, 500, 100, 100);
+        beginTransform(); xf.cx -= 200; xfApply(); out.black = [ma(550, 550), ma(350, 550)]; undo();
+        out.menu = (() => { openMaskMenu(10, 10); const t = [...document.querySelectorAll('#lyCtx button')].map(b => b.textContent).join('|'); $('#lyCtx').hidden = true; return t; })();
+        out.saveMeta = L.mask.linked;
+        undo(); out.relinkedByUndo = L.mask.linked !== false; // the toggle is the last step left (the history may have dropped older ones, so no counting)
+        doc.layers.splice(doc.layers.indexOf(L), 1); doc.active = doc.layers.length - 1; doc.editMask = false; layersChanged(); requestRender();
+        return out; });
+      check(r.linked[0] === 255 && r.linked[1] === 0 && r.linked[2] > 0, 'сцепленная маска не поехала вместе со слоем: ' + r.linked);
+      check(r.chainUi, 'нет цепочки между миниатюрами слоя и маски');
+      check(r.unl, 'щелчок не расцепил маску (или цепочка не погасла)');
+      check(r.layerOnly[0] === 0 && r.layerOnly[1] === 255 && r.layerOnly[2] > 0, 'расцепленная: слой должен уехать, маска остаться: ' + r.layerOnly);
+      check(r.tgt === 'mask', 'с выбранной расцепленной маской Ctrl+T взялся не за маску');
+      check(r.maskOnly[0] === 0 && r.maskOnly[1] === 255 && r.maskOnly[2] > 0 && r.maskOnly[3] === 0, 'маска не сдвинулась одна (или слой поехал): ' + r.maskOnly);
+      check(r.back[0] === 0 && r.back[1] === 1, 'Ctrl+Z не вернул маску на место: ' + r.back);
+      check(r.black[0] === 0 && r.black[1] === 255, 'у чёрной маски освободившееся место должно стать чёрным: ' + r.black);
+      check(/Сцепить маску со слоем/.test(r.menu), 'в меню маски нет «Сцепить маску со слоем»: ' + r.menu);
+      check(r.relinkedByUndo, 'Ctrl+Z не вернул цепочку');
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });

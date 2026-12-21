@@ -229,6 +229,7 @@ function flipFix(){ // keep scales positive by flipping pixels instead
   const f=xf.float, c=mk(f.width,f.height), x=ctx2(c);
   if (xf.sx<0){ x.translate(f.width,0); x.scale(-1,1); xf.sx*=-1; if (xf.flipAcc) xf.flipAcc=smartMat([-1,0,0,1,f.width,0], xf.flipAcc); } else { x.translate(0,f.height); x.scale(1,-1); xf.sy*=-1; if (xf.flipAcc) xf.flipAcc=smartMat([1,0,0,-1,0,f.height], xf.flipAcc); }
   x.drawImage(f,0,0);
+  if (xf.maskCut){ const c3=mk(xf.maskCut.width,xf.maskCut.height), x3=ctx2(c3); x3.setTransform(x.getTransform()); x3.drawImage(xf.maskCut,0,0); xf.maskCut=c3; } // №262
   for (const mp of [xf.parts, xf.maskParts]) if (mp) for (const [PL,pf] of mp){ const c2=mk(pf.width,pf.height), x2=ctx2(c2); x2.setTransform(x.getTransform()); x2.drawImage(pf,0,0); mp.set(PL,c2); }
   xf.float=c; requestRender();
 }
@@ -310,7 +311,7 @@ function smartBeginTransform(L, target, opts){
   let src=L.smart.src, M=L.smart.M.slice(); const w=src.width, h=src.height; let {sx,sy,rot}=smartDecomp(M);
   if (sy<0){ const f=mk(w,h), fx=ctx2(f); fx.translate(0,h); fx.scale(1,-1); fx.drawImage(src,0,0); src=f; M=smartMat(M,[1,0,0,-1,0,h]); sy=-sy; } // a mirrored original: keep the frame's scales positive
   let r=smartBox({src,M}); if (!r.w || !r.h) r={x:clamp(Math.round(M[4]),0,doc.w-1), y:clamp(Math.round(M[5]),0,doc.h-1), w:1, h:1};
-  const maskParts = L.mask ? new Map([[L, smartMaskPatch(L,M,w,h)]]) : null;
+  const maskParts = maskLinked(L) ? new Map([[L, smartMaskPatch(L,M,w,h)]]) : null;
   xf = { layer:L, target, float:src, fromSel:false, selMask:null, orig:r, placed:false, smart:true, maskParts,
          cx:M[0]*w/2+M[2]*h/2+M[4], cy:M[1]*w/2+M[3]*h/2+M[5], sx, sy, rot, drag:null, prevTool:opts.prevTool };
   if (sel) toast('Смарт-объект трансформируется целиком',1400);
@@ -1437,7 +1438,7 @@ async function autosave(force, D0){
         if (L.mask){ keys.push('m'+L.id); if (need) put[P+'m'+L.id]=await layerBlob(L.mask.canvas); }
       }catch(e){ throw e; }
     }
-    put[P+'meta']={ refs:(D.refs||[]).map(r=>({k:r.k, name:r.name, w:r.w, h:r.h, crop:r.crop||undefined})), file:D.fileName||null, pc:D.pc||null, pcDirty:!!D.pcDirty, owner:D.owner||acctId(), w:D.w, h:D.h, bits:D.bits===16?16:undefined, dpi:D.dpi||72, notes:D.notes||null, notesHide:!!D.notesHide, unsaved:D.unsaved, savedAt:D.savedAt||undefined, name:D.name, active:D.active, uid, keys, layers:D.layers.map(L=>({id:L.id,kind:L.kind||'layer',name:L.name,visible:L.visible,opacity:L.opacity,blend:L.blend,collapsed:!!L.collapsed,parent:L.parent?L.parent.id:null,adj:L.adj||undefined,clip:L.clip||undefined,smart:L.smart?{M:L.smart.M.slice(),w:L.smart.src.width,h:L.smart.src.height}:undefined,mask:L.mask?{enabled:L.mask.enabled}:null})), t:Date.now() };
+    put[P+'meta']={ refs:(D.refs||[]).map(r=>({k:r.k, name:r.name, w:r.w, h:r.h, crop:r.crop||undefined})), file:D.fileName||null, pc:D.pc||null, pcDirty:!!D.pcDirty, owner:D.owner||acctId(), w:D.w, h:D.h, bits:D.bits===16?16:undefined, dpi:D.dpi||72, notes:D.notes||null, notesHide:!!D.notesHide, unsaved:D.unsaved, savedAt:D.savedAt||undefined, name:D.name, active:D.active, uid, keys, layers:D.layers.map(L=>({id:L.id,kind:L.kind||'layer',name:L.name,visible:L.visible,opacity:L.opacity,blend:L.blend,collapsed:!!L.collapsed,parent:L.parent?L.parent.id:null,adj:L.adj||undefined,clip:L.clip||undefined,smart:L.smart?{M:L.smart.M.slice(),w:L.smart.src.width,h:L.smart.src.height}:undefined,mask:L.mask?{enabled:L.mask.enabled, linked:L.mask.linked===false?false:undefined}:null})), t:Date.now() };
     try{ const k=Math.min(1,360/Math.max(D.w,D.h)), cur=doc; let th; doc=D; try{ th=flatten(k,true); } finally{ doc=cur; } put[P+'thumb']=await toBlob(th,'image/jpeg',0.8); }catch(_){}
     const lib=await libGet(), e={id:D.id, name:D.name, file:D.fileName||null, pc:D.pc?D.pc.path:null, w:D.w, h:D.h, t:Date.now(), n:D.layers.filter(x=>!isGroup(x)).length, owner:D.owner||acctId(), dev:DEVICE_ID}, i=lib.findIndex(x=>x.id===D.id);
     if (i>=0) lib[i]=e; else lib.unshift(e);
@@ -1466,7 +1467,7 @@ async function restore(id){
     const byId=new Map();
     for (const l of m.layers){
       if (l.kind==='group'){ const G=newGroup(l.name); G.id=l.id; Object.assign(G,{visible:l.visible,opacity:l.opacity,blend:l.blend,collapsed:l.collapsed}); G.__p=l.parent; byId.set(G.id,G);
-        if (l.mask){ G.mask=newMask(G); G.mask.enabled=l.mask.enabled; const mb=await idbGet(P+'m'+l.id); if(mb) await layerFill(G.mask.ctx, mb, D.w, D.h, true); }
+        if (l.mask){ G.mask=newMask(G); G.mask.enabled=l.mask.enabled; if (l.mask.linked===false) G.mask.linked=false; const mb=await idbGet(P+'m'+l.id); if(mb) await layerFill(G.mask.ctx, mb, D.w, D.h, true); }
         G.dirty=false; G.saved=true; D.layers.push(G); continue; }
       const isA = l.kind==='adj' && l.adj && adjNormalize(l.adj);
       const L = isA ? newAdj(ADJ_FROM_PSD[l.adj.type], l.name) : newLayer(l.name); L.__p=l.parent; byId.set(l.id,L); L.id=l.id; Object.assign(L,{visible:l.visible,opacity:l.opacity,blend:l.blend});
@@ -1475,7 +1476,7 @@ async function restore(id){
         if (sb){ const im=await createImageBitmap(sb), src=mk(im.width,im.height); ctx2(src).drawImage(im,0,0); im.close&&im.close(); L.smart={src, M:l.smart.M}; L._srcSaved=src; smartRender(L); } // №109
         else { const cb=await idbGet(P+'c'+l.id); if(cb) await layerFill(L.ctx, cb, D.w, D.h); } }
       await nextFrame();
-      if (l.mask){ L.mask=newMask(L); L.mask.enabled=l.mask.enabled; const mb=await idbGet(P+'m'+l.id); if(mb) await layerFill(L.mask.ctx, mb, D.w, D.h, true); }
+      if (l.mask){ L.mask=newMask(L); L.mask.enabled=l.mask.enabled; if (l.mask.linked===false) L.mask.linked=false; const mb=await idbGet(P+'m'+l.id); if(mb) await layerFill(L.mask.ctx, mb, D.w, D.h, true); }
       L.dirty=false; L.saved=true; D.layers.push(L);
     }
     for (const L of D.layers){ L.parent = L.__p!=null ? (byId.get(L.__p)||null) : null; delete L.__p; }

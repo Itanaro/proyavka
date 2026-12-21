@@ -501,7 +501,7 @@ function render(){
   composeAll(cc);
   cc.restore(); scrDither(cc);
   vx.setTransform(1,0,0,1,0,0); vx.drawImage(comp,0,0);
-  if (xf){ // part of the piece that hangs outside the canvas: shown faded
+  if (xf && xf.target!=='mask'){ // part of the piece that hangs outside the canvas: shown faded
     vx.save(); setVT(vx); vx.beginPath(); vx.rect(-1e6,-1e6,2e6,2e6); vx.rect(0,0,doc.w,doc.h); vx.clip('evenodd');
     vx.globalAlpha=0.32; setVT(vx, xfMatrix()); vx.drawImage(xf.float,0,0); vx.restore();
   }
@@ -513,9 +513,26 @@ function render(){
 function maskPatch(owner, r){ const c=mk(r.w,r.h); ctx2(c).drawImage(owner.mask.canvas,r.x,r.y,r.w,r.h,0,0,r.w,r.h); return c; }
 function movedMaskInto(m, owner){ // m already has the doc->target transform; draws owner's mask as it will look after the transform
   const patch=xf.maskParts.get(owner), o=xf.orig;
-  m.drawImage(owner.mask.canvas,0,0); m.fillStyle='#fff'; m.fillRect(o.x,o.y,o.w,o.h);
-  m.save(); m.transform(...xfMatrix()); m.clearRect(0,0,patch.width,patch.height); m.drawImage(patch,0,0); m.restore();
+  m.drawImage(owner.mask.canvas,0,0); maskVacate(m, o, xf.maskDef===false, xf.maskCut);
+  m.save(); m.transform(...xfMatrix()); maskPut(m, patch, xf.maskCut); m.restore();
 }
+/* №262 linked / unlinked masks (Photoshop's chain between the thumbnails): linked — the mask moves with the pixels; unlinked — each on its own */
+const maskLinked = L => !!L && !!L.mask && L.mask.linked!==false;
+function maskVacate(m, o, black, cut){ // the place the moved piece leaves: the mask's own background (white = shows, black = hides)
+  if (cut){ m.save(); m.globalCompositeOperation='destination-out'; m.drawImage(cut,o.x,o.y); if (!black){ m.globalCompositeOperation='source-over'; m.drawImage(cut,o.x,o.y); } m.restore(); return; }
+  if (black) m.clearRect(o.x,o.y,o.w,o.h); else { m.fillStyle='#fff'; m.fillRect(o.x,o.y,o.w,o.h); } }
+function maskPut(m, patch, cut){ // m has the piece's transform: the moved piece replaces what is under it
+  if (cut){ m.save(); m.globalCompositeOperation='destination-out'; m.drawImage(cut,0,0); m.restore(); } else m.clearRect(0,0,patch.width,patch.height);
+  m.drawImage(patch,0,0); }
+function maskDefault(mc){ // true — the mask's background is white (shows), false — black (hides): read from its edges, like Photoshop's default colour
+  const w=mc.width, h=mc.height, x=ctx2(mc,{willReadFrequently:true}); let sum=0, n=0;
+  for (const [a,b,c,d] of [[0,0,w,1],[0,h-1,w,1],[0,0,1,h],[w-1,0,1,h]]){ const px=x.getImageData(a,b,c,d).data; for (let i=3;i<px.length;i+=4*Math.max(1,Math.floor(px.length/4/2000))){ sum+=px[i]; n++; } }
+  return sum/Math.max(1,n) >= 128; }
+function maskBBox(mc, white){ // where the mask differs from its background; null — the mask is all one tone
+  const w=mc.width, h=mc.height, d=ctx2(mc,{willReadFrequently:true}).getImageData(0,0,w,h).data, bg=white?255:0;
+  let x0=w,y0=h,x1=-1,y1=-1;
+  for (let y=0;y<h;y++){ const row=y*w*4; let any=false; for (let x=0;x<w;x++){ if (Math.abs(d[row+x*4+3]-bg)>2){ if(x<x0)x0=x; if(x>x1)x1=x; any=true; } } if (any){ if(y<y0)y0=y; y1=y; } }
+  return x1<0 ? null : {x:x0,y:y0,w:x1-x0+1,h:y1-y0+1}; }
 const maskMoving = L => !!(xf && xf.maskParts && xf.maskParts.has(L));
 function renderGroupMask(c, cv, G){ // view-space group mask, with the live brush stroke when painting on it
   if (stroke && stroke.layer===G && stroke.target==='mask'){

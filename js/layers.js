@@ -9,12 +9,12 @@ function contentBBox(c){
 }
 function beginTransform(opts={}){
   if (xf) return; if (typeof pup!=='undefined' && pup){ pupApply(); if (pup) return; } // №126: not both at once; №189: Ctrl+T applies the puppet
+  { const L0=AL(); if (!opts.float && doc.editMask && L0 && L0.mask && !pickedMany() && (!maskLinked(L0) || L0.kind==='adj')){ beginMaskTransform(L0, opts); return; } } // №262: an unlinked mask moves on its own
   if (!opts.float && pickedMany()){ beginGroupTransform(opts, pickTops()); return; } // several picked layers / groups — one frame for all of them
   if (!opts.float && isGroup(AL())){ beginGroupTransform(opts); return; }
   const L=AL(); if(!shown(L)){ toast('Слой скрыт'); return; }
   if (L.kind==='adj'){ toast('Корректирующий слой не двигается — у него нет пикселей'); return; }
-  const target = doc.editMask && L.mask ? 'mask' : 'content';
-  if (target==='mask'){ toast('Трансформ маски пока не поддерживается — переключись на сам слой'); return; }
+  const target = 'content'; // №262: with the mask thumbnail picked and the chain on, the layer and its mask move together (Photoshop)
   if (L.smart && !opts.float){ smartBeginTransform(L, target, opts); return; } // №109: the frame is put on the original — no loss however often it is scaled
   let r, float, fromSel=false, selMask=null;
   if (opts.float){ float=opts.float; r={x:opts.x,y:opts.y,w:float.width,h:float.height}; }
@@ -27,16 +27,29 @@ function beginTransform(opts={}){
     r=contentBBox(L.canvas); if(!r){ toast('На слое пусто'); return; }
     float=mk(r.w,r.h); ctx2(float).drawImage(L.canvas,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
   }
-  const maskParts = (!opts.float && !fromSel && L.mask) ? new Map([[L, maskPatch(L,r)]]) : null;
+  const maskParts = (!opts.float && !fromSel && maskLinked(L)) ? new Map([[L, maskPatch(L,r)]]) : null;
   xf = { layer:L, target, float, fromSel, selMask, orig:r, placed:!!opts.float, smart:!!opts.smart, onCancel:opts.onCancel, maskParts,
          cx:r.x+r.w/2, cy:r.y+r.h/2, sx:opts.scale||1, sy:opts.scale||1, rot:0, drag:null, prevTool:opts.prevTool };
+  xfShow(opts); requestRender();
+}
+/* №262 the mask alone (unlinked, or an adjustment layer's): the frame goes round what is painted on the mask (or the selection);
+   the place it leaves gets the mask's background — white or black, read from its edges */
+function beginMaskTransform(L, opts){
+  if (!shown(L)){ toast(isGroup(L)?'Группа скрыта':'Слой скрыт'); return; }
+  const mc=L.mask.canvas, def=maskDefault(mc); let r, fromSel=false, selMask=null, cut=null;
+  if (sel){ r=selBBox(); if(!r.w||!r.h){ toast('Пустое выделение'); return; } fromSel=true; selMask=sel.mask;
+    cut=mk(r.w,r.h); const cx=ctx2(cut); cx.fillStyle='#fff'; cx.fillRect(0,0,r.w,r.h); cx.globalCompositeOperation='destination-in'; cx.drawImage(sel.mask,r.x,r.y,r.w,r.h,0,0,r.w,r.h); }
+  else { r=maskBBox(mc, def); if (!r){ toast('Маска однотонная — двигать нечего'); return; } }
+  const patch=maskPatch(L,r); if (cut){ const px=ctx2(patch); px.globalCompositeOperation='destination-in'; px.drawImage(cut,0,0); }
+  xf = { layer:L, target:'mask', parts:new Map(), maskParts:new Map([[L,patch]]), maskDef:def, maskCut:cut, float:patch, fromSel, selMask, orig:r, placed:false,
+         cx:r.x+r.w/2, cy:r.y+r.h/2, sx:1, sy:1, rot:0, drag:null, prevTool:opts.prevTool };
+  if (!opts.quick) toast(L.kind==='adj' ? 'Двигается маска корректирующего слоя' : 'Маска отцеплена — двигается без слоя', 1600);
   xfShow(opts); requestRender();
 }
 // №219: Ctrl + drag with any tool — a quick move, like Photoshop's Move under Ctrl: no frame, no bar, the tool stays
 function xfShow(opts){ if (opts && opts.quick){ xf.quick=true; return; } $('#xfbar').hidden=false; updateSelBar(); setTool('transform', true); }
 function beginGroupTransform(opts, tops){ // a group, or several picked layers / groups (tops) — their layers move together
   const G=AL(), many=!!tops; if(!many && !shown(G)){ toast('Группа скрыта'); return; }
-  if (doc.editMask){ toast('Трансформ маски пока не поддерживается — '+(many?'выбери сами слои':'выбери саму группу')); return; }
   tops = tops || [G];
   const mem=doc.layers.filter(x=>!isGroup(x) && tops.some(T=>x===T || isDesc(x,T))); if(!mem.length){ toast(many?'В выбранных слоях пусто':'В группе нет слоёв'); return; }
   let r, fromSel=false, selMask=null;
@@ -49,7 +62,7 @@ function beginGroupTransform(opts, tops){ // a group, or several picked layers /
     if (fromSel){ x.globalCompositeOperation='destination-in'; x.drawImage(sel.mask,r.x,r.y,r.w,r.h,0,0,r.w,r.h); }
     parts.set(L,f); if (shown(L)) fx.drawImage(f,0,0); }
   let maskParts=null;
-  if (!fromSel){ maskParts=new Map(); for (const x of [...mem, ...doc.layers.filter(g=>isGroup(g)&&tops.some(T=>g===T||isDesc(g,T)))]) if (x.mask) maskParts.set(x, maskPatch(x,r)); }
+  if (!fromSel){ maskParts=new Map(); for (const x of [...mem, ...doc.layers.filter(g=>isGroup(g)&&tops.some(T=>g===T||isDesc(g,T)))]) if (maskLinked(x)) maskParts.set(x, maskPatch(x,r)); }
   xf = { layer:G, parts, maskParts, target:'content', float, fromSel, selMask, orig:r, placed:false, flipAcc:[1,0,0,1,0,0],
          cx:r.x+r.w/2, cy:r.y+r.h/2, sx:1, sy:1, rot:0, drag:null, prevTool:opts.prevTool };
   xfShow(opts); requestRender();
@@ -153,8 +166,8 @@ function xfApply(){
     else if (t.smart) es.push(smartTo(L, t.float, M));
     else es.push(applyTo(L, t.float));
     if (t.maskParts) for (const [ML,patch] of t.maskParts){ const mc=ML.mask.canvas, mx=ML.mask.ctx, before=grabH(mc,U);
-      mx.fillStyle='#fff'; mx.fillRect(t.orig.x,t.orig.y,t.orig.w,t.orig.h);
-      mx.save(); mx.imageSmoothingEnabled=true; mx.imageSmoothingQuality='high'; mx.setTransform(...M); mx.clearRect(0,0,w,h); mx.drawImage(patch,0,0); mx.restore();
+      maskVacate(mx, t.orig, t.maskDef===false, t.maskCut);
+      mx.save(); mx.imageSmoothingEnabled=true; mx.imageSmoothingQuality='high'; mx.setTransform(...M); maskPut(mx, patch, t.maskCut); mx.restore();
       ML.dirty=true; thumbSoon(ML); es.push(pxEntry(mc,U.x,U.y,U.w,U.h,before)); }
     entry = es.length===1 ? es[0] : compound(...es);
   }
@@ -274,11 +287,22 @@ function layerMenu(L, x, y){
   B(many ? 'Удалить слои' : 'Удалить','Delete',deleteLayer,'dg');
   closePops('lyCtx'); m.hidden=false; const r=m.getBoundingClientRect(); m.style.left=Math.min(x, innerWidth-r.width-8)+'px'; m.style.top=Math.min(y, innerHeight-r.height-8)+'px';
 }
+/* №262 the chain between the layer and its mask thumbnails (Photoshop): click — unlink / link again */
+const CHAIN='<svg viewBox="0 0 12 24"><rect x="2.5" y="3" width="7" height="8.5" rx="3.5"/><rect x="2.5" y="12.5" width="7" height="8.5" rx="3.5"/><path d="M6 8.5v7"/></svg>';
+function maskWrap(L, th){ const w=document.createElement('span'); w.className='mw';
+  const b=document.createElement('button'); b.className='mlink'+(maskLinked(L)?'':' off'); b.innerHTML=CHAIN; b.setAttribute('aria-label','Связь слоя и маски');
+  b.title = maskLinked(L) ? 'Маска сцеплена со слоем — двигаются вместе. Щелчок — расцепить' : 'Маска расцеплена — слой и маска двигаются по отдельности. Щелчок — сцепить';
+  b.onclick=e=>{ e.stopPropagation(); if (panelBusy()) return; maskLinkToggle(L); };
+  w.append(th, b); return w; }
+function maskLinkToggle(L){ L=L||AL(); if (!L || !L.mask) return; if (xf) xfApply();
+  const on=!maskLinked(L); setProp(L.mask,'linked', on?undefined:false); markDirty(); layersChanged();
+  toast(on ? 'Маска сцеплена со слоем — двигаются вместе' : 'Маска расцеплена: выбери миниатюру маски и двигай её (Ctrl+T или Ctrl+перетаскивание) — слой останется на месте', on?1400:3200); }
 /* №151 mask actions in the layer menus, like Photoshop's right click on a mask: apply, blur, delete */
 function maskItems(B, L){ const px=!isGroup(L) && L.kind!=='adj';
   if (px) B('Применить маску','',()=>removeMask(true));
   else if (isGroup(L)) B('Применить маску','на слои внутри',groupMaskDown); // №242
   B('Размытие маски…','',maskBlurOpen);
+  B(maskLinked(L)?'Расцепить маску и слой':'Сцепить маску со слоем','',()=>maskLinkToggle(L)); // №262
   B('Удалить маску','',()=>removeMask(false),'dg'); }
 /* «⋯» under the layer list (№83): the rarely used layer actions, so the list itself gets more height */
 function layerMore(x, y){
@@ -403,7 +427,7 @@ function cloneItem(s, name){
   else if (s.kind==='adj'){ L=newAdj(adjType(s), nm); L.adj=JSON.parse(JSON.stringify(s.adj)); }
   else { L=newLayer(nm); L.ctx.drawImage(s.canvas,0,0); if (s.smart) L.smart=s.smart; } // a smart source is never changed in place, so copies share it
   Object.assign(L, {visible:s.visible, opacity:s.opacity, blend:s.blend}); if (!isGroup(s)) L.clip=!!s.clip;
-  if (s.mask){ L.mask=newMask(L); L.mask.ctx.clearRect(0,0,doc.w,doc.h); L.mask.ctx.drawImage(s.mask.canvas,0,0); L.mask.enabled=s.mask.enabled; }
+  if (s.mask){ L.mask=newMask(L); L.mask.ctx.clearRect(0,0,doc.w,doc.h); L.mask.ctx.drawImage(s.mask.canvas,0,0); L.mask.enabled=s.mask.enabled; if (s.mask.linked===false) L.mask.linked=false; }
   return L;
 }
 function dupGroup(){
@@ -425,7 +449,7 @@ function mergeGroup(){
   const G=AL(), s=blockStart(G), e=doc.layers.indexOf(G), L=newLayer(G.name);
   composeTree(L.ctx, leafFull, {P:G});
   L.opacity=G.opacity; L.blend=G.blend==='pass'?'source-over':G.blend; L.visible=G.visible;
-  if (G.mask){ L.mask=newMask(L); L.mask.ctx.clearRect(0,0,doc.w,doc.h); L.mask.ctx.drawImage(G.mask.canvas,0,0); L.mask.enabled=G.mask.enabled; }
+  if (G.mask){ L.mask=newMask(L); L.mask.ctx.clearRect(0,0,doc.w,doc.h); L.mask.ctx.drawImage(G.mask.canvas,0,0); L.mask.enabled=G.mask.enabled; if (G.mask.linked===false) L.mask.linked=false; }
   structEdit(()=>{ L.parent=G.parent; doc.layers.splice(s,e-s+1,L); doc.active=s; }, 'Группа слита в один слой');
 }
 function dupLayer(){
@@ -596,7 +620,8 @@ function layersChanged(){ structVer++; try{ maskColorSync(); }catch(e){} try{ if
         const nm=document.createElement('div'); nm.style.minWidth='0'; let mcg=null;
         if (L.mask){ mcg=thumbFor(L,true); mcg.classList.toggle('sel', i===doc.active && doc.editMask); mcg.style.opacity=L.mask.enabled?1:.4;
           mcg.onclick=e=>{ e.stopPropagation(); doc.active=doc.layers.indexOf(L); doc.editMask=true; layersChanged(); toast('Рисуешь по маске группы: чёрный скрывает, белый и ластик возвращают',2600); };
-          mcg.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); if (e.pointerType==='touch' || panelBusy()) return; pickClear(); doc.active=doc.layers.indexOf(L); doc.editMask=true; layersChanged(); openMaskMenu(e.clientX, e.clientY); }); }
+          mcg.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); if (e.pointerType==='touch' || panelBusy()) return; pickClear(); doc.active=doc.layers.indexOf(L); doc.editMask=true; layersChanged(); openMaskMenu(e.clientX, e.clientY); });
+          mcg=maskWrap(L, mcg); }
         else nm.style.gridColumn='span 2';
         nm.innerHTML='<div class="nm"></div><div class="meta"></div>';
         nm.firstChild.textContent=L.name; nm.lastChild.textContent=n+' сл. · '+Math.round(L.opacity*100)+'% · '+(L.blend==='pass'?'Сквозной':(BLENDS.find(b=>b[0]===L.blend)||BLENDS[0])[1]);
@@ -610,7 +635,7 @@ function layersChanged(){ structVer++; try{ maskColorSync(); }catch(e){} try{ if
       if (L.mask){ const mc=thumbFor(L,true); mc.classList.toggle('sel', i===doc.active && doc.editMask); mc.style.opacity=L.mask.enabled?1:.4;
         mc.onclick=e=>{ e.stopPropagation(); if (e.ctrlKey||e.metaKey){ selFromLayer(L,true, e.shiftKey?'add':e.altKey?'sub':'new'); return; } if (e.shiftKey){ setProp(L.mask,'enabled',!L.mask.enabled); layersChanged(); requestRender(); return; } doc.active=doc.layers.indexOf(L); doc.editMask=true; layersChanged(); toast('Рисуешь по маске: чёрный скрывает, белый и ластик возвращают',2600); };
         mc.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); if (e.pointerType==='touch' || panelBusy()) return; pickClear(); doc.active=doc.layers.indexOf(L); doc.editMask=true; layersChanged(); openMaskMenu(e.clientX, e.clientY); }); // №151 like Photoshop: right click on the mask
-        row.append(mc); }
+        row.append(maskWrap(L, mc)); }
       const nm=document.createElement('div'); nm.style.minWidth='0'; if (!L.mask) nm.style.gridColumn='span 2';
       nm.innerHTML='<div class="nm"></div><div class="meta"></div>';
       nm.firstChild.textContent=L.name; nm.lastChild.textContent= L.kind==='adj' ? ADJ_NAMES[adjType(L)]+' · '+Math.round(L.opacity*100)+'%'+(L.clip?' · на слой ниже':'') : (L.smart?'Смарт · ':'')+Math.round(L.opacity*100)+'% · '+(BLENDS.find(b=>b[0]===L.blend)||BLENDS[0])[1];
@@ -753,6 +778,7 @@ function openMaskMenu(x, y, anchor){ // №152: a compact menu at the mask (was 
   B('Размытие маски…','',maskBlurOpen);
   B('Инвертировать', IS_DESK?'Ctrl+I':'', ()=>invertMask());
   B(L.mask.enabled?'Выключить маску':'Включить маску', IS_DESK?'Shift+клик':'', ()=>{ setProp(L.mask,'enabled',!L.mask.enabled); layersChanged(); requestRender(); });
+  B(maskLinked(L)?'Расцепить маску и слой':'Сцепить маску со слоем', 'цепочка', ()=>maskLinkToggle(L)); // №262
   B('Удалить маску','',()=>removeMask(false),'dg');
   closePops('lyCtx'); m.hidden=false; const r=m.getBoundingClientRect();
   if (anchor){ const a=anchor.getBoundingClientRect(); x=a.left+a.width/2-r.width/2; y=a.top-r.height-6; if (y<8) y=a.bottom+6; }
