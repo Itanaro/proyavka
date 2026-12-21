@@ -341,6 +341,24 @@ const steps = [
       for (const [k, v] of Object.entries(r)) check(v, 'перетаскивание: не так — ' + k);
   }},
 
+  { name: '№263 Несколько файлов на картинку — все слоями по очереди (Enter — следующий, Esc пропускает один)', run: async page => {
+      const r = await page.evaluate(async () => {
+        const mkf = async (name, col) => { const c = mk(120, 90), x = ctx2(c); x.fillStyle = col; x.fillRect(0, 0, 120, 90); const b = await new Promise(r => c.toBlob(r, 'image/png')); return new File([b], name + '.png', { type: 'image/png' }); };
+        const wait = async (f, ms = 4000) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await new Promise(r => setTimeout(r, 50)); return f(); };
+        const dt = new DataTransfer(); for (const [n, c] of [['раз', '#a33'], ['два', '#3a3'], ['три', '#33a']]) dt.items.add(await mkf(n, c));
+        const st = document.getElementById('stage').getBoundingClientRect(), home = doc, n0 = doc.layers.length, h0 = undoStack.length, out = {};
+        document.getElementById('stage').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: st.left + view.x + doc.w * view.s / 2, clientY: st.top + view.y + doc.h * view.s / 2, dataTransfer: dt }));
+        out.first = await wait(() => !!xf && AL().name === 'раз'); xfApply();
+        out.second = await wait(() => !!xf && AL().name === 'два'); xfCancel();   // Esc — only this one is skipped
+        out.third = await wait(() => !!xf && AL().name === 'три'); xfApply();
+        await new Promise(r => setTimeout(r, 200));
+        const names = doc.layers.map(L => L.name);
+        out.layers = doc === home && doc.layers.length === n0 + 2 && names.includes('раз') && names.includes('три') && !names.includes('два') && !xf;
+        while (undoStack.length > h0) undo(); out.undone = doc.layers.length === n0;
+        return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'несколько файлов: не так — ' + k);
+  }},
+
   { name: 'Помещённая картинка: кнопки панели трансформа — на ней, Марионетка — на ней', run: async page => {
       const r = await page.evaluate(async () => {
         const n0 = doc.layers.length, base = doc.layers[doc.active];

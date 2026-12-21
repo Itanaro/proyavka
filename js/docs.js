@@ -372,8 +372,17 @@ function psdMask(cm, owner){
   mx.clearRect(cm.left||0,cm.top||0,mc.width,mc.height); mx.drawImage(tmp,cm.left||0,cm.top||0);
   m.enabled=!cm.disabled; return m;
 }
-$('#fPlace').addEventListener('change', e=>{ const f=e.target.files[0]; e.target.value=''; if(f) placeFile(f); });
-async function placeFile(f){
+$('#fPlace').addEventListener('change', e=>{ const fs=[...e.target.files]; e.target.value=''; if(fs.length) placeFiles(fs); });
+/* №263 several pictures dropped / picked at once — placed one after another, like Photoshop: each comes with its frame,
+   Enter (or a tap / ✓) puts it and brings the next one; Esc skips only that one. Before, only the first file arrived. */
+function placeFiles(fs){
+  const q=fs.filter(f=>PLACEABLE.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i.test(f.name)); if (!q.length) return;
+  const n=q.length, D=doc; let i=0;
+  const next=()=>{ if (i>=n || !doc || doc!==D) return; const f=q[i++]; // switched to another tab — the rest is not placed there
+    if (n>1) toast('Помещаю '+i+' из '+n+': '+f.name+(i<n?' · Enter — дальше следующий':''), 2600);
+    placeFile(f, i<n ? next : null); };
+  next(); }
+async function placeFile(f, then){
   if (!doc) return;
   if (!settle()) return;
   try{
@@ -383,10 +392,10 @@ async function placeFile(f){
     const scale=Math.min(1, doc.w*0.8/c.width, doc.h*0.8/c.height);
     const prev=S.tool==='transform'?'brush':S.tool;
     const cap=smartCap(c); // №109: a placed picture is a smart object (like Photoshop)
-    beginTransform({ float:cap.src, x:(doc.w-cap.src.width)/2, y:(doc.h-cap.src.height)/2, scale:scale*cap.k, smart:true, prevTool:prev,
+    beginTransform({ float:cap.src, x:(doc.w-cap.src.width)/2, y:(doc.h-cap.src.height)/2, scale:scale*cap.k, smart:true, prevTool:prev, then,
       onCancel:()=>{ doc.layers.splice(doc.layers.indexOf(L),1); doc.active=prevA; layersChanged(); } });
     if (xf) xf.placedEntry={ undo(){ doc.layers.splice(doc.layers.indexOf(L),1); doc.active=prevA; }, redo(){ doc.layers.splice(idx,0,L); doc.active=idx; }, bytes:doc.w*doc.h*4 };
-  }catch(err){ toast('Картинка не открылась'); }
+  }catch(err){ toast('Картинка не открылась: '+f.name); if (then) setTimeout(then,0); }
 }
 /* drag & drop (Split View with Photos/Files) and paste */
 /* №258 like Photoshop: a picture dropped ON the open picture is placed as a layer; dropped anywhere else (the grey
@@ -407,7 +416,7 @@ $('#stage').addEventListener('dragover', e=>{ e.preventDefault(); e.stopPropagat
 $('#stage').addEventListener('dragleave', e=>{ if (!$('#stage').contains(e.relatedTarget)) document.body.classList.remove('dropOpen','dropPlace'); });
 $('#stage').addEventListener('drop', async e=>{ e.preventDefault(); e.stopPropagation(); document.body.classList.remove('dropOpen','dropPlace');
   const m=dropDecide(e); const fs=await dropFiles(e); if (!fs.length) return;
-  if (m==='place' && !fs.some(f=>/\.psd$/i.test(f.name))){ const f=fs.find(f=>PLACEABLE.test(f.type)); if (f){ placeFile(f); return; } }
+  if (m==='place' && !fs.some(f=>/\.psd$/i.test(f.name))){ if (fs.some(f=>PLACEABLE.test(f.type))){ placeFiles(fs); return; } }
   const ok=fs.filter(isOpenable); if (ok.length) openFilesAsDocs(ok); else toast('Открываются PSD, PNG, JPG и другие картинки'); });
 // the rest of the window (panels, top bar, rulers…): files dropped there open as documents; spots with their own drop
 // (tab strip, references, home screen) stop the event first. Also keeps Electron from navigating to a dropped file.

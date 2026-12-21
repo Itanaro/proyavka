@@ -29,7 +29,7 @@ function beginTransform(opts={}){
   }
   const maskParts = (!opts.float && !fromSel && maskLinked(L)) ? new Map([[L, maskPatch(L,r)]]) : null;
   xf = { layer:L, target, float, fromSel, selMask, orig:r, placed:!!opts.float, smart:!!opts.smart, onCancel:opts.onCancel, maskParts,
-         cx:r.x+r.w/2, cy:r.y+r.h/2, sx:opts.scale||1, sy:opts.scale||1, rot:0, drag:null, prevTool:opts.prevTool };
+         cx:r.x+r.w/2, cy:r.y+r.h/2, sx:opts.scale||1, sy:opts.scale||1, rot:0, drag:null, prevTool:opts.prevTool, then:opts.then };
   xfShow(opts); requestRender();
 }
 /* №262 the mask alone (unlinked, or an adjustment layer's): the frame goes round what is painted on the mask (or the selection);
@@ -184,6 +184,7 @@ function xfApply(){
   }
   updateSelBar(); if (t.quick) updateCursor(); else setTool(t.prevTool||'brush'); markDirty(); requestRender();
   if (typeof lift!=='undefined' && lift && t.layer===lift.OL) objOpen();
+  if (t.then) setTimeout(t.then,0); // №263: the next of several placed pictures
 }
 // №129 iPad: after moving a layer with a finger, a quick tap on the picture = Enter + ⌘D (apply, then drop the selection)
 function xfTapDone(){ if (!xf) return; xfApply(); if (xf) return;
@@ -194,6 +195,7 @@ function xfCancel(){
   if (t.onCancel) t.onCancel();
   updateSelBar(); if (t.quick) updateCursor(); else setTool(t.prevTool||'brush'); requestRender();
   if (typeof lift!=='undefined' && lift && t.layer===lift.OL) objOpen();
+  if (t.then) setTimeout(t.then,0); // №263: Esc skips one picture, the rest still come
 }
 
 /* ============ layers ops ============ */
