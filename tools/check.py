@@ -72,6 +72,12 @@ if N and (not sv or int(sv.group(1)) != N):
 if len(state) > 30000:
     notes.append(f'docs/STATE.md разросся ({len(state)} знаков) — python3 tools/trim_state.py')
 
+# 4б. каждый файл темы есть в таблице docs/MAP.md, и наоборот
+in_map = set(re.findall(r'docs/areas/[\w-]+\.md', read('docs/MAP.md')))
+on_disk = {p.replace(os.sep, '/') for p in glob.glob('docs/areas/*.md')}
+for p in sorted(in_map ^ on_disk):
+    problems.append(f'{p}: ' + ('нет в таблице тем docs/MAP.md' if p in on_disk else 'есть в docs/MAP.md, а файла нет'))
+
 # 5. журнал: последняя запись = текущий номер
 logs = sorted(glob.glob('docs/log/*.md'))
 last_entry = None
