@@ -69,6 +69,9 @@ sv = re.search(r'Версия: №(\d+)', state)
 if N and (not sv or int(sv.group(1)) != N):
     problems.append(f'docs/STATE.md не обновлён: там «Версия: №{sv.group(1) if sv else "?"}», а в программе №{N}')
 
+if len(state) > 30000:
+    notes.append(f'docs/STATE.md разросся ({len(state)} знаков) — python3 tools/trim_state.py')
+
 # 5. журнал: последняя запись = текущий номер
 logs = sorted(glob.glob('docs/log/*.md'))
 last_entry = None

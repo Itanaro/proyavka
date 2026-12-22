@@ -5,6 +5,7 @@
 
 1. APP_VERSION в index.html  → 'ГГГГ-ММ-ДД · №110 что сделано коротко' (дата — сегодня по Москве)
 2. version.json              → то же самое
+0. старые пункты docs/STATE.md → docs/STATE-ARCHIVE.md и docs/CHECK.md (tools/trim_state.py)
 3. метки ?v=… у js/*.js и css/*.css в index.html (tools/assets.py)
 Перед этим проверяет, что в docs/log/ есть «## №110», в шапке docs/STATE.md — «№110»,
 в docs/HISTORY.md — строка «- №110». Если чего-то нет — ничего не меняет и говорит, что дописать.
@@ -57,7 +58,8 @@ else:
     print(tail[-1] if tail else 'зелёный', '\n')
 
 # №217: метки файлов кода (js/*.js?v=…, css/*.css?v=…) — по содержимому, чтобы айпад взял новые файлы, а не кэш
-sys.path.insert(0, os.path.join(ROOT, 'tools')); import assets
+sys.path.insert(0, os.path.join(ROOT, 'tools')); import assets, trim_state
+print('STATE.md:', trim_state.trim())
 print('метки файлов кода:', assets.stamp())
 html = open('index.html', encoding='utf-8').read()
 
