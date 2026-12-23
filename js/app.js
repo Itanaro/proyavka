@@ -27,11 +27,13 @@ function aeTheme(){ try{
 }catch(e){} }
 $('#aeFrame') && $('#aeFrame').addEventListener('load', aeTheme);
 /* №206: the panel is a frame — while it has the focus (a click in it, its prompt field), keys go to the frame, not to the editor,
-   so F2 / Shift+F2 (SD-ретушь), F3 (резкость) and F4 (правка словами) did nothing. They are handed to the editor as they are. */
+   so F2 / Shift+F2 (SD-ретушь), F3 (резкость) and F4 (правка словами) did nothing. They are handed to the editor as they are.
+   №264: the same for saving — Ctrl+S / Ctrl+Shift+S / Ctrl+Alt+S / Ctrl+Alt+Shift+S, also from the prompt field. */
 function aeKeys(){ let d=null; try{ d=$('#aeFrame').contentDocument; }catch(e){} if (!d) return;
-  d.addEventListener('keydown', e=>{ const C=e.code||''; if (!/^F[234]$/.test(C) || e.ctrlKey || e.metaKey || e.altKey) return;
-    e.preventDefault(); e.stopPropagation();
-    document.dispatchEvent(new KeyboardEvent('keydown',{key:e.key, code:C, shiftKey:e.shiftKey, repeat:e.repeat, bubbles:true, cancelable:true})); }, true); }
+  d.addEventListener('keydown', e=>{ const C=e.code||'', mod=e.ctrlKey||e.metaKey, save=mod && C==='KeyS';
+    if (!save && (!/^F[234]$/.test(C) || mod || e.altKey)) return;
+    e.preventDefault(); e.stopPropagation(); if (save && e.repeat) return;
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:e.key, code:C, ctrlKey:e.ctrlKey, metaKey:e.metaKey, altKey:e.altKey, shiftKey:e.shiftKey, repeat:e.repeat, bubbles:true, cancelable:true})); }, true); }
 $('#aeFrame') && $('#aeFrame').addEventListener('load', aeKeys);
 function appearanceDialog(){
   const cur=themeNow(), pc=(lsGet('proyavka.paste')||'').toLowerCase(), isPreset=PASTES.some(p=>p[0]===pc);

@@ -1083,6 +1083,21 @@ const steps = [
       check(w, 'F4 из панели AI Edit не открыл «Правку словами»');
   }},
 
+  { name: 'Ctrl+S и Ctrl+Shift+S сохраняют документ, когда фокус в панели AI Edit (№264)', run: async page => {
+      await page.evaluate(() => new Promise(r => { const f = $('#aeFrame'); f.addEventListener('load', () => r(), { once: true }); f.srcdoc = '<body><textarea id="t"></textarea><button id="b">b</button></body>'; }));
+      await page.evaluate(() => { $('#aiedit').hidden = false; window.__sv = []; window.__old = { e: window.exportImg, s: window.saveAsDesk, h: doc.fileHandle, p: doc.pc }; doc.pc = null;
+        window.exportImg = async k => { window.__sv.push('again'); }; window.saveAsDesk = async again => { window.__sv.push(again ? 'again' : 'as'); }; });
+      const fr = page.frameLocator('#aeFrame');
+      await fr.locator('#t').focus(); await page.keyboard.type('ab'); await page.keyboard.press('Control+KeyS');
+      await fr.locator('#b').focus(); await page.keyboard.press('Control+KeyS');
+      const n = await page.evaluate(() => window.__sv.length);
+      await page.keyboard.press('Control+Shift+KeyS');
+      const r = await page.evaluate(() => { const o = window.__old, t = $('#aeFrame').contentDocument.getElementById('t').value, v = window.__sv.slice(), foc = document.activeElement === $('#aeFrame');
+        window.exportImg = o.e; window.saveAsDesk = o.s; doc.pc = o.p; $('#aiedit').hidden = true; $('#aeFrame').srcdoc = ''; return { t, v, foc, desk: IS_DESK && !!window.showSaveFilePicker }; });
+      check(n === 2, 'Ctrl+S из панели AI Edit сохранил ' + n + ' раз вместо 2'); check(r.v.length === 3 && (!r.desk || r.v[2] === 'as'), 'Ctrl+Shift+S из панели: ' + r.v.join(','));
+      check(r.t === 'ab' && r.foc, 'поле панели потеряло текст или фокус: ' + JSON.stringify(r));
+  }},
+
   { name: 'F2 ×2 против Shift+F2 1:1: размеры кусков, оба ложатся в рамку (заглушка моста)', run: async page => {
       await page.request.post(STUB + '/_reset');
       await page.evaluate(stub => { genCfg.sdUrl = stub + '/k/test'; BR.base = null; BR.at = Date.now(); doc.active = 0; layersChanged(); applySelPoly([[300, 400], [700, 400], [700, 900], [300, 900]]); window.__n0 = doc.layers.length; }, STUB);
