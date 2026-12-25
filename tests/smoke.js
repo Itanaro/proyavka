@@ -876,6 +876,24 @@ const steps = [
       check(r.p1[0][0] + r.p1[0][1] + r.p1[0][2] < r.p0[0][0] + r.p0[0][1] + r.p0[0][2] - 120 && dd(r.p1[1], r.p0[1]) <= 2, 'кожа в выделении не потемнела или задело вне выделения: ' + JSON.stringify([r.p0, r.p1]));
       check(r.back && dd(r.p2[0], r.p0[0]) <= 2, 'отмена не вернула как было: ' + JSON.stringify(r));
     } },
+  { name: '№265 Фильтр → Кожа Шрека (её скрипт «Кожа Фионы»): карта градиента по выделению, цвета скрипта, отмена', run: async page => {
+      const r = await page.evaluate(() => { deselect(); const n0 = doc.layers.length, a0 = doc.active;
+        const L = newLayer('ogre-тест'), W = doc.w, H = doc.h, q = W / 8; doc.layers.push(L); doc.active = doc.layers.length - 1;
+        [0, 51, 94, 125, 153, 168, 184, 255].forEach((v, i) => { L.ctx.fillStyle = `rgb(${v},${v},${v})`; L.ctx.fillRect(Math.floor(i * q), 0, Math.ceil(q) + 1, H); }); layersChanged(); requestRender();
+        const pix = y => { const d = ctx2(flatten(1), { willReadFrequently: true }); return RC_OGRE.map((_, i) => Array.from(d.getImageData((i + .5) * q | 0, y | 0, 1, 1).data.slice(0, 3))); };
+        const o0 = pix(H * .25), u0 = pix(H * .75); document.querySelector('#filtmenu [data-f=ogre]').click(); const noSel = doc.layers.length === n0 + 1;
+        const m = mk(W, H), x = ctx2(m); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H / 2); sel = { mask: m, polys: [], inverted: false, box: { x: 0, y: 0, w: W, h: H / 2 } };
+        document.querySelector('#filtmenu [data-f=ogre]').click(); const A = AL(), out = { noSel, name: A.name, type: isAdj(A) && adjType(A), mask: !!A.mask, sel: !!sel, o1: pix(H * .25), u0, u1: pix(H * .75), o0 };
+        out.want = RC_OGRE.map(([, h]) => [0, 2, 4].map(k => parseInt(h.substr(k, 2), 16)));
+        undo(); undo(); out.back = doc.layers.length === n0 + 1 && !doc.layers.includes(A); out.o2 = pix(H * .25);
+        doc.layers.splice(doc.layers.indexOf(L), 1); doc.active = Math.min(a0, doc.layers.length - 1); deselect(true); layersChanged(); requestRender(); return out; });
+      const far = (a, b) => Math.max(...a.map((p, i) => Math.max(...p.map((v, k) => Math.abs(v - b[i][k])))));
+      check(r.noSel, 'без выделения «Кожа Шрека» что-то сделала');
+      check(r.name === 'Кожа Шрека' && r.type === 'gmap' && r.mask && !r.sel, 'слой не тот: ' + JSON.stringify([r.name, r.type, r.mask, r.sel]));
+      check(far(r.o1, r.want) <= 4, 'цвета не как в скрипте: ' + JSON.stringify([r.o1, r.want]));
+      check(far(r.u1, r.u0) <= 1, 'задело вне выделения: ' + JSON.stringify([r.u0, r.u1]));
+      check(r.back && far(r.o2, r.o0) <= 1, 'отмена не вернула как было');
+    } },
   { name: '№242 Применить маску на группе: маска уходит на слои внутри, картинка та же, отмена', run: async page => {
       const r = await page.evaluate(() => { deselect(); const n0 = doc.layers.length;
         const L = newLayer('gm-тест'); L.ctx.fillStyle = '#d8a888'; L.ctx.fillRect(0, 0, doc.w, doc.h); doc.layers.push(L); doc.active = doc.layers.length - 1; layersChanged(); requestRender();

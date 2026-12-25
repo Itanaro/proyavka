@@ -15,6 +15,7 @@
   `adjComposite`, `clipBase`, `adjForPsd`. №213 окно кривых — `curvesBuild`, `curveEditor`, `curvesKey`, закрытие кликом мимо — сразу под ними. №214 общий низ окон коррекций — `adjFoot`, вкладки — `adjTabs`.
 - `harmonization` — Oklab-статистики, `compositeBelow`.
 - №222→№242 `js/recolor.js` — «Фильтр → Тёмная кожа» (`afroApply`, рецепт её ФШ-скрипта `RC_AFRO`: группа по выделению, Кривые + Цветовой баланс); `maskGrayToAlpha` — серая маска → прозрачность (для «Правки словами»). Окно «Перекрасить героиню» (№222–241) убрано.
+- №265 там же `ogreApply` / `RC_OGRE` — «Фильтр → Кожа Шрека»: один слой «Карта градиента» с маской по выделению, цвета её ФШ-скрипта «Кожа Фионы» (без неё не менять).
 - Меню «Фильтр» в верхней панели — `#bFilt`, `#filtmenu` (рядом с обработчиком `#bImg`) (№155).
 - Копирайт на арт — `cpCfg` / `cpDraw` / `cpApply` / `cpOpen` сразу после обработчиков `#filtmenu`; настройки `proyavka.copy`, PNG `proyavka.copy.png`, слой помечен `L.copyright` (№156). Шрифты — `CP_WEB` (файлы `vendor/fonts/cp/`), `cpFontStr` / `cpFontReady`, свои — IndexedDB `proyavka-cpfonts` (`cpOwn*`) (№157).
 

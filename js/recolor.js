@@ -1,4 +1,4 @@
-/* Проявка · js/recolor.js — «Фильтр → Тёмная кожа» (№241–242): её фотошопный скрипт «Кожа VEAS» (Кожа_афро.jsx) по выделению.
+/* Проявка · js/recolor.js — «Фильтр → Тёмная кожа» (№241–242): её фотошопный скрипт «Кожа VEAS» (Кожа_афро.jsx) по выделению; ниже — «Кожа Шрека» (№265).
    Файлы грузятся по порядку (index.html), общие переменные и функции — глобальные.
    №222–240 здесь было окно «Перекрасить героиню» (нейросеть разметки, типы 1…4) — 13.12 по её слову убрано: на её кадрах
    автомаска и типы работали плохо, рабочий путь — скрипт по её выделению. */
@@ -19,6 +19,16 @@ function afroApply(){
   pushHist({undo(){ structLoad(b); layersChanged(); requestRender(); }, redo(){ structLoad(a); layersChanged(); requestRender(); }, bytes: doc.w*doc.h*4});
   deselect(); thumbSoon(G); layersChanged(); requestRender(); markDirty();
   toast('Готово: группа «Тёмная кожа». Силу — непрозрачностью группы, край — кистью по её маске',3600); }
+
+/* №265 «Кожа Шрека»: her Photoshop script (Кожа_Фионы) — one Gradient Map layer, the selection is its mask; colours and places are the script's own, don't change without her */
+const RC_OGRE=[[0,'17120a'],[20,'3c3320'],[37,'745e34'],[49,'987a3f'],[60,'b99851'],[66,'c7a75e'],[72,'d3b66c'],[100,'fff3d2']];
+function ogreApply(){
+  if (!doc) return; if (!sel){ toast('Сначала выдели кожу (или Ctrl+клик по её маске) — как для скрипта в Фотошопе',4000); return; }
+  if (typeof settle==='function' && !settle()) return;
+  const L=newAdj('gmap','Кожа Шрека'); L.adj.name='Кожа Шрека';
+  L.adj.colorStops=RC_OGRE.map(([pos,h])=>({location:pos/100, midpoint:0.5, color:hexCol('#'+h)}));
+  L.mask=newMask(L,true); insertLayer(L, doc.active+1); deselect(); thumbSoon(L); markDirty();
+  toast('Готово: слой «Кожа Шрека». Силу — непрозрачностью слоя (обычно 70–100 %) или режимом «Цветность»',3800); }
 
 /* a grey mask (white = shown) → Проявка's mask (white × alpha); used by «Правка словами» (js/ai.js) */
 function maskGrayToAlpha(m){ const c=m.canvas, W=c.width, H=c.height, x=m.ctx, d=x.getImageData(0,0,W,H), p=d.data;
