@@ -756,6 +756,9 @@ function marchingSegs(a, W, H, thr, sx, sy){ // outline of mask a (W×H, 0..255)
 }
 /* «Удалить фон с мягким краем» (like Photoshop's Remove Background): a soft mask on the active layer.
    On the PC — BiRefNet_HR matting (true semi-transparency of hair and sheer fabric); without the PC — ISNet here. */
+function pcModelNote(status, ready){ // what the PC does with the model now: it downloads once, later it only goes from disk or memory to the video card
+  return status==='ready' ? ready : status==='no-weights' ? 'Скачиваю модель выделения на компьютер (~420 МБ, один раз)…' : 'Загружаю модель выделения в видеокарту…';
+}
 async function matteOf(src, kind){ // src canvas → {a8, W, H} soft alpha at (up to) 2560 px
   const k=Math.min(1, 2560/Math.max(src.width,src.height)), W=Math.max(1,Math.round(src.width*k)), H=Math.max(1,Math.round(src.height*k));
   const c=mk(W,H), x=ctx2(c,{willReadFrequently:true}); x.fillStyle='#fff'; x.fillRect(0,0,W,H); x.imageSmoothingQuality='high'; x.drawImage(src,0,0,W,H);
@@ -764,11 +767,11 @@ async function matteOf(src, kind){ // src canvas → {a8, W, H} soft alpha at (u
     if (kind==='matting' && (!PC.caps.matting || PC.caps.matting.status==='downloading' || PC.caps.matting.status==='error')) use='general';
     const ok=st && (PC.caps[use]||{}).status!=='error' && (PC.caps[use]||{}).status!=='downloading';
     if (ok){ try{
-      busy(true, (PC.caps[use]||{}).status==='ready' ? 'Отделяю фон на компьютере…' : 'Запускаю модель на компьютере (первый раз ~20 с)…'); await nextFrame();
+      busy(true, pcModelNote((PC.caps[use]||{}).status, 'Отделяю фон на компьютере…')); await nextFrame();
       const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.95)); const ctl=new AbortController(), T=setTimeout(()=>ctl.abort(),240000); let r;
       try{ r=await fetch(sdBase()+'/proyavka/subject?kind='+use,{method:'POST', headers:{'Content-Type':'image/jpeg'}, body:blob, signal:ctl.signal}); } finally{ clearTimeout(T); }
       if (!r.ok){ let e='ошибка'; try{ e=(await r.json()).error; }catch(_){ } throw new Error(e); }
-      if (PC.caps && PC.caps[use]) PC.caps[use].status='ready'; // loaded now — no «first time ~20 s» on the next run
+      if (PC.caps && PC.caps[use]) PC.caps[use].status='ready'; // loaded now — the next run shows no «loading»
       const bm=await createImageBitmap(await r.blob()); const m=mk(W,H), mx=ctx2(m,{willReadFrequently:true}); mx.drawImage(bm,0,0,W,H); bm.close&&bm.close();
       const d=mx.getImageData(0,0,W,H).data, a8=new Uint8Array(W*H); for (let i=0,j=0;i<a8.length;i++,j+=4) a8[i]=d[j];
       return {a8, W, H, by: use==='matting' ? 'BiRefNet matting' : 'BiRefNet'}; }
@@ -830,7 +833,7 @@ async function pcSubject(){ // true — done on the PC; false — use the iPad m
   const st=PC.caps && PC.caps.subject; if (!st || st.status==='error') return false;
   if (st.status==='downloading'){ toast('Точная модель выделения ещё скачивается на компьютер ('+(st.note||'')+') — пока выделяю обычной',3200); return false; }
   const k=Math.min(1, 2560/Math.max(doc.w,doc.h)), W=Math.max(1,Math.round(doc.w*k)), H=Math.max(1,Math.round(doc.h*k));
-  busy(true, st.status==='ready' ? 'Ищу главный объект на компьютере…' : 'Запускаю точную модель выделения на компьютере (первый раз ~20 с)…'); await nextFrame();
+  busy(true, pcModelNote(st.status, 'Ищу главный объект на компьютере…')); await nextFrame();
   const img=subjectComposite(W,H), blob=await new Promise(r=>img.toBlob(r,'image/jpeg',0.95));
   const ctl=new AbortController(), T=setTimeout(()=>ctl.abort(), 240000); let r;
   try{ r=await fetch(sdBase()+'/proyavka/subject',{method:'POST', headers:{'Content-Type':'image/jpeg'}, body:blob, signal:ctl.signal}); } finally{ clearTimeout(T); }

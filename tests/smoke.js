@@ -876,6 +876,9 @@ const steps = [
       check(r.p1[0][0] + r.p1[0][1] + r.p1[0][2] < r.p0[0][0] + r.p0[0][1] + r.p0[0][2] - 120 && dd(r.p1[1], r.p0[1]) <= 2, 'кожа в выделении не потемнела или задело вне выделения: ' + JSON.stringify([r.p0, r.p1]));
       check(r.back && dd(r.p2[0], r.p0[0]) <= 2, 'отмена не вернула как было: ' + JSON.stringify(r));
     } },
+  { name: '№266 Модель выделения: надпись по состоянию — скачивается один раз, иначе только загрузка в видеокарту', run: async page => {
+      const r = await page.evaluate(() => ['ready', 'no-weights', 'not-loaded', 'in-ram'].map(s => pcModelNote(s, 'Ищу…')));
+      if (r[0] !== 'Ищу…' || !/один раз/.test(r[1]) || r[2] !== r[3] || !/видеокарту/.test(r[2]) || /первый раз/.test(r.join())) throw new Error(JSON.stringify(r)); } },
   { name: '№265 Фильтр → Кожа Шрека (её скрипт «Кожа Фионы»): карта градиента по выделению, цвета скрипта, отмена', run: async page => {
       const r = await page.evaluate(() => { deselect(); const n0 = doc.layers.length, a0 = doc.active;
         const L = newLayer('ogre-тест'), W = doc.w, H = doc.h, q = W / 8; doc.layers.push(L); doc.active = doc.layers.length - 1;

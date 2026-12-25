@@ -52,9 +52,17 @@ def download_all(models_dir, log=print):
 
 
 def _load(models_dir, log=print, kind='general'):
-    global _dev
-    if kind in _models: return _models[kind]
+    global _dev; t0 = time.time()   # the first run also imports torch — count it in
     import torch
+    if kind in _models:
+        m = _models[kind]
+        if STATE[kind]['status'] == 'in-ram':   # 25.12: it waited in ordinary memory → back to the video card, no disk
+            try: m.to(_dev)
+            except Exception:   # card is full: whatever got there goes back, the model stays in ordinary memory
+                m.to('cpu'); torch.cuda.empty_cache(); raise
+            S = STATE[kind]; S.update(status='ready', note='GPU')
+            log(time.strftime('%H:%M:%S'), f'модель выделения {kind} вернулась в видеокарту из оперативки · {time.time() - t0:.1f} с')
+        return m
     f = _path(models_dir, kind); S = STATE[kind]
     if not os.path.exists(f):
         if not download(models_dir, log, kind): raise RuntimeError(S['note'] or 'нет весов модели')
@@ -83,22 +91,28 @@ def _load(models_dir, log=print, kind='general'):
     _dev = 'cuda' if torch.cuda.is_available() else 'cpu'
     m.eval().to(_dev); _models[kind] = m
     S.update(status='ready', note='GPU' if _dev == 'cuda' else 'CPU')
-    log('Модель', kind, 'готова ·', S['note'])
+    log(time.strftime('%H:%M:%S'), 'Модель', kind, 'готова ·', S['note'], f'· загрузка с диска {time.time() - t0:.1f} с')
     return m
 
 
 _last = {}
 def unload_idle(max_idle, log=print):
-    """03.12: a model nobody used for max_idle seconds leaves the video card (Stable and Проявка share it)."""
-    if not _models: return
+    """03.12: a model nobody used for max_idle seconds leaves the video card (Stable and Проявка share it).
+    25.12: it waits in ordinary memory (~0.4 GB) instead of being thrown away, so the next run does not read the disk.
+    Only the last used variant is kept there; the other one is dropped as before."""
+    if not _models or _dev != 'cuda': return
     now = time.time()
     with _lock:
-        for k in [k for k in list(_models) if now - _last.get(k, now) > max_idle]:
-            del _models[k]; STATE[k].update(status='not-loaded', note='')
-            try:
-                import torch; torch.cuda.empty_cache()
-            except Exception: pass
-            log(time.strftime('%H:%M:%S'), 'модель выделения', k, 'выгружена — простаивала')
+        for k in list(_models):
+            if STATE[k]['status'] != 'ready' or now - _last.get(k, now) <= max_idle: continue
+            import torch
+            keep = k == max(_models, key=lambda n: _last.get(n, 0))
+            if keep: _models[k].to('cpu'); STATE[k].update(status='in-ram', note='')
+            else: del _models[k]; STATE[k].update(status='not-loaded', note='')
+            torch.cuda.empty_cache()
+            log(time.strftime('%H:%M:%S'), 'модель выделения', k, 'простаивала — ' + ('ушла из видеокарты в оперативку' if keep else 'выгружена'))
+        for k in [k for k in _models if STATE[k]['status'] == 'in-ram' and k != max(_models, key=lambda n: _last.get(n, 0))]:
+            del _models[k]; STATE[k].update(status='not-loaded', note='')   # a newer variant is in use — one copy in memory is enough
 
 
 def run(models_dir, img_bytes, size=None, log=print, kind='general'):
