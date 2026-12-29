@@ -2560,6 +2560,57 @@ const steps = [
       check(r.relinkedByUndo, 'Ctrl+Z не вернул цепочку');
   }},
 
+  { name: '№267: слой перетаскивается на вкладку другого кадра — коррекция с настройками и маской; удержание открывает вкладку, дальше место в списке; кадр другого размера; группа и смарт', run: async page => {
+      const ipad = await page.evaluate(() => !IS_DESK), cdp = ipad ? await page.context().newCDPSession(page) : null;
+      const P = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] });
+      const drag = async (path, hold) => { // real mouse / real touch; hold — how long to stay on the first stop
+        const [a, ...rest] = path;
+        if (ipad){ await P('touchStart', a); await page.waitForTimeout(420); } else { await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(a[0] - 8, a[1]); }
+        let from = a, k = 0;
+        for (const b of rest){ const to = typeof b === 'function' ? await b() : b;
+          for (let i = 1; i <= 8; i++){ const p = [from[0] + (to[0] - from[0]) * i / 8, from[1] + (to[1] - from[1]) * i / 8]; if (ipad) await P('touchMove', p); else await page.mouse.move(...p); }
+          from = to; if (k++ === 0 && hold) await page.waitForTimeout(hold); }
+        if (ipad) await P('touchEnd'); else await page.mouse.up(); await page.waitForTimeout(500); };
+      const mid = sel => page.evaluate(q => { const el = new Function('return ' + q)(), r = el.getBoundingClientRect(); return [r.left + Math.min(60, r.width / 2), r.top + r.height / 2]; }, sel);
+      const rowOf = name => mid(`[...document.querySelectorAll('#lyList .ly')].find(r => doc.layers[+r.dataset.idx].name === ${JSON.stringify(name)}).querySelector('.nm')`);
+      const tabOf = name => mid(`[...document.querySelectorAll('#tabs .tab')].find(b => b._tab.doc && b._tab.doc.name === ${JSON.stringify(name)})`);
+      const go = name => page.evaluate(async n => { await tabSwitch(TABS.list.find(t => t.doc && t.doc.name === n)); return doc.name; }, name);
+      const home = await page.evaluate(() => { deselect(); window.__lyWas = $('#layers').hidden; $('#layers').hidden = false; window.__home = doc.id; doc.pristine = false; return doc.name; });
+      await page.evaluate(() => { // A — source, B — same size, C — another size
+        createDoc(400, 500, 'КадрB'); doc.pristine = false; createDoc(600, 700, 'КадрC'); doc.pristine = false; createDoc(400, 500, 'КадрA'); doc.pristine = false;
+        const L = newAdj('curves', 'Мои кривые'); L.adj.rgb = [{ input: 0, output: 40 }, { input: 255, output: 200 }]; L.opacity = 0.7; L.clip = true;
+        insertLayer(L, doc.active + 1); L.mask = newMask(L); L.mask.ctx.clearRect(50, 60, 100, 100); layersChanged(); });
+      // 1) straight onto the tab
+      await drag([await rowOf('Мои кривые'), await tabOf('КадрB')]);
+      const r1 = await page.evaluate(() => { const L = AL(), m = (x, y) => L.mask && L.mask.ctx.getImageData(x, y, 1, 1).data[3], src = TABS.list.find(t => t.doc && t.doc.name === 'КадрA').doc;
+        const o = { doc: doc.name, name: L.name, kind: L.kind, adj: JSON.stringify(L.adj) === JSON.stringify(src.layers[2].adj) && L.adj !== src.layers[2].adj, op: L.opacity, clip: !!L.clip, mask: [m(100, 100), m(10, 10)], n: doc.layers.length, srcN: src.layers.length, own: L.mask && L.mask.canvas !== src.layers[2].mask.canvas };
+        undo(); o.undone = doc.layers.length; redo(); o.redone = doc.layers.length; return o; });
+      check(r1.doc === 'КадрB' && r1.name === 'Мои кривые' && r1.kind === 'adj', 'коррекция не легла в другой кадр: ' + JSON.stringify(r1));
+      check(r1.adj && r1.op === 0.7 && r1.own && r1.mask[0] === 0 && r1.mask[1] === 255, 'настройки, непрозрачность или маска не те: ' + JSON.stringify(r1));
+      check(!r1.clip, 'обтравка без своей основы должна сняться');
+      check(r1.n === 3 && r1.srcN === 3 && r1.undone === 2 && r1.redone === 3, 'слоёв не столько или отмена не сработала: ' + JSON.stringify(r1));
+      // 2) hold over the tab: it opens, then a place in the list (under «Слой 1»); the frame is bigger — the mask goes to the centre
+      await go('КадрA');
+      await drag([await rowOf('Мои кривые'), await tabOf('КадрC'), async () => { const p = await rowOf('Слой 1'); return page.evaluate(([x]) => { const r = [...document.querySelectorAll('#lyList .ly')].find(r => doc.layers[+r.dataset.idx].name === 'Слой 1').getBoundingClientRect(); return [x, r.bottom - 5]; }, p); }], 1100);
+      const r2 = await page.evaluate(() => { const L = AL(), m = (x, y) => L.mask && L.mask.ctx.getImageData(x, y, 1, 1).data[3]; return { doc: doc.name, order: doc.layers.map(x => x.name).join('|'), mask: [m(200, 200), m(100, 110), m(5, 5), m(590, 690)], ghost: !!document.getElementById('lyGhost') || !!lyx || layerDragging }; });
+      check(r2.doc === 'КадрC' && r2.order === 'Фон|Мои кривые|Слой 1', 'удержание над вкладкой: не тот кадр или место: ' + JSON.stringify(r2));
+      check(r2.mask.join() === '0,255,255,255', 'кадр другого размера: маска не по центру или края не белые: ' + r2.mask);
+      check(!r2.ghost, 'перетаскивание не закончилось');
+      // 3) released back on its own tab / outside — nothing changes
+      await go('КадрA'); await drag([await rowOf('Мои кривые'), await tabOf('КадрA')]);
+      check(await page.evaluate(() => doc.name === 'КадрA' && doc.layers.length === 3), 'на свою же вкладку — ничего не должно меняться');
+      // 4) a group with a smart object, the source asleep
+      const r4 = await page.evaluate(async () => { const c = mk(80, 60), x = ctx2(c); x.fillStyle = '#c03010'; x.fillRect(0, 0, 80, 60);
+        doc.active = 1; doc.layers[1].smart = { src: c, M: [1, 0, 0, 1, 100, 100] }; smartRender(doc.layers[1]); makeGroup(); const G = AL(), src = doc, items = layerItems(G), t = TABS.cur;
+        await tabSwitch(TABS.list.find(t => t.doc && t.doc.name === 'КадрC')); const was = TSLEEP.on; TSLEEP.on = true; await tabSleep(t, true); const slept = docAsleep(src);
+        layersInsertFrom(src, items); const n = AL(), k = kidsOf(n)[0], px = [...k.ctx.getImageData(220, 220, 1, 1).data], osrc = src.layers.find(l => l.smart).smart.src; await tabSleep(t, true); TSLEEP.on = was;
+        const o = { slept, group: isGroup(n) && kidsOf(n).length === 1, px, own: k.smart.src !== osrc && k.smart.src.width === 80 && k.smart.M[4] === 200 }; return o; });
+      check(r4.slept && r4.group && r4.px[0] > 180 && r4.px[3] === 255 && r4.own, 'группа со смарт-объектом из спящего кадра: ' + JSON.stringify(r4));
+      await page.evaluate(async () => { for (const n of ['КадрA', 'КадрB', 'КадрC']){ const t = TABS.list.find(t => t.doc && t.doc.name === n); if (t) await tabClose(t); }
+        const t = TABS.list.find(t => t.id === __home); if (t && TABS.cur !== t) await tabSwitch(t); $('#layers').hidden = __lyWas; layersChanged(); });
+      check(await page.evaluate(() => doc.id === __home), 'не вернулись в «' + home + '»');
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });

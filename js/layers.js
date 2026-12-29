@@ -364,8 +364,82 @@ let dragJustEnded=false, layerDragging=false;
 function clearLayerDropMarks(){ document.querySelectorAll('#lyList .ly.dropa, #lyList .ly.dropb, #lyList .ly.dropi, #lyList .ly.lift').forEach(r=>r.classList.remove('dropa','dropb','dropi','lift')); }
 // while a layer is being dragged, stop the list from scrolling under the Pencil or finger
 $('#lyList').addEventListener('touchmove', e=>{ if (layerDragging) e.preventDefault(); }, {passive:false});
+function layerDropZone(y, row){ // the row under the pointer and where a drop there lands: above / into / below / end
+  const rows=[...document.querySelectorAll('#lyList .ly')]; rows.forEach(r=>{ if (r!==row) r.classList.remove('dropa','dropb','dropi'); });
+  let target=null, zone='above';
+  for (const r of rows){ if (r===row) continue; const b=r.getBoundingClientRect(); if (y>=b.top && y<=b.bottom){ target=r; const f=(y-b.top)/b.height;
+      zone = r.classList.contains('grp') ? (f<.3?'above':f>.7&&r.dataset.col==='1'?'below':'into') : (f<.5?'above':'below'); break; } }
+  if (!target && rows.length){ const last=rows[rows.length-1]; if (last!==row && y>last.getBoundingClientRect().bottom){ target=last; zone='end'; } }
+  return {target, zone}; }
+const layerDropMark=(r,zone)=>r.classList.add(zone==='above'?'dropa':zone==='into'?'dropi':'dropb');
+/* ============ №267 слой → другой кадр (вкладка) ============
+   Drag layer rows onto the tab of another open document, like Photoshop. Released on the tab — the copy lands there above the active layer.
+   Held over the tab ~0.5 s — the tab opens under the pointer and the drag goes on: release on the picture or at a place in the layer list.
+   Any kind of layer goes: corrections with their settings and mask, groups with their contents, smart objects, several picked layers.
+   The original stays where it was. The rows are rebuilt when the tab switches, so from there the tab strip holds the pointer (lyx). */
+let lyx=null; // {src, items, sw, pt} — a drag that has gone over to another document
+const LYX_HOVER=550;
+function tabAt(x,y){ const el=document.elementFromPoint(x,y), b=el&&el.closest&&el.closest('#tabs .tab'); return b&&b._tab||null; }
+function tabDropMark(t){ document.querySelectorAll('#tabs .tab').forEach(b=>b.classList.toggle('lyover', !!t && b._tab===t)); }
+function layerItems(L){ // what this drag takes, bottom → top; asked while the source document is current
+  const tops=(pickedMany() && picked().includes(L) ? pickTops() : [L]).slice().sort((a,b)=>doc.layers.indexOf(a)-doc.layers.indexOf(b));
+  return tops.map(X=>({X, clip:!!X.clip && tops.includes(clipBase(X))})); } // clipped without its base — comes unclipped, else it would stick to a stranger
+function layersInsertFrom(src, items, T, zone){ // copies of src's layers into the current document; T — a row's layer, none — above the active one
+  docWake(src); // №251: a background document may be asleep
+  const dx=Math.round((doc.w-src.w)/2), dy=Math.round((doc.h-src.h)/2), blk=[], tops=[], srcs=new Map();
+  try{ for (const {X,clip} of items){ const map=new Map();
+    for (const o of src.layers){ if (o!==X && !isDesc(o,X)) continue;
+      const c=cloneItem(o, o.name, {dx, dy, srcs}); if (o===X){ c.clip=clip; tops.push(c); } map.set(o,c); blk.push(c); }
+    for (const [o,c] of map) c.parent = o===X ? null : map.get(o.parent); }
+  }catch(e){ console.warn('layer to tab', e); toast('Не хватило памяти, чтобы перенести слой',3000); return false; }
+  structEdit(()=>{ let at, P;
+    if (!T){ const A=AL(); P=A.parent; at=doc.active+1; while (at<doc.layers.length && doc.layers[at].clip && doc.layers[at].parent===P) at++; } // not between a base and what is clipped to it
+    else if (zone==='end'){ at=0; P=null; }
+    else if (zone==='above'){ at=doc.layers.indexOf(T)+1; P=T.parent; }
+    else if (zone==='into' || (isGroup(T) && !T.collapsed)){ at=doc.layers.indexOf(T); P=T; T.collapsed=false; }
+    else { at=blockStart(T); P=T.parent; }
+    for (const c of tops) c.parent=P; doc.layers.splice(at,0,...blk); doc.active=at+blk.length-1; doc.editMask=false; doc.pick=null; });
+  const n=items.length; toast((n>1 ? n+' '+plurN(n,'слой','слоя','слоёв') : '«'+items[0].X.name+'»')+' → «'+(doc.name||'Без названия')+'»'+(dx||dy ? ' · кадры разного размера — по центру' : ''),2200);
+  return true; }
+async function layersToTab(src, items, t){ // dropped right on a tab: open it and put the layers there
+  if (TABS.cur!==t) await tabSwitch(t);
+  if (TABS.cur!==t || !doc || t.doc!==doc || doc===src) return false; // a panel held the switch (its own toast says so)
+  return layersInsertFrom(src, items); }
+function lyxStart(src, items, t, id, pt){
+  const g=document.createElement('div'); g.id='lyGhost'; g.textContent=items.length>1 ? 'Слоёв: '+items.length : items[0].X.name; document.body.append(g);
+  lyx={src, items, id, g, pt, sw:null}; layerDragging=true; try{ $('#tabs').setPointerCapture(id); }catch(_){}
+  lyxGhost(); lyxGo(t); }
+function lyxGhost(){ if (lyx) lyx.g.style.transform='translate('+(lyx.pt[0]+14)+'px,'+(lyx.pt[1]+12)+'px)'; }
+function lyxGo(t){ const x=lyx; x.sw=(x.sw||Promise.resolve()).then(()=>tabSwitch(t)).catch(e=>console.warn('tab', e)); }
+function lyxMove(x, y){ if (!lyx) return; lyx.pt=[x,y]; lyxGhost();
+  const t=tabAt(x,y); if (t!==lyx.over){ lyx.over=t; clearTimeout(lyx.timer); if (t && t!==TABS.cur) lyx.timer=setTimeout(()=>{ if (lyx && lyx.over===t) lyxGo(t); }, LYX_HOVER); }
+  tabDropMark(t); clearLayerDropMarks(); if (doc===lyx.src) return;
+  const el=document.elementFromPoint(x,y); if (!el || !el.closest('#lyList')) return;
+  const z=layerDropZone(y,null); if (z.target) layerDropMark(z.target, z.zone);
+  const list=$('#lyList'), lb=list.getBoundingClientRect(); if (y<lb.top+30) list.scrollTop-=12; else if (y>lb.bottom-30) list.scrollTop+=12; }
+async function lyxEnd(ok){ const x=lyx; if (!x) return; lyx=null; clearTimeout(x.timer); x.g.remove(); layerDragging=false; tabDropMark(null); clearLayerDropMarks();
+  try{ $('#tabs').releasePointerCapture(x.id); }catch(_){}
+  if (!ok) return; const [px,py]=x.pt, t=tabAt(px,py), el=document.elementFromPoint(px,py), inList=!!(el&&el.closest('#lyList')), on=!!(el&&el.closest('#stage,#layers'));
+  await x.sw; // the tab may still be opening (a parked one is read from the disk)
+  if (t) return layersToTab(x.src, x.items, t);
+  if (!on || !doc || doc===x.src) return;
+  const z=inList ? layerDropZone(py,null) : {}; clearLayerDropMarks();
+  layersInsertFrom(x.src, x.items, z.target ? doc.layers[+z.target.dataset.idx] : null, z.zone); }
+{ const b=$('#tabs'); b.addEventListener('pointermove', e=>{ if (lyx && e.pointerId===lyx.id) lyxMove(e.clientX,e.clientY); });
+  b.addEventListener('pointerup', e=>{ if (lyx && e.pointerId===lyx.id){ lyx.pt=[e.clientX,e.clientY]; lyxEnd(true); } });
+  b.addEventListener('pointercancel', e=>{ if (lyx && e.pointerId===lyx.id) lyxEnd(false); });
+  document.addEventListener('keydown', e=>{ if (lyx && e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); lyxEnd(false); } }, true); }
 function attachLayerDrag(row, L){
-  let timer=null, drag=null, start=null;
+  let timer=null, drag=null, start=null, tabT=null;
+  const tabOver=e=>{ // №267: over another document's tab
+    const t=tabAt(e.clientX,e.clientY), o=t && t!==TABS.cur ? t : null; if (o===(drag.tab||null)) return !!o;
+    drag.tab=o; clearTimeout(tabT); tabDropMark(o);
+    if (o){ const id=start.id; drag.pt=[e.clientX,e.clientY];
+      tabT=setTimeout(()=>{ if (!drag || drag.tab!==o) return; const pt=drag.pt, items=layerItems(L); drag=null; start=null; tabDropMark(null); clearLayerDropMarks(); lyxStart(doc, items, o, id, pt); }, LYX_HOVER); }
+    return !!o; };
+  // an iPad keeps sending the touch to the row it began on, even after the list was rebuilt
+  row.addEventListener('touchmove', e=>{ if (!lyx) return; if (e.cancelable) e.preventDefault(); const p=e.touches[0]; if (p) lyxMove(p.clientX,p.clientY); }, {passive:false});
+  row.addEventListener('touchend', e=>{ if (!lyx) return; const p=e.changedTouches[0]; if (p) lyx.pt=[p.clientX,p.clientY]; lyxEnd(true); });
   row.addEventListener('pointerdown', e=>{
     if (e.target.closest('.eye') || (e.pointerType==='mouse' && e.button!==0)) return;
     start={x:e.clientX,y:e.clientY,id:e.pointerId, mouse:(e.pointerType==='mouse' || (IS_DESK && e.pointerType==='pen')) && e.button===0, pen:e.pointerType==='pen'}; // №234 a PC pen drags like the mouse
@@ -378,17 +452,15 @@ function attachLayerDrag(row, L){
       if (start.mouse){ if (d>(start.pen?10:5) && (e.buttons&1)){ drag={over:null}; layerDragging=true; row.classList.add('lift'); try{ row.setPointerCapture(start.id); }catch(_){} } else return; } // mouse: press and pull, like Photoshop
       else { if (d>8){ clearTimeout(timer); start=null; } return; } }
     e.preventDefault();
-    const rows=[...document.querySelectorAll('#lyList .ly')]; rows.forEach(r=>{ if (r!==row) r.classList.remove('dropa','dropb','dropi'); });
-    let target=null, zone='above'; drag.over=null;
-    for (const r of rows){ if (r===row) continue; const b=r.getBoundingClientRect(); if (e.clientY>=b.top && e.clientY<=b.bottom){ target=r; const f=(e.clientY-b.top)/b.height;
-        zone = r.classList.contains('grp') ? (f<.3?'above':f>.7&&r.dataset.col==='1'?'below':'into') : (f<.5?'above':'below'); break; } }
-    if (!target && rows.length){ const last=rows[rows.length-1]; if (last!==row && e.clientY>last.getBoundingClientRect().bottom){ target=last; zone='end'; } }
+    drag.over=null; if (tabOver(e)){ drag.pt=[e.clientX,e.clientY]; clearLayerDropMarks(); row.classList.add('lift'); return; }
+    const {target, zone}=layerDropZone(e.clientY, row);
     if (target){ const T=doc.layers[+target.dataset.idx];
-      if (T!==L && !isDesc(T,L)){ target.classList.add(zone==='above'?'dropa':zone==='into'?'dropi':'dropb'); drag.over={T, zone}; } }
+      if (T!==L && !isDesc(T,L)){ layerDropMark(target, zone); drag.over={T, zone}; } }
     const list=$('#lyList'), lb=list.getBoundingClientRect(); if (e.clientY<lb.top+30) list.scrollTop-=12; else if (e.clientY>lb.bottom-30) list.scrollTop+=12;
   });
-  const finish=()=>{ clearTimeout(timer);
-    if (drag){ clearLayerDropMarks();
+  const finish=ev=>{ clearTimeout(timer); clearTimeout(tabT);
+    if (drag){ clearLayerDropMarks(); tabDropMark(null);
+      if (drag.tab){ const t=drag.tab; if (ev && ev.type==='pointerup') layersToTab(doc, layerItems(L), t).catch(e=>console.warn('layer to tab', e)); } // №267
       if (drag.over){ // the list shows the top layer first, so "below a row" means a lower index in doc.layers
         const {T, zone}=drag.over, ti=doc.layers.indexOf(T);
         if (pickedMany() && picked().includes(L)){ movePickedTo(T, zone, L); dragJustEnded=true; setTimeout(()=>dragJustEnded=false,50); drag=null; start=null; layerDragging=false; return; }
@@ -423,13 +495,18 @@ function moveLayer(dir){
 }
 /* №247: one copy for every kind of layer — a group header, an adjustment layer (with its settings), a pixel or smart layer;
    mask, clipping, blend, opacity, visibility come along. Before, a group's adjustment layers came out as empty pixel layers */
-function cloneItem(s, name){
-  const nm = name ?? (s.name+' копия'); let L;
+function cloneItem(s, name, from){ // from — №267 the layer comes from another document: {dx,dy} — its place here, srcs — own copies of smart originals
+  const nm = name ?? (s.name+' копия'), dx=from?from.dx:0, dy=from?from.dy:0; let L;
   if (isGroup(s)){ L=newGroup(nm); L.collapsed=s.collapsed; L.dirty=true; L.saved=false; }
   else if (s.kind==='adj'){ L=newAdj(adjType(s), nm); L.adj=JSON.parse(JSON.stringify(s.adj)); }
-  else { L=newLayer(nm); L.ctx.drawImage(s.canvas,0,0); if (s.smart) L.smart=s.smart; } // a smart source is never changed in place, so copies share it
+  else { L=newLayer(nm); L.ctx.drawImage(s.canvas,dx,dy); if (s.smart) L.smart=s.smart; } // a smart source is never changed in place, so copies share it
   Object.assign(L, {visible:s.visible, opacity:s.opacity, blend:s.blend}); if (!isGroup(s)) L.clip=!!s.clip;
-  if (s.mask){ L.mask=newMask(L); L.mask.ctx.clearRect(0,0,doc.w,doc.h); L.mask.ctx.drawImage(s.mask.canvas,0,0); L.mask.enabled=s.mask.enabled; if (s.mask.linked===false) L.mask.linked=false; }
+  if (from && s.smart){ let c=from.srcs.get(s.smart.src); // not shared between documents: a sleeping tab shrinks its canvases (№251)
+    if (!c){ const o=s.smart.src; c=mk(o.width,o.height,!!o._f16); ctx2(c).drawImage(o,0,0); from.srcs.set(o,c); }
+    L.smart={src:c, M:smartMat([1,0,0,1,dx,dy], s.smart.M)}; if (dx||dy) smartRender(L); }
+  if (s.mask){ L.mask=newMask(L); const mc=s.mask.canvas; // newMask is white; a mask from a bigger or smaller frame keeps its own background around
+    if ((dx||dy) && maskDefault(mc)) L.mask.ctx.clearRect(dx,dy,mc.width,mc.height); else L.mask.ctx.clearRect(0,0,doc.w,doc.h);
+    L.mask.ctx.drawImage(mc,dx,dy); L.mask.enabled=s.mask.enabled; if (s.mask.linked===false) L.mask.linked=false; }
   return L;
 }
 function dupGroup(){
