@@ -2608,7 +2608,7 @@ const steps = [
       const P = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] });
       const drag = async (path, hold) => { // real mouse / real touch; hold — how long to stay on the first stop
         const [a, ...rest] = path;
-        if (ipad){ await P('touchStart', a); await page.waitForTimeout(420); } else { await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(a[0] - 8, a[1]); }
+        if (ipad){ await P('touchStart', a); await page.waitForTimeout(420); } else { await page.mouse.move(...a); await page.mouse.down(); }
         let from = a, k = 0;
         for (const b of rest){ const to = typeof b === 'function' ? await b() : b;
           for (let i = 1; i <= 8; i++){ const p = [from[0] + (to[0] - from[0]) * i / 8, from[1] + (to[1] - from[1]) * i / 8]; if (ipad) await P('touchMove', p); else await page.mouse.move(...p); }
@@ -2635,7 +2635,7 @@ const steps = [
       // 2) hold over the tab: it opens, then a place in the list (under «Слой 1»); the frame is bigger — the mask goes to the centre
       await go('КадрA');
       await drag([await rowOf('Мои кривые'), await tabOf('КадрC'), async () => { const p = await rowOf('Слой 1'); return page.evaluate(([x]) => { const r = [...document.querySelectorAll('#lyList .ly')].find(r => doc.layers[+r.dataset.idx].name === 'Слой 1').getBoundingClientRect(); return [x, r.bottom - 5]; }, p); }], 1100);
-      const r2 = await page.evaluate(() => { const L = AL(), m = (x, y) => L.mask && L.mask.ctx.getImageData(x, y, 1, 1).data[3]; return { doc: doc.name, order: doc.layers.map(x => x.name).join('|'), mask: [m(200, 200), m(100, 110), m(5, 5), m(590, 690)], ghost: !!document.getElementById('lyGhost') || !!lyx || layerDragging }; });
+      const r2 = await page.evaluate(() => { const L = AL(), m = (x, y) => L.mask && L.mask.ctx.getImageData(x, y, 1, 1).data[3]; return { doc: doc.name, order: doc.layers.map(x => x.name).join('|'), mask: [m(200, 200), m(100, 110), m(5, 5), m(590, 690)], ghost: !!document.getElementById('lyGhost') || (typeof ldrag !== 'undefined' && !!ldrag) || layerDragging }; });
       check(r2.doc === 'КадрC' && r2.order === 'Фон|Мои кривые|Слой 1', 'удержание над вкладкой: не тот кадр или место: ' + JSON.stringify(r2));
       check(r2.mask.join() === '0,255,255,255', 'кадр другого размера: маска не по центру или края не белые: ' + r2.mask);
       check(!r2.ghost, 'перетаскивание не закончилось');
@@ -2652,6 +2652,35 @@ const steps = [
       await page.evaluate(async () => { for (const n of ['КадрA', 'КадрB', 'КадрC']){ const t = TABS.list.find(t => t.doc && t.doc.name === n); if (t) await tabClose(t); }
         const t = TABS.list.find(t => t.id === __home); if (t && TABS.cur !== t) await tabSwitch(t); $('#layers').hidden = __lyWas; layersChanged(); });
       check(await page.evaluate(() => doc.id === __home), 'не вернулись в «' + home + '»');
+  }},
+
+  { name: '№269: перенос слоя на вкладку в жизни — резкий рывок, открытое окно «Кривые», список пересобран по пути, перо с обрывом Windows Ink, вкладка не в памяти', desk: true, run: async page => {
+      const s = await page.context().newCDPSession(page), ev = (type, x, y, o = {}) => s.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, pointerType: 'pen', ...o });
+      await page.evaluate(() => { deselect(); window.__h9 = [doc.id, $('#layers').hidden]; doc.pristine = false; showLayers(true); createDoc(400, 500, 'Кад2'); doc.pristine = false; createDoc(400, 500, 'Кад1'); doc.pristine = false; insertLayer(newAdj('curves', 'К9'), 2); });
+      const pts = () => page.evaluate(() => { const c = e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+        return [c([...document.querySelectorAll('#lyList .ly')].find(r => doc.layers[+r.dataset.idx].name === 'К9').querySelector('.nm')), c([...document.querySelectorAll('#tabs .tab')].find(b => b._tab.name === 'Кад2'))]; });
+      const got = async what => { await page.waitForTimeout(700); const r = await page.evaluate(async () => { const o = [doc.name, doc.layers.filter(l => l.name === 'К9').length, !!ldrag, !!document.getElementById('lyGhost'), $('#lyCtx').hidden];
+          if (doc.name === 'Кад2') while (doc.layers.length > 2) undo(); await tabSwitch(TABS.list.find(t => t.name === 'Кад1')); return o; });
+        check(r.join() === 'Кад2,1,false,false,true', what + ': слой не перенёсся: ' + r); };
+      let [a, b] = await pts(); await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(...b); await page.mouse.up(); await got('один рывок мышью');
+      await page.evaluate(() => { doc.active = 2; adjOpen(AL()); }); [a, b] = await pts();
+      await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(a[0] - 20, a[1]); await page.evaluate(() => layersChanged()); await page.mouse.move(...b); await page.mouse.up(); await got('открытые «Кривые» и пересборка списка');
+      for (const tap of [false, true]) { [a, b] = await pts(); await ev('mouseMoved', ...a, { button: 'none' }); await ev('mousePressed', ...a, { buttons: 1, force: .5 });
+        for (let i = 1; i <= 8; i++) await ev('mouseMoved', a[0] + (b[0] - a[0]) * i / 8, a[1] + (b[1] - a[1]) * i / 8, { buttons: 1, force: .5 });
+        await page.evaluate(([x, y]) => { const o = { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: ldrag ? ldrag.id : 1, clientX: x, clientY: y }, el = document.querySelector('#lyList .ly.lift') || document.querySelector('#tabs');
+          el.dispatchEvent(new PointerEvent('pointercancel', o)); el.dispatchEvent(new PointerEvent('contextmenu', o)); }, b);
+        if (tap) { await ev('mouseMoved', b[0] + 3, b[1], { button: 'none', buttons: 0 }); await page.evaluate(([x, y]) => { for (const t of ['pointerdown', 'pointerup']) document.elementFromPoint(x, y).dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 99, clientX: x, clientY: y, buttons: t === 'pointerdown' ? 1 : 0 })); }, b); }
+        await ev('mouseReleased', ...b, { buttons: 0 }); await got('перо с обрывом' + (tap ? ', поставлено касанием' : '')); }
+      await page.evaluate(async () => { const t = TABS.list.find(t => t.name === 'Кад2'); await tabsSaveBg(t.doc); t.doc = null; t.st = null; t.parked = true; tabsRender(); });
+      [a, b] = await pts(); await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(...b, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(600); await got('вкладка не в памяти');
+      // the grab is visible at once: the closed hand, over another tab — «copy», the tag with the name; all gone after
+      [a, b] = await pts(); const look = () => page.evaluate(() => [getComputedStyle(document.querySelector('#lyList .ly.lift .nm') || document.body).cursor, (document.getElementById('lyGhost') || {}).textContent || '', document.querySelectorAll('#tabs .tab.lyover').length].join('|'));
+      await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(a[0] - 12, a[1]); const c1 = await look(); await page.mouse.move(...b, { steps: 3 }); const c2 = await look(); await page.keyboard.press('Escape'); await page.mouse.up(); const c3 = await page.evaluate(() => document.body.className);
+      check(c1 === 'grabbing||0' && c2 === 'copy|К9|1' && !/lydrag|lycopy/.test(c3), 'захват слоя не виден: ' + [c1, c2, c3]);
+      // Esc on the way — nothing moves
+      [a, b] = await pts(); await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(...b, { steps: 4 }); await page.keyboard.press('Escape'); await page.mouse.up(); await page.waitForTimeout(600);
+      check(await page.evaluate(() => doc.name === 'Кад1' && doc.layers.length === 3 && !ldrag), 'Esc не отменил перенос');
+      await page.evaluate(async () => { for (const n of ['Кад1', 'Кад2']) await tabClose(TABS.list.find(t => t.name === n)); const t = TABS.list.find(t => t.id === __h9[0]); if (t && t !== TABS.cur) await tabSwitch(t); $('#layers').hidden = __h9[1]; layersChanged(); });
   }},
 
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {

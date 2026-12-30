@@ -5,7 +5,7 @@
 
 ## Где в коде
 
-- №267 слой → другой кадр (бросить на вкладку) — `layersToTab`, `layersInsertFrom`, состояние `lyx` (`lyxStart/Move/End`), `tabAt`; копия слоя из другого документа — `cloneItem(s, name, from)`. Холсты между документами не делить (сон вкладок №251).
+- №267 слой → другой кадр (бросить на вкладку) — `layersToTab`, `layersInsertFrom`, состояние `ldrag` (`ldMove`, `ldEnd`, `ldReorder`; с №269 события на окне, не на строке; курсор — `body.lydrag/lycopy`), `tabAt`; копия слоя из другого документа — `cloneItem(s, name, from)`. Холсты между документами не делить (сон вкладок №251).
 - №262 цепочка маски — `maskLinked` (флаг `L.mask.linked`), `maskWrap`/`maskLinkToggle` (панель слоёв), трансформ одной маски `beginMaskTransform` (`xf.target='mask'`, `maskDefault`, `maskBBox`, `maskVacate`, `maskPut`, `xf.maskCut`).
 - №151 размытие маски — `maskBlurOpen`, `mblurWrite`, `maskBlurApply` (`mblur`, панель `#mblurbar`); пункты маски в меню слоёв — `maskItems`; Ctrl+X — `selCut` (рядом с `copySel`).
 - `transform` — `beginTransform`, `beginGroupTransform`, `xfApply`; смарт-объекты подключаются

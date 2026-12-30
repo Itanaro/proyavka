@@ -376,9 +376,12 @@ const layerDropMark=(r,zone)=>r.classList.add(zone==='above'?'dropa':zone==='int
    Drag layer rows onto the tab of another open document, like Photoshop. Released on the tab — the copy lands there above the active layer.
    Held over the tab ~0.5 s — the tab opens under the pointer and the drag goes on: release on the picture or at a place in the layer list.
    Any kind of layer goes: corrections with their settings and mask, groups with their contents, smart objects, several picked layers.
-   The original stays where it was. The rows are rebuilt when the tab switches, so from there the tab strip holds the pointer (lyx). */
-let lyx=null; // {src, items, sw, pt} — a drag that has gone over to another document
-const LYX_HOVER=550;
+   The original stays where it was.
+   №269: one drag (ldrag) for the list and for the tabs, followed on the WINDOW, not on the row: a fast flick leaves the row before its first
+   move event, a rebuilt list (tab switch, autosave, thumbnails) removes the row, and Windows Ink cancels a pen held still over a tab.
+   After such a cancel the layer keeps following the pen (as the Island does, №234) and the next lift or tap puts it down. Esc — cancel. */
+let ldrag=null; // {row, L, src, id, mouse, pen, x0, y0, pt, on, items, tab, over, moved, sw, follow}
+const LYX_HOVER=450;
 function tabAt(x,y){ const el=document.elementFromPoint(x,y), b=el&&el.closest&&el.closest('#tabs .tab'); return b&&b._tab||null; }
 function tabDropMark(t){ document.querySelectorAll('#tabs .tab').forEach(b=>b.classList.toggle('lyover', !!t && b._tab===t)); }
 function layerItems(L){ // what this drag takes, bottom → top; asked while the source document is current
@@ -402,78 +405,63 @@ function layersInsertFrom(src, items, T, zone){ // copies of src's layers into t
   const n=items.length; toast((n>1 ? n+' '+plurN(n,'слой','слоя','слоёв') : '«'+items[0].X.name+'»')+' → «'+(doc.name||'Без названия')+'»'+(dx||dy ? ' · кадры разного размера — по центру' : ''),2200);
   return true; }
 async function layersToTab(src, items, t){ // dropped right on a tab: open it and put the layers there
+  if (t.id===src.id) return false;
   if (TABS.cur!==t) await tabSwitch(t);
   if (TABS.cur!==t || !doc || t.doc!==doc || doc===src) return false; // a panel held the switch (its own toast says so)
   return layersInsertFrom(src, items); }
-function lyxStart(src, items, t, id, pt){
-  const g=document.createElement('div'); g.id='lyGhost'; g.textContent=items.length>1 ? 'Слоёв: '+items.length : items[0].X.name; document.body.append(g);
-  lyx={src, items, id, g, pt, sw:null}; layerDragging=true; try{ $('#tabs').setPointerCapture(id); }catch(_){}
-  lyxGhost(); lyxGo(t); }
-function lyxGhost(){ if (lyx) lyx.g.style.transform='translate('+(lyx.pt[0]+14)+'px,'+(lyx.pt[1]+12)+'px)'; }
-function lyxGo(t){ const x=lyx; x.sw=(x.sw||Promise.resolve()).then(()=>tabSwitch(t)).catch(e=>console.warn('tab', e)); }
-function lyxMove(x, y){ if (!lyx) return; lyx.pt=[x,y]; lyxGhost();
-  const t=tabAt(x,y); if (t!==lyx.over){ lyx.over=t; clearTimeout(lyx.timer); if (t && t!==TABS.cur) lyx.timer=setTimeout(()=>{ if (lyx && lyx.over===t) lyxGo(t); }, LYX_HOVER); }
-  tabDropMark(t); clearLayerDropMarks(); if (doc===lyx.src) return;
-  const el=document.elementFromPoint(x,y); if (!el || !el.closest('#lyList')) return;
-  const z=layerDropZone(y,null); if (z.target) layerDropMark(z.target, z.zone);
+function ldGhost(){ const d=ldrag, el=d && document.elementFromPoint(...d.pt), show=!!d && d.on && !(el && el.closest('#layers')); let g=$('#lyGhost'); // the layer under the pointer once it has left the panel
+  if (!show){ if (g) g.remove(); return; }
+  if (!g){ g=document.createElement('div'); g.id='lyGhost'; g.textContent=d.items.length>1 ? 'Слоёв: '+d.items.length : d.items[0].X.name; document.body.append(g); }
+  g.style.transform='translate('+(d.pt[0]+14)+'px,'+(d.pt[1]+12)+'px)'; }
+function ldBegin(){ const d=ldrag; d.on=true; d.items=layerItems(d.L); layerDragging=true; document.body.classList.add('lydrag'); d.row.classList.add('lift'); try{ d.row.setPointerCapture(d.id); }catch(_){} }
+function ldHover(){ const d=ldrag, t=d.tab; if (!t || t===TABS.cur) return; try{ $('#tabs').setPointerCapture(d.id); }catch(_){} // the row is about to go
+  d.moved=true; d.sw=(d.sw||Promise.resolve()).then(()=>tabSwitch(t)).catch(e=>console.warn('tab', e)); }
+function ldMove(x, y){ const d=ldrag; d.pt=[x,y]; ldGhost();
+  const t=tabAt(x,y); if (t!==d.tab){ d.tab=t; clearTimeout(d.timer); if (t && t!==TABS.cur) d.timer=setTimeout(()=>{ if (ldrag===d && d.tab===t) ldHover(); }, LYX_HOVER); }
+  const far=t && t.id!==d.src.id; tabDropMark(far ? t : null); document.body.classList.toggle('lycopy', !!far); clearLayerDropMarks(); if (d.row.isConnected) d.row.classList.add('lift'); d.over=null; if (t) return;
+  if (doc!==d.src || d.moved){ const el=document.elementFromPoint(x,y); if (!el || !el.closest('#lyList')) return; }
+  const {target, zone}=layerDropZone(y, d.row);
+  if (target){ const T=doc.layers[+target.dataset.idx]; if (T && T!==d.L && !isDesc(T,d.L)){ layerDropMark(target, zone); d.over={T, zone}; } }
   const list=$('#lyList'), lb=list.getBoundingClientRect(); if (y<lb.top+30) list.scrollTop-=12; else if (y>lb.bottom-30) list.scrollTop+=12; }
-async function lyxEnd(ok){ const x=lyx; if (!x) return; lyx=null; clearTimeout(x.timer); x.g.remove(); layerDragging=false; tabDropMark(null); clearLayerDropMarks();
-  try{ $('#tabs').releasePointerCapture(x.id); }catch(_){}
-  if (!ok) return; const [px,py]=x.pt, t=tabAt(px,py), el=document.elementFromPoint(px,py), inList=!!(el&&el.closest('#lyList')), on=!!(el&&el.closest('#stage,#layers'));
-  await x.sw; // the tab may still be opening (a parked one is read from the disk)
-  if (t) return layersToTab(x.src, x.items, t);
-  if (!on || !doc || doc===x.src) return;
-  const z=inList ? layerDropZone(py,null) : {}; clearLayerDropMarks();
-  layersInsertFrom(x.src, x.items, z.target ? doc.layers[+z.target.dataset.idx] : null, z.zone); }
-{ const b=$('#tabs'); b.addEventListener('pointermove', e=>{ if (lyx && e.pointerId===lyx.id) lyxMove(e.clientX,e.clientY); });
-  b.addEventListener('pointerup', e=>{ if (lyx && e.pointerId===lyx.id){ lyx.pt=[e.clientX,e.clientY]; lyxEnd(true); } });
-  b.addEventListener('pointercancel', e=>{ if (lyx && e.pointerId===lyx.id) lyxEnd(false); });
-  document.addEventListener('keydown', e=>{ if (lyx && e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); lyxEnd(false); } }, true); }
+function ldStop(){ const d=ldrag; if (!d) return null; clearTimeout(d.hold); clearTimeout(d.timer); ldrag=null; layerDragging=false; document.body.classList.remove('lydrag','lycopy'); ldGhost(); clearLayerDropMarks(); tabDropMark(null);
+  if (d.on){ dragJustEnded=true; setTimeout(()=>dragJustEnded=false, d.follow?300:50); try{ $('#tabs').releasePointerCapture(d.id); }catch(_){} } return d; }
+async function ldEnd(ok){ const at=ldrag && ldrag.pt, d=ldStop(); if (!d || !d.on || !ok) return;
+  const t=d.tab, el=document.elementFromPoint(...at), stage=!!(el && el.closest('#stage,#layers'));
+  if (!t && !d.moved && doc===d.src) return void ldReorder(d);
+  await d.sw; // the tab may still be opening (a parked one is read from the disk)
+  let r=true; if (t) r = t.id===d.src.id || await layersToTab(d.src, d.items, t);
+  else if (stage && doc && doc.id!==d.src.id){ const v=d.over && doc.layers.includes(d.over.T) ? d.over : {}; r=layersInsertFrom(d.src, d.items, v.T, v.zone); }
+  if (!r) gpuNote('слой не перенёсся на другой кадр: вкладка «'+(t&&t.name||'')+'» не открылась'); }
+function ldReorder(d){ const L=d.L; if (!d.over || !doc.layers.includes(L)) return; // the list shows the top layer first, so "below a row" means a lower index in doc.layers
+  const {T, zone}=d.over, ti=doc.layers.indexOf(T); if (ti<0) return;
+  if (pickedMany() && picked().includes(L)) return movePickedTo(T, zone, L);
+  structEdit(()=>{
+    if (zone==='end') return moveBlock(L, 0, null);
+    if (zone==='above') return moveBlock(L, ti+1, T.parent);
+    if (zone==='into' || (zone==='below' && isGroup(T) && !T.collapsed)){ const ok=moveBlock(L, ti, T); if(ok && T.collapsed){ T.collapsed=false; } return ok; }
+    return moveBlock(L, isGroup(T) ? blockStart(T) : ti, T.parent);
+  }); }
+{ const mine=e=>ldrag && (e.pointerId===ldrag.id || (ldrag.follow && e.pointerType!=='touch'));
+  addEventListener('pointermove', e=>{ if (!mine(e)) return; const d=ldrag;
+    if (!d.on){ const far=Math.hypot(e.clientX-d.x0, e.clientY-d.y0);
+      if (!d.mouse){ if (far>8) ldStop(); return; } // a finger that moves before the hold scrolls the list
+      if (!(e.buttons&1)){ ldStop(); return; } if (far<=(d.pen?10:5)) return; ldBegin(); } // mouse: press and pull, like Photoshop
+    else if (d.mouse && !d.follow && e.buttons===0){ ldEnd(false); return; } // the release was lost somewhere outside
+    e.preventDefault(); ldMove(e.clientX, e.clientY); }, true);
+  addEventListener('pointerup', e=>{ if (!mine(e)) return; if (ldrag.on) ldMove(e.clientX, e.clientY); ldEnd(true); }, true);
+  addEventListener('pointercancel', e=>{ if (!mine(e)) return; const d=ldrag; if (d.on && d.pen && d.mouse){ d.follow=true; return; } ldEnd(false); }, true);
+  addEventListener('pointerdown', e=>{ if (!ldrag) return; if (!ldrag.follow){ if (ldrag.mouse) ldStop(); return; } e.preventDefault(); e.stopPropagation(); ldMove(e.clientX, e.clientY); ldEnd(true); }, true);
+  addEventListener('contextmenu', e=>{ if (ldrag && ldrag.on){ e.preventDefault(); e.stopPropagation(); } }, true); // a pen held still is a «right click» in Windows
+  addEventListener('keydown', e=>{ if (ldrag && ldrag.on && e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); ldEnd(false); } }, true); }
 function attachLayerDrag(row, L){
-  let timer=null, drag=null, start=null, tabT=null;
-  const tabOver=e=>{ // №267: over another document's tab
-    const t=tabAt(e.clientX,e.clientY), o=t && t!==TABS.cur ? t : null; if (o===(drag.tab||null)) return !!o;
-    drag.tab=o; clearTimeout(tabT); tabDropMark(o);
-    if (o){ const id=start.id; drag.pt=[e.clientX,e.clientY];
-      tabT=setTimeout(()=>{ if (!drag || drag.tab!==o) return; const pt=drag.pt, items=layerItems(L); drag=null; start=null; tabDropMark(null); clearLayerDropMarks(); lyxStart(doc, items, o, id, pt); }, LYX_HOVER); }
-    return !!o; };
   // an iPad keeps sending the touch to the row it began on, even after the list was rebuilt
-  row.addEventListener('touchmove', e=>{ if (!lyx) return; if (e.cancelable) e.preventDefault(); const p=e.touches[0]; if (p) lyxMove(p.clientX,p.clientY); }, {passive:false});
-  row.addEventListener('touchend', e=>{ if (!lyx) return; const p=e.changedTouches[0]; if (p) lyx.pt=[p.clientX,p.clientY]; lyxEnd(true); });
+  row.addEventListener('touchmove', e=>{ if (!ldrag || !ldrag.on || row.isConnected) return; if (e.cancelable) e.preventDefault(); const p=e.touches[0]; if (p) ldMove(p.clientX,p.clientY); }, {passive:false});
+  row.addEventListener('touchend', e=>{ if (!ldrag || !ldrag.on || row.isConnected) return; const p=e.changedTouches[0]; if (p) ldMove(p.clientX,p.clientY); ldEnd(true); });
   row.addEventListener('pointerdown', e=>{
-    if (e.target.closest('.eye') || (e.pointerType==='mouse' && e.button!==0)) return;
-    start={x:e.clientX,y:e.clientY,id:e.pointerId, mouse:(e.pointerType==='mouse' || (IS_DESK && e.pointerType==='pen')) && e.button===0, pen:e.pointerType==='pen'}; // №234 a PC pen drags like the mouse
-    clearTimeout(timer); if (start.mouse) return; // the mouse drags right away (below), no press-and-hold
-    timer=setTimeout(()=>{ drag={over:null}; layerDragging=true; row.classList.add('lift'); try{ row.setPointerCapture(start.id); }catch(_){} }, 320);
-  });
-  row.addEventListener('pointermove', e=>{
-    if (!start) return;
-    if (!drag){ const d=Math.hypot(e.clientX-start.x, e.clientY-start.y);
-      if (start.mouse){ if (d>(start.pen?10:5) && (e.buttons&1)){ drag={over:null}; layerDragging=true; row.classList.add('lift'); try{ row.setPointerCapture(start.id); }catch(_){} } else return; } // mouse: press and pull, like Photoshop
-      else { if (d>8){ clearTimeout(timer); start=null; } return; } }
-    e.preventDefault();
-    drag.over=null; if (tabOver(e)){ drag.pt=[e.clientX,e.clientY]; clearLayerDropMarks(); row.classList.add('lift'); return; }
-    const {target, zone}=layerDropZone(e.clientY, row);
-    if (target){ const T=doc.layers[+target.dataset.idx];
-      if (T!==L && !isDesc(T,L)){ layerDropMark(target, zone); drag.over={T, zone}; } }
-    const list=$('#lyList'), lb=list.getBoundingClientRect(); if (e.clientY<lb.top+30) list.scrollTop-=12; else if (e.clientY>lb.bottom-30) list.scrollTop+=12;
-  });
-  const finish=ev=>{ clearTimeout(timer); clearTimeout(tabT);
-    if (drag){ clearLayerDropMarks(); tabDropMark(null);
-      if (drag.tab){ const t=drag.tab; if (ev && ev.type==='pointerup') layersToTab(doc, layerItems(L), t).catch(e=>console.warn('layer to tab', e)); } // №267
-      if (drag.over){ // the list shows the top layer first, so "below a row" means a lower index in doc.layers
-        const {T, zone}=drag.over, ti=doc.layers.indexOf(T);
-        if (pickedMany() && picked().includes(L)){ movePickedTo(T, zone, L); dragJustEnded=true; setTimeout(()=>dragJustEnded=false,50); drag=null; start=null; layerDragging=false; return; }
-        structEdit(()=>{
-          if (zone==='end') return moveBlock(L, 0, null);
-          if (zone==='above') return moveBlock(L, ti+1, T.parent);
-          if (zone==='into' || (zone==='below' && isGroup(T) && !T.collapsed)){ const ok=moveBlock(L, ti, T); if(ok && T.collapsed){ T.collapsed=false; } return ok; }
-          return moveBlock(L, isGroup(T) ? blockStart(T) : ti, T.parent);
-        }); }
-      dragJustEnded=true; setTimeout(()=>dragJustEnded=false,50); }
-    drag=null; start=null; layerDragging=false; };
-  row.addEventListener('pointerup', finish); row.addEventListener('pointercancel', finish);
-  row.addEventListener('lostpointercapture', ()=>{ if (drag) finish(); }); // №248 the pen lost its grip somewhere else — still end the drag, no lit rows left
+    if (e.target.closest('.eye') || (e.pointerType==='mouse' && e.button!==0)) return; ldStop();
+    const mouse=(e.pointerType==='mouse' || (IS_DESK && e.pointerType==='pen')) && e.button===0; // №234 a PC pen drags like the mouse
+    const d=ldrag={row, L, src:doc, id:e.pointerId, mouse, pen:e.pointerType==='pen', x0:e.clientX, y0:e.clientY, pt:[e.clientX,e.clientY], on:false, items:null, tab:null, over:null, moved:false, sw:null, follow:false};
+    if (!mouse) d.hold=setTimeout(()=>{ if (ldrag===d) ldBegin(); }, 320); }); // the mouse drags right away, a finger after a hold
   row.addEventListener('contextmenu', e=>{ e.preventDefault(); if (e.pointerType==='touch') return; layerMenu(L, e.clientX, e.clientY); });
 }
 function moveLayer(dir){

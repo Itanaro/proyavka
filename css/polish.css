@@ -508,3 +508,5 @@ body.desk #rail #bSdq2{margin-top:0}
 /* №267 a layer dragged to another document's tab */
 #tabs .tab.lyover{color:var(--fg);box-shadow:inset 0 0 0 2px var(--accent)}
 #lyGhost{position:fixed;left:0;top:0;z-index:9999;pointer-events:none;max-width:240px;padding:6px 12px;border-radius:9px;background:var(--panel-2);color:var(--fg);border:1px solid var(--accent);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+/* №269 the grabbed layer: the closed hand at once, over another document's tab — «copy» */
+body.lydrag,body.lydrag *{cursor:grabbing!important} body.lycopy,body.lycopy *{cursor:copy!important}
