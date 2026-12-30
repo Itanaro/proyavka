@@ -747,7 +747,7 @@ const steps = [
           await pultLoad();
           out.lamps = [...document.querySelectorAll('#bPC .pcd i')].map(i => i.className).join(',') === 'on,off,off';
           $('#bPC').click();
-          out.menu = await wait(() => !$('#pcmenu').hidden && $('#pcmenu').querySelectorAll('.pcsw').length === 3 && /работает · stub/.test($('#pcmenu').textContent));
+          out.menu = await wait(() => !$('#pcmenu').hidden && $('#pcmenu').querySelectorAll('.pcsw').length === 4 && /работает · stub/.test($('#pcmenu').textContent));
           $('#pcmenu .pcsw[data-k=ps]').click();
           out.psOn = await wait(() => PULT.st && PULT.st.ps.state === 'on' && $('#pcmenu .pcsw[data-k=ps]').classList.contains('on'));
           $('#pcmenu .pcsw[data-k=ideo]').click();
@@ -764,6 +764,27 @@ const steps = [
         return out; }, STUB);
       for (const [k, v] of Object.entries(r)) check(v, 'Связка с ПК, пульт: не так — ' + k);
   }},
+  { name: 'Krea-студия с ПК (№272): строка в «Компьютер», тумблер, «Открыть» — на айпаде страница моста, на ПК окно через пульт; со Стейблом вместе — вопрос', run: async page => {
+      const r = await page.evaluate(async stub => {
+        const out = {}, B = stub + '/k/test', wait = async (f, ms = 6000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await new Promise(r => setTimeout(r, 40)); } return true; };
+        const keep = [genCfg.sdUrl, BR.base, BR.at, BR.pult, BR.krea], op = window.open; let url = '';
+        try {
+          await fetch(stub + '/_pult1', { method: 'POST' });
+          genCfg.sdUrl = B; BR.base = B; BR.at = Date.now(); BR.pult = 1; BR.krea = 1; window.open = u => { url = u; return null; };
+          await pultLoad(); $('#pcmenu').hidden = true; pultOpen(); await wait(() => $('#pcmenu [data-pc="krea"]'));
+          out.row = /Krea-студия/.test($('#pcmenu').textContent);
+          pultToggle('krea'); await new Promise(r => setTimeout(r, 60)); out.asks = /Krea и Stable Diffusion вместе/.test(document.body.textContent);
+          [...document.querySelectorAll('button')].find(b => b.textContent === 'Выключить Stable Diffusion и включить').click();
+          out.on = await wait(() => pultState('krea') === 'on' && pultState('sd') === 'off');
+          await pultAct('krea', false); out.off = pultState('krea') === 'off';
+          pultBuild(); $('#pcmenu [data-pc="krea"]').click();
+          out.open = IS_DESK ? await wait(() => pultState('krea') === 'on') && !url : url === B + '/krea/';
+          BR.krea = 0; pultBuild(); out.oldBridge = !$('#pcmenu [data-pc="krea"]');
+        } finally { window.open = op; $('#pcmenu').hidden = true; PULT.open = false; await fetch(stub + '/_pult1', { method: 'POST' }); [genCfg.sdUrl, BR.base, BR.at, BR.pult, BR.krea] = keep; PULT.st = null; }
+        return out; }, STUB);
+      check(Object.values(r).every(Boolean), 'Krea-студия: ' + JSON.stringify(r));
+  }},
+
   { name: 'Айпад ↔ ПК вживую (№224): ушла к другому устройству — правки досылаются сами; пришла — свежий файл подтягивается на то же место', run: async page => {
       const r = await page.evaluate(async stub => {
         const out = {}, B = stub + '/k/test', wait = async (f, ms = 10000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await new Promise(r => setTimeout(r, 50)); } return true; };

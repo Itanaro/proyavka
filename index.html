@@ -47,7 +47,7 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
   d.textContent='Ошибка: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''); document.body&&document.body.appendChild(d); }catch(_){} });
 </script>
 <link rel="stylesheet" href="css/base.css?v=741c3b5c">
-<link rel="stylesheet" href="css/polish.css?v=3b96b763" id="polish">
+<link rel="stylesheet" href="css/polish.css?v=750b5d25" id="polish">
 <link rel="stylesheet" href="css/themes.css?v=175a887b" id="themes">
 </head>
 <body>
@@ -404,11 +404,11 @@ if (typeof self!=='undefined' && typeof window==='undefined'){
 if (typeof module!=='undefined') module.exports={inpaint};
 
 </script>
-<script>const APP_VERSION='2026-12-30 · №271 экспорт в Procreate со слоями';</script>
+<script>const APP_VERSION='2026-12-31 · №272 Krea-студия на айпаде: строка в кнопке «ПК», рисует компьютер';</script>
 <script src="js/core.js?v=adf52e37"></script>
 <script src="js/paint.js?v=1c35510b"></script>
 <script src="js/filters.js?v=48161d4d"></script>
-<script src="js/ai.js?v=c1875470"></script>
+<script src="js/ai.js?v=c6b90e08"></script>
 <script src="js/adjust.js?v=d12c4aa9"></script>
 <script src="js/retouch.js?v=5ea2a961"></script>
 <script src="js/layers.js?v=29117312"></script>
@@ -419,7 +419,7 @@ if (typeof module!=='undefined') module.exports={inpaint};
 <script src="js/docs.js?v=10256123"></script>
 <script src="js/procreate.js?v=e8afd0c4"></script>
 <script src="js/app.js?v=8e54617d"></script>
-<script src="js/link.js?v=85fed97e"></script>
+<script src="js/link.js?v=7ad71e06"></script>
 
 <script>
 if ('serviceWorker' in navigator) window.addEventListener('load', ()=>navigator.serviceWorker.register('sw.js').then(r=>{ try{ r.update(); }catch(e){} }).catch(()=>{}));

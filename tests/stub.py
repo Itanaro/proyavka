@@ -32,12 +32,12 @@ BRIDGE.PREFS_DIR = os.path.join(BRIDGE.HERE, 'prefs')   # №230
 BRIDGE.GENLOG_DIR = os.path.join(BRIDGE.HERE, 'genlog')   # №236
 CATS = {'down': False}
 VRAM = {'used': 8000}   # №250: POST /_vram?used=N — how full the video card looks to the pult
-PULT = {'open': True, 'sd': 'on', 'ps': 'off', 'ideo': 'off'}   # 11.12: the Stable remote on the PC (sdpult) — the bridge's own pult code talks to this
+PULT = {'open': True, 'sd': 'on', 'ps': 'off', 'ideo': 'off', 'krea': 'off'}   # 11.12: the Stable remote on the PC (sdpult) — the bridge's own pult code talks to this
 def _fake_pult(path, post=False, timeout=4):
     if not PULT['open']: return None
-    m = {'/api/on': ('sd', 'on'), '/api/off': ('sd', 'off'), '/api/ps/on': ('ps', 'on'), '/api/ps/off': ('ps', 'off'), '/api/ideo/on': ('ideo', 'on'), '/api/ideo/off': ('ideo', 'off')}
+    m = {'/api/on': ('sd', 'on'), '/api/off': ('sd', 'off'), '/api/ps/on': ('ps', 'on'), '/api/ps/off': ('ps', 'off'), '/api/ideo/on': ('ideo', 'on'), '/api/ideo/off': ('ideo', 'off'), '/api/krea/on': ('krea', 'on'), '/api/krea/off': ('krea', 'off'), '/api/krea/studio': ('krea', 'on')}
     if post and path in m: k, v = m[path]; PULT[k] = v
-    return {'state': PULT['sd'], 'model': 'stub.safetensors', 'vram_used': VRAM['used'], 'vram_total': 24564, 'ps': {'state': PULT['ps']}, 'ideo': {'state': PULT['ideo']}}
+    return {'state': PULT['sd'], 'model': 'stub.safetensors', 'vram_used': VRAM['used'], 'vram_total': 24564, 'ps': {'state': PULT['ps']}, 'ideo': {'state': PULT['ideo']}, 'krea': {'state': PULT['krea']}}
 BRIDGE.pult_call = _fake_pult
 IDEO = {'on': True}
 def _fake_ideo(method, path, body=None, timeout=10):   # №223: the Ideogram server on the PC — the bridge's own job code talks to this
@@ -137,7 +137,7 @@ class H(BaseHTTPRequestHandler):
         if p.startswith('/k/test/psfill/job/'):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             code, r = BRIDGE.psf_status(p.rsplit('/', 1)[-1], int((q.get('since') or ['0'])[0])); r['ps'] = PS['on']; return self._send(code, r)
-        if p == '/k/test/bridge/ping': return self._send(200, {'ok': True, 'host': 'stub', 'ml': False, 'cats': 3, 'pult': 1, 'presence': 1, 'prefs': 1, 'genlog': 1})
+        if p == '/k/test/bridge/ping': return self._send(200, {'ok': True, 'host': 'stub', 'ml': False, 'cats': 3, 'pult': 1, 'presence': 1, 'prefs': 1, 'genlog': 1, 'krea': 1})
         if p == '/k/test/proyavka/sdpreset': return self._send(200, {'prompt': '', 'neg': ''} if SD['noprompt'] else {'prompt': 'STUBPROMPT smooth skin', 'neg': 'stub neg'})
         if p == '/k/test/sdapi/v1/sd-models': return self._send(502 if SD['down'] else 200, [{'title': 'stub.safetensors'}] if not SD['down'] else {'error': 'Automatic1111 не запущен на компьютере'})
         if p == '/k/test/sdapi/v1/progress': return self._send(200, {'progress': 0.5, 'state': {'sampling_step': 30, 'sampling_steps': 60, 'job_count': 1}})
@@ -184,7 +184,7 @@ class H(BaseHTTPRequestHandler):
             return self._send(404, {})
         if self.path.startswith('/_pult'):
             PULT['open'] = self.path.endswith('1')
-            if PULT['open']: PULT.update(sd='on', ps='off', ideo='off')   # /_pult1 — a fresh remote: Stable on, the rest off
+            if PULT['open']: PULT.update(sd='on', ps='off', ideo='off', krea='off')   # /_pult1 — a fresh remote: Stable on, the rest off
             return self._send(200, {'ok': True})
         if self.path.startswith('/_vram'): VRAM['used'] = int((urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('used') or ['8000'])[0]); return self._send(200, {'ok': True})
         if self.path.startswith('/_ideo'): IDEO['on'] = self.path.endswith('1'); return self._send(200, {'ok': True})

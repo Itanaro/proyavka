@@ -825,7 +825,8 @@ def genlog_api(kind, body, who):  # 13.12 №236: журнал гензалив�
     return 200, {'ok': True}
 
 PULT_ACT = {('sd', '1'): '/api/on', ('sd', '0'): '/api/off', ('ps', '1'): '/api/ps/on', ('ps', '0'): '/api/ps/off',
-            ('ideo', '1'): '/api/ideo/on', ('ideo', '0'): '/api/ideo/off'}
+            ('ideo', '1'): '/api/ideo/on', ('ideo', '0'): '/api/ideo/off',
+            ('krea', '1'): '/api/krea/on', ('krea', '0'): '/api/krea/off', ('krea', 'win'): '/api/krea/studio'}
 def pult_call(path, post=False, timeout=4):
     try: tok = open(os.path.join(PULT_DIR, 'pult.token'), encoding='utf-8').read().strip()
     except Exception: return None
@@ -837,18 +838,19 @@ def pult_state():
     s = pult_call('/api/state')
     r = {'pult': s is not None, 'installed': os.path.isfile(os.path.join(PULT_DIR, 'sdpult.py')), 'vram': {'used': VRAM['used'], 'total': VRAM['total']}}
     if s:
-        r.update(sd={'state': s.get('state'), 'model': s.get('model', ''), 'error': s.get('error', '')}, ps=s.get('ps'), ideo=s.get('ideo'))
+        r.update(sd={'state': s.get('state'), 'model': s.get('model', ''), 'error': s.get('error', '')}, ps=s.get('ps'), ideo=s.get('ideo'), krea=s.get('krea'))
         if s.get('vram_total'): r['vram'] = {'used': s.get('vram_used'), 'total': s.get('vram_total')}
     else:  # пульт закрыт — лампочки всё равно горят по факту, только тумблеры не работают
         i = ideo_ping()
         r.update(sd={'state': 'on' if sd_running() else 'off'}, ps={'state': 'on' if _psf_alive() else 'off'},
                  ideo={'state': {'ready': 'on', 'busy': 'on', 'loading': 'starting'}.get(i.get('state'), 'off') if i.get('up') else 'off'})
+        if krea_engine(): r['krea'] = {'state': 'on' if krea_up() else 'off'}
     return r
 def pult_act(what, on, who):
     path = PULT_ACT.get((what, on))
     if not path: return 400, {'error': 'нет такого тумблера'}
     if pult_call(path, post=True, timeout=8) is None: return 503, {'error': 'пульт на ПК закрыт — открой его (кнопка «Открыть пульт»)'}
-    p(time.strftime('%H:%M:%S'), 'Пульт:', {'sd': 'Стейбл', 'ps': 'Фотошоп для заливки', 'ideo': 'Ideogram'}[what], 'включить' if on == '1' else 'выключить', '· с', who)
+    p(time.strftime('%H:%M:%S'), 'Пульт:', {'sd': 'Стейбл', 'ps': 'Фотошоп для заливки', 'ideo': 'Ideogram', 'krea': 'Krea'}[what], {'1': 'включить', '0': 'выключить'}.get(on, 'открыть окно'), '· с', who)
     return 200, pult_state()
 def pult_open(who):
     """Открыть окно пульта на ПК (сам пульт ничего не включает — Стейбл и остальное включаются только тумблерами)."""
@@ -1038,6 +1040,133 @@ def psf_serve():
             if i == 29: p('Заливка Фотошопа: порт', PS_PORT, 'занят —', e); return
             time.sleep(1)
 
+# ---------- 31.12: Krea-студия на айпаде — окно открывается там, рисует этот ПК ----------
+# ComfyUI со студией слушает только сам ПК (127.0.0.1:8188). Мост отдаёт её айпаду своим защищённым адресом: …/k/<ключ>/krea/.
+# Студия зовёт свои адреса от корня (/krea/…, /view, /ws), ключа в них нет — поэтому страница студии ставит печеньку,
+# и дальше эти адреса пускаются по ней. Наружу видны только адреса, нужные студии, остальное в ComfyUI закрыто.
+KREA_PORT = 8188
+KREA_COOKIE = __import__('hmac').new(TOKEN.encode(), b'krea-studio', 'sha256').hexdigest()
+KREA_PATHS = _re.compile(r'/krea(-pc)?/|/(view|upload/image|ws|queue|interrupt|free)$|/history/[\w-]+$')
+KREA_RUN = {'t': 0, 'want': '', 'err': ''}
+def krea_up():
+    try: socket.create_connection(('127.0.0.1', KREA_PORT), timeout=0.6).close(); return True
+    except OSError: return False
+def krea_engine():
+    """krea-engine.ps1 — путь записан в настройках пульта; нет его — Krea на этом ПК не стоит."""
+    try: f = json.load(open(os.path.join(PULT_DIR, 'pult-config.json'), encoding='utf-8-sig')).get('krea') or ''
+    except Exception: f = ''
+    return f if f and os.path.isfile(f) else ''
+def krea_state():
+    up = krea_up(); k = (pult_call('/api/state') or {}).get('krea') or {}; st = 'on' if up else 'off'; err = ''
+    if k.get('state') in ('starting', 'stopping'): st = k['state']
+    elif KREA_RUN['want'] == 'on' and not up:
+        if time.time() - KREA_RUN['t'] < 180: st = 'starting' if k.get('state') != 'error' else 'error'
+        else: st, err = 'error', 'Не запустилась за 3 минуты.'
+    elif KREA_RUN['want'] == 'off' and up and time.time() - KREA_RUN['t'] < 60: st = 'stopping'
+    if k.get('state') == 'error' and not up: st, err = 'error', k.get('error') or err
+    if st == 'on' and KREA_RUN['want'] == 'on': KREA_RUN['want'] = ''
+    if st == 'off': KREA_RUN['want'] = ''
+    return {'state': st, 'error': err, 'installed': bool(k) or up or bool(krea_engine()), 'vram': {'used': VRAM['used'], 'total': VRAM['total']}}
+def krea_power(on, who):
+    """Только по её нажатию. Пульт открыт — через него (его лампочка идёт в ногу), закрыт — тем же krea-engine.ps1 напрямую."""
+    KREA_RUN.update(t=time.time(), want='on' if on else 'off')
+    p(time.strftime('%H:%M:%S'), 'Krea:', 'включить' if on else 'выключить', '· с', who)
+    if (pult_call('/api/state') or {}).get('krea') and pult_call('/api/krea/' + ('on' if on else 'off'), post=True, timeout=8) is not None: return 200, krea_state()
+    f = krea_engine()
+    if not f: KREA_RUN['want'] = ''; return 404, {'error': 'Krea на этом ПК не нашлась'}
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ('HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'ALL_PROXY')}
+    subprocess.Popen(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', f, '-Quiet'] + ([] if on else ['-Stop']),
+                     cwd=os.path.dirname(f), env=env, creationflags=0x00000200 | 0x08000000)
+    return 200, krea_state()
+
+KREA_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Krea студия</title><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Krea"><meta name="theme-color" content="#1c1c1f">
+<style>html,body{height:100%;margin:0}body{background:#171719;color:#f1f0f2;font:17px/1.5 system-ui,sans-serif;display:grid;place-items:center}
+.c{text-align:center;max-width:440px;padding:24px}.l{width:72px;height:72px;border-radius:20px;margin:0 auto 20px;background:#ff78b6;color:#34091e;font-weight:800;font-size:36px;display:grid;place-items:center}
+.w .l{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{opacity:.55}}h1{font-size:22px;margin:0 0 6px}p{color:#b3b1b8;margin:0 0 22px}
+button{font:inherit;font-weight:600;min-height:52px;padding:0 34px;border:0;border-radius:14px;background:#ff78b6;color:#34091e}[hidden]{display:none!important}</style></head>
+<body><div class="c" id="c"><div class="l">K</div><h1 id="t">Спрашиваю у компьютера…</h1><p id="s"></p><button id="b" hidden>Включить Krea</button></div><script>
+const $=i=>document.getElementById(i);let miss=0;
+function show(w,t,s,b){$('c').className='c'+(w?' w':'');$('t').textContent=t;$('s').textContent=s;$('b').hidden=!b;}
+async function tick(){try{const r=await fetch('/krea-pc/state',{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();miss=0;
+if(j.state==='on'){const i=await fetch('/krea/api/info',{cache:'no-store'});if(i.ok){location.reload();return;}show(1,'Включаю Krea…','Ещё немного, загружаются узлы.');}
+else if(j.state==='starting')show(1,'Включаю Krea…','Обычно до минуты. Студия откроется сама.');
+else if(j.state==='stopping')show(1,'Выключаю Krea…','');
+else if(!j.installed)show(0,'Krea не нашлась','На этом компьютере её нет.');
+else{const v=j.vram||{},hot=v.total&&v.total-v.used<14000;show(0,j.state==='error'?'Krea не запустилась':'Krea выключена',(j.error?j.error+' ':'')+(hot?'Видеокарта сейчас занята: '+(v.used/1024).toFixed(0)+' из '+(v.total/1024).toFixed(0)+' ГБ. Стейбл и Ideogram лучше сначала выключить.':'Рисовать будет видеокарта компьютера.'),1);}
+}catch(e){if(++miss>2)show(0,'Компьютер не отвечает','Он включён? Если VPN перехватил связь, выключи его на айпаде.');}
+setTimeout(tick,2000);}
+$('b').onclick=async()=>{show(1,'Включаю Krea…','Обычно до минуты. Студия откроется сама.');try{await fetch('/krea-pc/on',{method:'POST'});}catch(e){}};tick();
+</script></body></html>"""
+
+def _krea_reply(h, code, body, ctype='application/json', extra=()):  # без CORS: чужим страницам отсюда ничего не видно
+    h.send_response(code); h.send_header('Content-Type', ctype); h.send_header('Content-Length', str(len(body)))
+    for k, v in extra: h.send_header(k, v)
+    h.end_headers()
+    if h.command != 'HEAD': h.wfile.write(body)
+def krea_http(h, path, keyed):
+    """path — без ключа. Вернёт False, если это не адрес студии или нет ни ключа, ни печеньки."""
+    u = urllib.parse.urlsplit(path)
+    if not (KREA_PATHS.match(u.path) or (keyed and u.path == '/krea')): return False
+    if not keyed:
+        c = _re.search(r'(?:^|;\s*)krea_key=(\w+)', h.headers.get('Cookie') or '')
+        if not c or not secrets.compare_digest(c.group(1), KREA_COOKIE): return False
+    who = 'этот ПК' if h.client_address[0] in ('127.0.0.1', '::1') else 'iPad'
+    page = u.path in ('/krea', '/krea/')
+    ck = [('Set-Cookie', f'krea_key={KREA_COOKIE}; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict'), ('Cache-Control', 'no-store'), ('Referrer-Policy', 'no-referrer')] if page else []
+    if u.path == '/ws' and (h.headers.get('Upgrade') or '').lower() == 'websocket': krea_ws(h, path); return True
+    n = int(h.headers.get('Content-Length') or 0)
+    if n > 120000000: h.close_connection = True; _krea_reply(h, 413, b'{"error":"too big"}'); return True
+    body = h.rfile.read(n) if n else None
+    if u.path.startswith('/krea-pc/'):
+        act = u.path[9:]
+        if act == 'state': code, r = 200, krea_state()
+        elif act in ('on', 'off') and h.command == 'POST': code, r = krea_power(act == 'on', who)
+        else: code, r = 404, {'error': 'нет такого'}
+        _krea_reply(h, code, json.dumps(r, ensure_ascii=False).encode(), extra=[('Cache-Control', 'no-store')]); return True
+    try:
+        c = http.client.HTTPConnection('127.0.0.1', KREA_PORT, timeout=900)
+        hd = {k: h.headers[k] for k in ('Content-Type', 'Range', 'If-None-Match', 'If-Modified-Since') if h.headers.get(k)}
+        c.request(h.command, '/krea/' if page else path, body=body, headers=hd)
+        r = c.getresponse(); data = r.read(); c.close()
+        _krea_reply(h, r.status, data, r.getheader('Content-Type') or 'application/json',
+                    ck or [(k, r.getheader(k)) for k in ('Cache-Control', 'ETag', 'Last-Modified', 'Content-Range') if r.getheader(k)])
+    except (ConnectionError, socket.timeout, http.client.HTTPException) as e:
+        if isinstance(e, (BrokenPipeError, ssl.SSLError)): raise
+        if page: _krea_reply(h, 200, KREA_PAGE.encode(), 'text/html; charset=utf-8', ck)
+        else: _krea_reply(h, 502, json.dumps({'error': 'Krea выключена'}, ensure_ascii=False).encode(), extra=[('X-Krea', 'off')])
+    return True
+def krea_ws(h, path):
+    """Живой ход рисования: рукопожатие и дальше байты туда-сюда. Всё в одном потоке — TLS-сокет не любит чтение и запись из двух."""
+    import select
+    h.close_connection = True; c = h.connection
+    try: up = socket.create_connection(('127.0.0.1', KREA_PORT), timeout=10)
+    except OSError: _krea_reply(h, 502, b'{"error":"off"}'); return
+    try:
+        up.sendall((f'GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{KREA_PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' + ''.join(
+            f'{k}: {h.headers[k]}\r\n' for k in ('Sec-WebSocket-Key', 'Sec-WebSocket-Version', 'Sec-WebSocket-Extensions', 'Sec-WebSocket-Protocol') if h.headers.get(k)) + '\r\n').encode('latin-1'))
+        # айпад уснул или ушёл из сети — система заметит сама за минуту, соединение закроется
+        c.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        if hasattr(socket, 'SIO_KEEPALIVE_VALS'):
+            try: c.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 30000, 5000))
+            except (OSError, AttributeError): pass
+        c.settimeout(30); up.settimeout(30)
+        while True:
+            pend = getattr(c, 'pending', lambda: 0)()
+            r = [c] if pend else select.select([c, up], [], [], 60)[0]
+            if c in r:
+                d = c.recv(65536)
+                if not d: return
+                up.sendall(d)
+            if up in r:
+                d = up.recv(65536)
+                if not d: return
+                c.sendall(d)
+    except (OSError, ValueError): pass
+    finally:
+        try: up.close()
+        except OSError: pass
+
 class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     timeout = 300  # 10.12: молчащее соединение (iPad ушёл из сети) закрывается; на время генерации не влияет — это ожидание только от клиента
@@ -1063,11 +1192,13 @@ class H(BaseHTTPRequestHandler):
             if self.client_address[0] in ('127.0.0.1', '::1'):
                 return self.reply(200, json.dumps({'base': f'https://127.0.0.1:{PORT}{PREFIX}'}).encode())
             return self.reply(403, b'{}')
-        if not self.path.startswith(PREFIX + '/'):
+        keyed = self.path.startswith(PREFIX + '/')
+        if krea_http(self, self.path[len(PREFIX):] if keyed else self.path, keyed): return  # 31.12: Krea-студия на айпаде
+        if not keyed:
             return self.reply(403, json.dumps({'error': 'нужен адрес с ключом моста'}, ensure_ascii=False).encode())
         path = self.path[len(PREFIX):]
         if path == '/bridge/ping':
-            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 3, 'lama': direct_state('lama'), 'psfill': _psf_alive(), 'pult': 1, 'presence': 1, 'prefs': 1, 'genlog': 1}, ensure_ascii=False).encode())
+            return self.reply(200, json.dumps({'ok': True, 'host': socket.gethostname(), 'ml': True, 'remote': REMOTE_ADDR, 'vram': {'used': VRAM['used'], 'total': VRAM['total']}, 'net': bool(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')), 'subject': subject_state(), 'matting': subject_state('matting'), 'cats': 3, 'lama': direct_state('lama'), 'psfill': _psf_alive(), 'pult': 1, 'presence': 1, 'prefs': 1, 'genlog': 1, 'krea': 1}, ensure_ascii=False).encode())
         if path == '/proyavka/note':  # 03.12: Проявка сообщает о сбое видеочасти — в журнал вместе с видеопамятью
             n = int(self.headers.get('Content-Length') or 0); body = self.rfile.read(min(n, 4000)) if n else b''
             try:
