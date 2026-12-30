@@ -430,9 +430,24 @@ function slowNote(what, t0){ const now=Date.now(); if (now-slowNoteT<8000) retur
   const near=recentWork.filter(([t])=>t>t0-8000).map(([t,w])=>w+' '+((t-t0)/1000).toFixed(1)+' с'); gpuNoteT[what]=0;
   gpuNote(what+(near.length?' · перед этим: '+near.join(', '):'')); }
 try{ new PerformanceObserver(l=>{ for (const e of l.getEntries()) if (e.duration>=1500) slowNote('подвисание страницы '+(e.duration/1000).toFixed(1)+' с', e.startTime); }).observe({type:'longtask'}); }catch(_){}
-try{ new PerformanceObserver(l=>{ for (const e of l.getEntries()){ if (e.duration<1000 || !/^(pointer|mouse|click|key)/.test(e.name)) continue;
+try{ new PerformanceObserver(l=>{ for (const e of l.getEntries()){ if (e.duration<1000 || !/^(pointerdown|pointerup|mousedown|mouseup|click|keydown)$/.test(e.name)) continue; // keyup counts from its keydown (a held key looked «slow»)
     slowNote('медленный отклик: '+e.name+' — ждал '+Math.round(e.processingStart-e.startTime)+' мс, обработка '+Math.round(e.processingEnd-e.processingStart)+' мс', e.startTime); } })
   .observe({type:'event', durationThreshold:1000}); }catch(_){}
+/* №270 возврат в окно: что приходит от пера первые 15 с после того, как окно Проявки снова активно (ПК) —
+   когда пришло первое движение пера над окном, первое касание, первое ведение, были ли обрывы (pointercancel).
+   Касание приходит через секунды — значит, его держали драйвер пера / Windows, до Проявки оно не доходило. */
+const FOC={t:0, ev:null};
+function focStart(){ if (typeof IS_DESK==='undefined' || !IS_DESK) return; FOC.t=performance.now(); FOC.ev={}; clearTimeout(FOC.T); FOC.T=setTimeout(focReport, 15000); }
+function focReport(){ const e=FOC.ev; FOC.ev=null; if (!e || !e.down) return;
+  const f=k=>e[k]!=null ? (e[k]/1000).toFixed(1)+' с' : 'нет';
+  workMark('возврат в окно'); gpuNoteT['окно']=0;
+  gpuNote('возврат в окно (перо): над окном '+f('hover')+', касание '+f('down')+', ведение '+f('drag')+', отпускание '+f('up')+(e.cancel?', обрывов '+e.cancel:'')+(e.mouse?', мышь '+f('mouse'):'')); }
+addEventListener('focus', focStart);
+for (const [n,k] of [['pointermove',''],['pointerdown','down'],['pointerup','up'],['pointercancel','cancel']]) addEventListener(n, ev=>{ const e=FOC.ev; if (!e) return;
+  const dt=Math.round(performance.now()-FOC.t);
+  if (ev.pointerType==='mouse'){ if (e.mouse==null) e.mouse=dt; return; } if (ev.pointerType!=='pen') return;
+  if (n==='pointercancel'){ e.cancel=(e.cancel||0)+1; return; }
+  const key = k || (ev.buttons ? 'drag' : 'hover'); if (e[key]==null) e[key]=dt; }, {capture:true, passive:true});
 function canvasLost(c){ try{ const x=c && c.getContext('2d'); return !!(x && x.isContextLost && x.isContextLost()); }catch(_){ return false; } }
 function previewDrop(){ preview=null; previewVer=0; navBase=null; navKey=''; try{ if (s2) s2.key=''; }catch(_){} }
 function onCacheLost(e){ gpuNote('сброшен холст навигации'+(e&&e.type==='contextrestored'?' (восстановлен)':'')); previewDrop(); setTimeout(()=>{ if (!doc) return; requestRender(); navDraw(); }, 50); }

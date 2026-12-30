@@ -2683,6 +2683,14 @@ const steps = [
       await page.evaluate(async () => { for (const n of ['Кад1', 'Кад2']) await tabClose(TABS.list.find(t => t.name === n)); const t = TABS.list.find(t => t.id === __h9[0]); if (t && t !== TABS.cur) await tabSwitch(t); $('#layers').hidden = __h9[1]; layersChanged(); });
   }},
 
+  { name: '№270 возврат в окно: журнал пишет, через сколько после активации окна пришли наведение, касание и ведение пера', desk: true, run: async page => {
+      const lines = []; const on = m => { if (m.text().startsWith('[сбой] возврат в окно')) lines.push(m.text()); }; page.on('console', on);
+      await page.evaluate(async () => { focStart(); const pe = (t, b) => window.dispatchEvent(new PointerEvent(t, { pointerType: 'pen', buttons: b, bubbles: true }));
+        pe('pointermove', 0); await new Promise(r => setTimeout(r, 120)); pe('pointerdown', 1); pe('pointermove', 1); pe('pointercancel', 0); pe('pointerup', 0); focReport(); });
+      await page.waitForTimeout(300); page.off('console', on);
+      check(lines.length === 1 && /касание 0\.\d с/.test(lines[0]) && /ведение/.test(lines[0]) && /обрывов 1/.test(lines[0]), 'строки нет или не та: ' + JSON.stringify(lines));
+  }},
+
   { name: 'Автосохранение → перезагрузка → документ на месте', run: async page => {
       await page.evaluate(async () => { const t = TABS.list.find(t => t.doc && t.doc.name === 'Тест'); if (t && t.doc !== doc) await tabSwitch(t); });
       const n = await page.evaluate(async () => { await autosave(true); await flushSave(); return doc.layers.length; });
