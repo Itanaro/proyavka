@@ -7,7 +7,7 @@
 
 /* ---------- лампочки и тумблеры пульта ---------- */
 const PULT={st:null, at:0, busy:'', open:false, t:0};
-const PULT_ROWS=[['sd','Stable Diffusion','SD-ретушь, SD Inpaint'],['ps','Фотошоп для заливки','«Через Фотошоп» в генерации'],['ideo','Ideogram','✦ Ideogram на ПК']];
+const PULT_ROWS=[['sd','Stable Diffusion','SD-ретушь, SD Inpaint'],['ps','Фотошоп для заливки','«Через Фотошоп» в генерации'],['ideo','Ideogram','✦ Ideogram на ПК'],['krea','Krea-студия','черновики по описанию']];
 const pultOk=()=> !!sdBase() && (BR.pult|0)>=1;
 function pultState(k){ const s=PULT.st, o=s && s[k]; return o && o.state || 'off'; }
 function pultLamp(st){ return st==='on' ? 'on' : (st==='starting'||st==='stopping') ? 'wait' : st==='error' ? 'err' : st==='nopanel' ? 'warn' : 'off'; }
@@ -23,7 +23,7 @@ function pultPaint(){
   const b=$('#bPC'); if (b){ const ok=pultOk() && PULT.st;
     b.classList.toggle('off', !sdBase());
     b.querySelectorAll('i[data-k]').forEach(i=>{ i.className=ok ? pultLamp(pultState(i.dataset.k)) : 'off'; });
-    b.title = !sdBase() ? 'Компьютер не на связи' : !ok ? 'Компьютер на связи' : 'Компьютер: '+PULT_ROWS.map(([k,n])=>n+' — '+pultWord(k, PULT.st[k])).join(' · '); }
+    b.title = !sdBase() ? 'Компьютер не на связи' : !ok ? 'Компьютер на связи' : 'Компьютер: '+PULT_ROWS.filter(([k])=>k!=='krea'||PULT.st.krea).map(([k,n])=>n+' — '+pultWord(k, PULT.st[k])).join(' · '); }
   if (PULT.open) pultBuild(); }
 function pultBuild(){
   const m=$('#pcmenu'); if (!m) return; const s=PULT.st, via=sdBase() ? (BR.base && BR.base===clean(genCfg.sdRemote) && BR.base!==clean(genCfg.sdUrl) ? 'через Tailscale' : (IS_DESK && BR.local && BR.base===BR.local ? 'этот компьютер' : 'домашняя сеть')) : '';
@@ -33,17 +33,24 @@ function pultBuild(){
   else if (!s) h+='<p class="pcn">Спрашиваю у ПК…</p>';
   else {
     for (const [k,n,d] of PULT_ROWS){ const o=s[k]||{}, st=o.state||'off', on=st==='on'||st==='starting'||st==='nopanel', wait=st==='starting'||st==='stopping'||PULT.busy===k;
-      if (k!=='sd' && s.pult && s[k]==null) continue; // этого тумблера нет в пульте (сборка коллег)
+      if (k!=='sd' && s[k]==null && (s.pult || k==='krea')) continue; // этого тумблера нет в пульте (сборка коллег)
       h+='<div class="pcr"><i class="'+pultLamp(st)+'"></i><div class="pct"><b>'+n+'</b><small>'+catsEsc(pultWord(k,o))+(st==='off'?' · '+d:'')+'</small></div>'
+        +(k==='krea' && (BR.krea|0) && (s.pult || !IS_DESK) ? '<button class="pcgo" data-pc="krea">Открыть</button>' : '')
         +'<button class="pcsw'+(on?' on':'')+(wait?' wait':'')+'" data-k="'+k+'" aria-label="'+n+'"'+(s.pult?'':' disabled')+'><i></i></button></div>'; }
     const v=s.vram||{}; if (v.total){ const p=Math.max(0,Math.min(1,v.used/v.total)); h+='<div class="pcv"><span>Видеопамять</span><div><i style="width:'+Math.round(p*100)+'%" class="'+(p>0.9?'hot':'')+'"></i></div><small>'+(v.used/1024).toFixed(1)+' из '+(v.total/1024).toFixed(0)+' ГБ</small></div>'; }
     if (!s.pult) h+='<p class="pcn">Пульт Стейбла на ПК закрыт — лампочки горят по факту, а тумблеры не работают.</p><div class="pcb"><button data-pc="open">Открыть пульт на ПК</button></div>';
     else h+='<p class="pcn">Включается только по твоему тумблеру — как в пульте на ПК.</p>'; }
   m.innerHTML=h;
   m.querySelectorAll('.pcsw').forEach(b=>b.onclick=e=>{ e.stopPropagation(); pultToggle(b.dataset.k); });
+  const g=m.querySelector('[data-pc="krea"]'); if (g) g.onclick=e=>{ e.stopPropagation(); kreaOpen(); };
   const o=m.querySelector('[data-pc="open"]'); if (o) o.onclick=async e=>{ e.stopPropagation(); o.disabled=true; o.textContent='Открываю…';
     try{ const r=await sdFetch('/pult/open',{method:'POST'},10000); const j=await r.json(); if (!r.ok) throw new Error(j.error||r.status); toast('Пульт открывается на ПК — секунд 5',2200); setTimeout(pultLoad,4000); setTimeout(pultLoad,8000); }
     catch(err){ toast('Не открылся: '+(err.message||err),3500); o.disabled=false; o.textContent='Открыть пульт на ПК'; } }; }
+// №272 Krea-студия: на ПК — своё окно (через пульт), на айпаде — страница с моста; рисует в обоих случаях видеокарта ПК.
+// Krea выключена — на айпаде откроется страница с кнопкой «Включить Krea»: сама по себе она не включается
+function kreaOpen(){
+  if (!IS_DESK){ $('#pcmenu').hidden=true; PULT.open=false; window.open(sdBase()+'/krea/','_blank'); return; }
+  sdFetch('/pult/act?what=krea&on=win',{method:'POST'},12000).then(async r=>{ const j=await r.json(); if (!r.ok) throw new Error(j.error||r.status); PULT.st=j; pultPaint(); toast('Открываю Krea-студию',2000); }).catch(e=>toast('Не открылась: '+(e.message||e),4000)); }
 async function pultAct(k, on){
   PULT.busy=k; pultBuild();
   try{ const r=await sdFetch('/pult/act?what='+k+'&on='+(on?1:0),{method:'POST'},12000); const j=await r.json(); if (!r.ok) throw new Error(j.error||('мост ответил '+r.status)); PULT.st=j; }
@@ -58,6 +65,10 @@ function pultToggle(k){
     [['Выключить Стейбл и включить', async ()=>{ await pultAct('sd',false); setTimeout(()=>pultAct('ideo',true),1500); }, true], ['Включить оба', ()=>pultAct('ideo',true)], ['Отмена', null]]);
   if (on && k==='sd' && big('ideo')) return dialog('<h3>Стейбл и Ideogram вместе не влезут в видеокарту</h3><p>Выключить Ideogram и включить Стейбл?</p>',
     [['Выключить Ideogram и включить', async ()=>{ await pultAct('ideo',false); setTimeout(()=>pultAct('sd',true),1500); }, true], ['Включить оба', ()=>pultAct('sd',true)], ['Отмена', null]]);
+  const foe=['ideo','sd'].find(big);
+  if (on && k==='krea' && foe){ const n=PULT_ROWS.find(x=>x[0]===foe)[1];
+    return dialog('<h3>Krea и '+n+' вместе не влезут в видеокарту</h3><p>Выключить '+n+' и включить Krea?</p>',
+      [['Выключить '+n+' и включить', async ()=>{ await pultAct(foe,false); setTimeout(()=>pultAct('krea',true),1500); }, true], ['Включить оба', ()=>pultAct('krea',true)], ['Отмена', null]]); }
   pultAct(k, on); }
 function pultOpen(e){ if (e) e.stopPropagation(); closePops('pcmenu'); const m=$('#pcmenu'); if (!m.hidden){ m.hidden=true; PULT.open=false; return; }
   PULT.open=true; pultBuild(); const r=$('#bPC').getBoundingClientRect(); m.style.left=Math.max(8, Math.min(innerWidth-m.offsetWidth-8, Math.round(r.left)))+'px'; m.hidden=false;
