@@ -626,7 +626,7 @@ if (IS_DESK){ deskFix(document.body);
 
 async function saveFileDesk(name, data, again){ // straight into a folder on disk; Ctrl+S then writes the same file again
   const blob = data instanceof Blob ? data : new Blob([data]); const ext=(name.match(/\.[a-z0-9]+$/i)||['.png'])[0].toLowerCase();
-  const types={'.psd':{'image/vnd.adobe.photoshop':['.psd']}, '.png':{'image/png':['.png']}, '.jpg':{'image/jpeg':['.jpg','.jpeg']}, '.zip':{'application/zip':['.zip']}};
+  const types={'.psd':{'image/vnd.adobe.photoshop':['.psd']}, '.png':{'image/png':['.png']}, '.jpg':{'image/jpeg':['.jpg','.jpeg']}, '.zip':{'application/zip':['.zip']}, '.procreate':{'application/octet-stream':['.procreate']}};
   let h = saveFile.handle || (again && doc && doc.fileHandle && doc.fileHandle.name.toLowerCase().endsWith(ext) ? doc.fileHandle : null);
   if (!h){ h=await window.showSaveFilePicker({suggestedName:name, id:'proyavka-save', ...startInDoc(), types:[{description:name.split('.').pop().toUpperCase(), accept:types[ext]||{'application/octet-stream':[ext]}}]}); if (doc && ext==='.psd') docBindFile(doc, h); }
   const w=await h.createWritable(); await w.write(blob); await w.close(); toast('Сохранено: '+h.name,1500); return true;
@@ -707,6 +707,7 @@ async function saveFile(name, data){
 async function exportImg(kind){
   busy(true,'Собираю файл…'); await nextFrame();
   try{
+    if (kind==='procreate'){ await procreateExport(); return; } // №271 js/procreate.js
     if (kind==='psdzip'){ // №130: Telegram (and other messengers) take a shared .psd for a photo — flatten it and shrink it. A .zip is sent as a file.
       const buf=psdBuffer(), zip=fflate.zipSync({[safeName()+'.psd']:new Uint8Array(buf)},{level:0}); busy(false);
       await saveFile(safeName()+'.psd.zip', new Blob([zip],{type:'application/zip'})); return;

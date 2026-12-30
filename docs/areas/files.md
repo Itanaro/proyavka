@@ -21,6 +21,7 @@
 - `files` — с №127 `dropFiles` (перетаскивание отдаёт файл вместе с местом на диске) перед `openFilesAsDocs`.
 - `№237 Файлы из Windows` — PSD двойным кликом / «Открыть с помощью» (`shellFilesBoot`, `shellFilesTake`, `shellHandle`, `fhRevive`, `startInDoc` в `js/docs.js`); оболочка — `queueFiles`, `pv-file-*` в `pc-app/main.js`, `pc-app/preload.js`; привязка — `pc-app/associate.ps1`.
 - №268 тихое сохранение (js/docs.js, перед `savedKind`): `saveQuiet`, `fileClean` / `catsClean`, `fileWrite`, `saveMark`; PSD в фоне — `psdBlobBg`, `psdSpec`, `psdWorker`. Новое поле слоя для PSD — в `psdSpec` (общая для обоих путей).
+- №271 «Экспорт в Procreate» (js/procreate.js): `procPlan` — во что превращается каждый слой / группа, `procFx` — коррекции и режимы вписываются в пиксели слоёв под ними, `procTiles` / `lz4Apple` — плитки, `nsArchive` / `bplist` — описание, `procreateBlob` — файл и сверка картинки.
 
 ## Решения
 

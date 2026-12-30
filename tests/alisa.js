@@ -278,6 +278,45 @@ const steps = [
       check(!res.bad.length, `упало ${res.bad.length} из ${res.cases}: ` + res.bad.slice(0, 8).join(' ‖ '));
   }},
 
+  { name: 'Экспорт в Procreate (№271): файл разбирается, слои на месте, картинка как в Проявке', run: async page => {
+      const r = await page.evaluate(async () => { const bad = [];
+        __A.build(1); doc.layers.length = 0; doc.active = 0;
+        const put = (n, P, f, q = {}) => { const L = Object.assign(newLayer(n), { parent: P }, q); f(L.ctx); doc.layers.push(L); return L; };
+        const ell = (c, x, y, a, b) => k => { k.fillStyle = c; k.beginPath(); k.ellipse(x, y, a, b, 0, 0, 7); k.fill(); };
+        const bg = newLayer('Фон'); __A.paintBg(bg); doc.layers.push(bg);
+        const G = newGroup('Героиня');
+        put('Тело', G, ell('#d8a58c', 150, 250, 70, 130));
+        put('Тень', G, ell('#7a4a60', 170, 300, 60, 60), { blend: 'multiply', opacity: .6, clip: true });
+        const f = put('Лицо', G, ell('#e9bda4', 150, 130, 38, 48)); f.mask = newMask(f); f.mask.ctx.clearRect(0, 0, 300, 100);
+        doc.layers.push(G); layersChanged();
+        // свой разбор: LZ4 Apple → байты; plist — только наличие заголовка и имён
+        const un = b => { const dv = new DataView(b.buffer, b.byteOffset), out = []; let p = 0;
+          for (;;) { const m = dv.getUint32(p); if (m === 0x62763424) return out; const c = dv.getUint32(p + 8, true); p += 12;
+            if (m === 0x6276342D) { for (let i = 0; i < c; i++) out.push(b[p + i]); p += c; continue; }
+            if (m !== 0x62763431) throw new Error('не блок LZ4'); const e = p + c;
+            for (;;) { const t = b[p++]; let l = t >> 4; if (l === 15) { let x; do { x = b[p++]; l += x; } while (x === 255); } while (l--) out.push(b[p++]); if (p === e) break;
+              const o = b[p] | b[p + 1] << 8; p += 2; let k = t & 15; if (k === 15) { let x; do { x = b[p++]; k += x; } while (x === 255); } k += 4; while (k--) out.push(out[out.length - o]); } } };
+        const open = async () => { const R = await procreateBlob(), z = fflate.unzipSync(new Uint8Array(await R.blob.arrayBuffer())); return { R, z, dirs: [...new Set(Object.keys(z).filter(n => /\.lz4$/.test(n)).map(n => n.split('/')[0]))] }; };
+        let q = await open(); const a = q.z['Document.archive'];
+        if (!a || String.fromCharCode(...a.slice(0, 8)) !== 'bplist00' || !q.z['QuickLook/Thumbnail.png']) bad.push('нет описания или миниатюры');
+        if (q.dirs.length !== 6) bad.push('ждали 4 слоя + маску + сведение, папок: ' + q.dirs.length);
+        if (q.R.off > 0.002) bad.push('без коррекций картинка другая: ' + q.R.off);
+        const u = q.dirs[0], T = PROC_TILE, src = ctx2(bg.canvas).getImageData(0, 0, doc.w, doc.h).data; let max = 0; // первый слой — «Фон», непрозрачный: сверяем каждую точку, ряды снизу вверх
+        for (let r = 0; r * T < doc.h; r++) for (let c = 0; c * T < doc.w; c++) { const tw = Math.min(T, doc.w - c * T), th = Math.min(T, doc.h - r * T), d = un(q.z[u + '/' + c + '~' + r + '.lz4']);
+          if (d.length !== tw * th * 4) { bad.push('плитка ' + c + '~' + r + ' не того размера'); continue; }
+          for (let y = 0; y < th; y++) for (let x = 0; x < tw * 4; x++) max = Math.max(max, Math.abs(d[y * tw * 4 + x] - src[((doc.h - 1 - r * T - y) * doc.w + c * T) * 4 + x])); }
+        if (max) bad.push('пиксели слоя не совпали, до ' + max);
+        // цвет сверху: слой «Мягкий свет» и группа коррекций с маской вписываются в слои, слои остаются отдельными
+        put('Осветление-затемнение', null, k => { k.fillStyle = '#9a9a9a'; k.fillRect(0, 0, doc.w, doc.h); }, { blend: 'soft-light' });
+        const C = newGroup('Цвет'), K = newAdj('curves'); K.adj.rgb = [{ input: 0, output: 12 }, { input: 128, output: 150 }, { input: 255, output: 250 }]; K.parent = C; C.opacity = .8; C.mask = newMask(C); C.mask.ctx.clearRect(0, 300, 300, 100); doc.layers.push(K, C); layersChanged();
+        const before = __A.snap(); q = await open();
+        if (q.R.off > 0.005) bad.push('с коррекцией картинка другая: ' + q.R.off);
+        if (q.R.flats.length || q.dirs.length < 5) bad.push('слои склеились: ' + q.dirs.length);
+        if (__A.diff(before, __A.snap()).max) bad.push('экспорт изменил сам документ');
+        return bad; });
+      check(!r.length, r.join(' ‖ '));
+  }},
+
   { name: 'PSD туда и обратно на 8 случайных стопках: после открытия картинка та же', run: async page => {
       const res = await page.evaluate(async ([TOL]) => { const bad = [];
         for (let s = 101; s <= 108; s++) {

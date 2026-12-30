@@ -1439,6 +1439,14 @@ const steps = [
       check(r.desel, 'тап не снял выделение');
   }},
 
+  { name: '№271 Файл → «Экспорт в Procreate»: пункт меню отдаёт .procreate', run: async page => {
+      const n = await page.evaluate(async () => { let got = ''; const keep = saveFile; saveFile = async (n, b) => { got = n + '|' + b.size; };
+        try { document.querySelector('#menu [data-m="procreate"]').click(); for (let i = 0; i < 300 && !got; i++) await new Promise(r => setTimeout(r, 100)); } finally { saveFile = keep; }
+        return got; });
+      check(/\.procreate\|\d{3,}$/.test(n), 'файл не отдан: ' + n);
+      check(await page.evaluate(() => !$('#busy') || $('#busy').hidden), 'осталась надпись «Собираю…»');
+  }},
+
   { name: 'PSD в Телеграм: архив .psd.zip, внутри PSD со слоями (iPad)', desk: false, run: async page => {
       const r = await page.evaluate(async () => {
         let got = null; const keep = saveFile; saveFile = async (n, b) => { got = { n, b }; };
