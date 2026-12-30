@@ -47,7 +47,7 @@ window.addEventListener('error', function(e){ try{ var d=document.getElementById
   d.textContent='Ошибка: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''); document.body&&document.body.appendChild(d); }catch(_){} });
 </script>
 <link rel="stylesheet" href="css/base.css?v=741c3b5c">
-<link rel="stylesheet" href="css/polish.css?v=4af54e53" id="polish">
+<link rel="stylesheet" href="css/polish.css?v=2fef765a" id="polish">
 <link rel="stylesheet" href="css/themes.css?v=175a887b" id="themes">
 </head>
 <body>
@@ -403,7 +403,7 @@ if (typeof self!=='undefined' && typeof window==='undefined'){
 if (typeof module!=='undefined') module.exports={inpaint};
 
 </script>
-<script>const APP_VERSION='2026-12-29 · №267 Слой перетаскивается на вкладку другого кадра';</script>
+<script>const APP_VERSION='2026-12-30 · №268 Ctrl+S незаметно: без правок файл не трогается, с правками пишется в фоне';</script>
 <script src="js/core.js?v=15d1e941"></script>
 <script src="js/paint.js?v=1c35510b"></script>
 <script src="js/filters.js?v=48161d4d"></script>
@@ -415,8 +415,8 @@ if (typeof module!=='undefined') module.exports={inpaint};
 <script src="js/puppet.js?v=e1bc297b"></script>
 <script src="js/recolor.js?v=0ec5c6f7"></script>
 <script src="js/ideogram.js?v=55b43ec6"></script>
-<script src="js/docs.js?v=ca72adaa"></script>
-<script src="js/app.js?v=5468dfc1"></script>
+<script src="js/docs.js?v=9bb9fa2a"></script>
+<script src="js/app.js?v=8e54617d"></script>
 <script src="js/link.js?v=85fed97e"></script>
 
 <script>
@@ -429,6 +429,7 @@ async function checkUpdate(){
     b.children[1].onclick=async()=>{ b.firstChild.textContent='скачиваю…'; b.children[1].disabled=true;
       try{ const p=await fetch('index.html',{cache:'no-store'}); if (p.ok && window.caches){ const body=await p.blob(); for (const k of await caches.keys()) if (k.startsWith('proyavka-shell')) await (await caches.open(k)).put('index.html', new Response(body,{headers:{'Content-Type':'text/html; charset=utf-8'}})); }
         if (typeof autosave==='function' && doc && !doc.pristine){ try{ await autosave(true); }catch(e){} }
+        if (typeof SAVES!=='undefined' && SAVES.size) await Promise.allSettled([...SAVES]); // №268: a file is being written — first finish it
         location.reload(); }catch(e){ b.firstChild.textContent='не скачалось — попробуй ещё'; b.children[1].disabled=false; } };
     b.children[2].onclick=()=>b.remove(); document.body.append(b);
   }catch(e){}

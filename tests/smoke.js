@@ -424,7 +424,7 @@ const steps = [
         const out = { opened: TABS.list.length === nTabs + 1 && doc !== D0 && doc.name === 'Кат 1', bound: !!(doc.fileHandle && doc.fileHandle._shell) };
         q.push({ token: 'D:/каты/Кат 1.psd', name: 'Кат 1.psd', path: 'D:/каты/Кат 1.psd' }); cb(); await new Promise(r => setTimeout(r, 300)); await shellBusy;
         out.noDup = TABS.list.length === nTabs + 1;
-        await saveAsDesk(true); out.saved = written.length === 1 && written[0][0] === 'D:/каты/Кат 1.psd' && written[0][1] > 1000;
+        await saveAsDesk(true); out.untouched = written.length === 0; /* №268: opened and not touched — nothing to write */ markDirty(); pcTouch(); await saveAsDesk(true); out.saved = written.length === 1 && written[0][0] === 'D:/каты/Кат 1.psd' && written[0][1] > 1000;
         out.revive = !!((await fhRevive({ shellPath: 'D:/каты/Кат 1.psd', name: 'Кат 1.psd' })) || {})._shell && (await fhRevive({ shellPath: 'D:/нет.psd' })) === null;
         out.startIn = !('startIn' in startInDoc());
         tabClose(); await new Promise(r => setTimeout(r, 300)); const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0);
@@ -433,6 +433,7 @@ const steps = [
       check(r.opened, 'файл из Windows не открылся новой вкладкой');
       check(r.bound, 'открытый файл не привязан — Ctrl+S не попадёт в него');
       check(r.noDup, 'тот же файл второй раз открылся ещё одной вкладкой');
+      check(r.untouched, 'Ctrl+S переписал файл, в котором ничего не меняли');
       check(r.saved, 'Ctrl+S не записал в тот же файл');
       check(r.revive, 'после перезапуска файл не находится (или находится чужой)');
       check(r.startIn, 'окно «Сохранить как» получает не настоящую папку — оно бы не открылось');
@@ -1474,7 +1475,7 @@ const steps = [
           out.bound = doc.pc && doc.pc.path === nm && doc.fileName === 'Кат проба.psd';
           out.inList = (await list(dir)).includes('Кат проба.psd');
           await fetch(stub + '/_catsedit?p=' + encodeURIComponent(nm), { method: 'POST' });
-          await catsSave();
+          { const w0 = catsPut; let n = 0; window.catsPut = (...a) => { n++; return w0(...a); }; await catsSave(); window.catsPut = w0; out.clashSeen = n === 1 || 'записей: ' + n; } // №268: nothing changed here, but the file on the PC did — it must still ask
           const dlg = [...document.querySelectorAll('.dlg')].find(d => /изменился/.test(d.textContent)); out.clashDlg = !!dlg;
           if (dlg) [...dlg.querySelectorAll('.actions button')].find(b => /копией/.test(b.textContent)).click();
           out.copy = await wait(() => doc.pc && /айпад|Проявка ПК/.test(doc.pc.path));
@@ -1490,7 +1491,7 @@ const steps = [
           if (doc !== D0) { tabClose(); await new Promise(r => setTimeout(r, 300)); const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0); }
         } finally { await fetch(stub + '/_catsdown0', { method: 'POST' }); D0.pc = null; D0.fileName = null; genCfg.sdUrl = keepUrl; BR.base = ''; document.querySelectorAll('.scrim').forEach(x => x.remove()); }
         out.back = doc === D0; return out; }, STUB);
-      for (const [k, v] of Object.entries(r)) check(v, 'Облачная папка: не так — ' + k);
+      for (const [k, v] of Object.entries(r)) check(v === true || (v && typeof v !== 'string'), 'Облачная папка: не так — ' + k + (typeof v === 'string' ? ' ' + v : ''));
   }},
 
   { name: 'Сохранить в облачную папку: одной кнопкой, значок ПК, Ctrl+S туда же, имя занято → рядом', run: async page => {
@@ -1512,6 +1513,8 @@ const steps = [
           out.markOn = await wait(() => { updateStatus(); return $('#docPc').classList.contains('on'); }) && tabMark() !== false;
           out.title = /облачной папке/.test($('#docPc').title);
           const m0 = doc.pc.mtime; await new Promise(r => setTimeout(r, 30));
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, bubbles: true }));
+          out.quietSkip = await wait(() => $('#docName').classList.contains('saved')) && doc.pc.mtime === m0; markDirty(); pcTouch(); // №268: no edits — only the check mark
           document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, bubbles: true }));
           out.ctrlS = await wait(() => doc.pc && doc.pc.mtime > m0 && doc.pc.path === dir + '/Быстрый.psd');
           out.oneFile = (await list(dir)).filter(n => !n.startsWith('_')).length === 1;
@@ -2209,6 +2212,46 @@ const steps = [
         rail.querySelector('[data-ai="soft"]').click(); await nextFrame(); out.closes = !filt && $('#filtbar').hidden;
         doc.layers.splice(doc.layers.indexOf(A), 1); doc.active = Math.min(act0, doc.layers.length - 1); layersChanged(); requestRender(); out.clean = doc.layers.length === n0; return out; });
       for (const [k, v] of Object.entries(r)) check(v, 'Полоса ИИ: не так — ' + k);
+  }},
+
+  { name: '№268: Ctrl+S незаметно — PSD в фоне, без затемнения; без правок файл не трогается; правка во время записи не теряется', desk: true, run: async page => {
+      const r = await page.evaluate(async () => { const out = {}, D0 = doc; D0.pristine = false;
+        const src = mk(60, 40, false), sx = src.getContext('2d'); sx.fillStyle = '#2a7'; sx.fillRect(5, 5, 40, 20);
+        createDoc(400, 300, 'Тихий'); const D = doc; D.layers[1].ctx.fillStyle = 'rgba(200,60,30,.5)'; D.layers[1].ctx.fillRect(20, 30, 200, 100);
+        D.layers[1].mask = newMask(D.layers[1]); D.layers[1].mask.ctx.clearRect(0, 0, 90, 90);
+        const G = newGroup('Папка'); G.opacity = .7; insertLayer(G, D.layers.length); const A = newAdj('curves'); insertLayer(A, D.layers.length);
+        const n = f => f.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '#');
+        const eq = (a, b) => { a = new Uint8Array(a); b = new Uint8Array(b); return a.length === b.length && a.every((v, i) => v === b[i]); };
+        out.sameBytes = eq(await psdWorker(psdSpec(true)), psdBuffer());               // the worker writes the same file, byte for byte
+        const L = newLayer('Смарт'); L.smart = { src, M: [2, 0, 0, 2, 50, 60] }; smartRender(L); insertLayer(L, D.layers.length); smartPng.delete(src);
+        const wb = await psdWorker(psdSpec(true)); out.smartCached = smartPng.has(src);
+        const rd = agPsd.readPsd(wb), im = (rd.linkedFiles || [])[0], bm = await createImageBitmap(new Blob([im.data])); out.smart = bm.width === 60 && bm.height === 40;
+        const files = { v: null, t: 1000 }, busySeen = []; let gate = null, writes = 0;
+        const h = { kind: 'file', name: 'Тихий.psd', async queryPermission() { return 'granted'; }, async isSameEntry() { return false; },
+          async getFile() { if (!files.v) throw new DOMException('нет', 'NotFoundError'); return new File([files.v], 'Тихий.psd', { lastModified: files.t }); },
+          async createWritable() { let b = null; return { async write(x) { b = x; if (gate) await gate; if (h.fail) throw new Error('занят'); }, async close() { files.v = b; files.t += 5; writes++; }, async abort() {} }; } };
+        const idb0 = window.idbPut; D.fileHandle = h; D.fileName = h.name; D.unsaved = true; $('#toast') && ($('#toast').hidden = true);
+        const b0 = window.busy; window.busy = (on, m) => { if (on) busySeen.push(m); return b0(on, m); };
+        const tab = () => document.querySelector('#tabs .tab.on');
+        try {
+          let open; gate = new Promise(r => open = r); const p = saveAsDesk(true); await nextFrame(); await nextFrame(); out.blinks = tab().classList.contains('saving') && $('#docName').classList.contains('saving');
+          open(); await p; gate = null; out.written = writes === 1 && files.v.size > 1000; out.noCover = busySeen.length === 0; out.noToast = !$('#toast') || $('#toast').hidden;
+          out.check = tab().classList.contains('saved') && !tab().classList.contains('saving') && D.unsaved === false;
+          await saveAsDesk(true); out.skipped = writes === 1 && tab().classList.contains('saved');
+          files.t += 100; await saveAsDesk(true); out.changedOutside = writes === 2;      // the file on disk is another one — written
+          files.v = null; await saveAsDesk(true); out.deleted = writes === 3 && !!files.v; // the file is gone — written again
+          setProp(D.layers[1], 'opacity', .5); markDirty(); await saveAsDesk(true); out.edited = writes === 4;
+          gate = new Promise(r => open = r); setProp(D.layers[1], 'opacity', .4); markDirty(); pcTouch(); const q = saveAsDesk(true); for (let i = 0; i < 200 && !D._svP; i++) await nextFrame(); await new Promise(r => setTimeout(r, 1500));
+          setProp(D.layers[1], 'opacity', .3); markDirty(); pcTouch(); open(); await q; gate = null; out.starStays = writes === 5 && D.unsaved === true && tab().classList.contains('mod') && !tab().classList.contains('saved');
+          gate = new Promise(r => open = r); const q1 = saveAsDesk(true); for (let i = 0; i < 200 && !D._svP; i++) await nextFrame(); await new Promise(r => setTimeout(r, 1500));
+          setProp(D.layers[1], 'opacity', .2); markDirty(); pcTouch(); const q2 = saveAsDesk(true); open(); await q1; await q2; gate = null; out.again = writes === 7 && D.unsaved === false; // pressed twice — both states reach the file
+          setProp(D.layers[1], 'opacity', .1); markDirty(); pcTouch(); h.fail = true; await saveAsDesk(true); out.failSaid = /Не сохранилось/.test($('#toast').textContent) && !$('#toast').hidden && D.unsaved === true; h.fail = false;
+          out.free = SAVES.size === 0 && !D._svP;
+          const W0 = window.Worker; window.Worker = class { constructor() { throw new Error('нет'); } }; try { await saveAsDesk(true); } finally { window.Worker = W0; } out.fallback = writes === 8 && D.unsaved === false;
+        } finally { window.busy = b0; }
+        D.pristine = true; tabClose(); await new Promise(r => setTimeout(r, 300)); const t0 = TABS.list.find(t => t.doc === D0); if (t0 && TABS.cur !== t0) await tabSwitch(t0); out.back = doc === D0;
+        return out; });
+      for (const [k, v] of Object.entries(r)) check(v, 'Тихое сохранение: не так — ' + k);
   }},
 
   { name: '№261: звёздочка несохранённого на вкладке и в верхней строке', run: async page => {

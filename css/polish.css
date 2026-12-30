@@ -502,6 +502,9 @@ body.desk #rail #bSdq2{margin-top:0}
 /* №261 несохранённые правки — звёздочка после имени, как в Фотошопе */
 #tabs .tab .tm,#docName .tm{display:none;flex:none;color:var(--accent);font-weight:700;font-size:15px;line-height:1;margin-left:-1px}
 #tabs .tab.mod .tm,#docName.mod .tm{display:inline}
+/* №268 тихое сохранение: пишется — звёздочка мерцает, записалось — галочка на секунду */
+#tabs .tab.saving .tm,#docName.saving .tm{display:inline;animation:pcSync .5s ease-in-out infinite alternate}
+#tabs .tab.saved .tm,#docName.saved .tm{display:inline;font-size:0} #tabs .tab.saved .tm::before,#docName.saved .tm::before{content:"\2713";font-size:12px}
 /* №267 a layer dragged to another document's tab */
 #tabs .tab.lyover{color:var(--fg);box-shadow:inset 0 0 0 2px var(--accent)}
 #lyGhost{position:fixed;left:0;top:0;z-index:9999;pointer-events:none;max-width:240px;padding:6px 12px;border-radius:9px;background:var(--panel-2);color:var(--fg);border:1px solid var(--accent);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 8px 24px rgba(0,0,0,.4)}

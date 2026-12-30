@@ -375,8 +375,9 @@ function smartAutoRaster(e){
 /* PSD: a smart object is written as a real one — the original embedded as PNG (linked file) + the frame's four corners */
 let crcT=null;
 function crc32(u, c=~0){ if (!crcT){ crcT=new Int32Array(256); for (let n=0;n<256;n++){ let k=n; for (let j=0;j<8;j++) k = k&1 ? 0xEDB88320^(k>>>1) : k>>>1; crcT[n]=k; } } for (let i=0;i<u.length;i++) c=crcT[(c^u[i])&255]^(c>>>8); return c; }
-function pngSync(cv){ // synchronous PNG (psdBuffer is synchronous): RGBA, "Sub" filter, zlib from fflate
-  const w=cv.width, h=cv.height, d=ctx2(cv,{willReadFrequently:true}).getImageData(0,0,w,h).data, st=w*4, raw=new Uint8Array((st+1)*h);
+const pngSync=cv=>pngEnc(ctx2(cv,{willReadFrequently:true}).getImageData(0,0,cv.width,cv.height).data, cv.width, cv.height);
+function pngEnc(d, w, h){ // synchronous PNG (psdBuffer is synchronous; №268 — also inside the save worker): RGBA, "Sub" filter, zlib from fflate
+  const st=w*4, raw=new Uint8Array((st+1)*h);
   for (let y=0;y<h;y++){ const o=y*(st+1), r=y*st; raw[o]=1; for (let i=0;i<4;i++) raw[o+1+i]=d[r+i]; for (let i=4;i<st;i++) raw[o+1+i]=(d[r+i]-d[r+i-4])&255; }
   const z=fflate.zlibSync(raw,{level:6}), parts=[new Uint8Array([137,80,78,71,13,10,26,10])];
   const chunk=(type,data)=>{ const b=new Uint8Array(12+data.length), v=new DataView(b.buffer); v.setUint32(0,data.length); for (let i=0;i<4;i++) b[4+i]=type.charCodeAt(i); b.set(data,8); v.setUint32(8+data.length, ~crc32(b.subarray(4,8+data.length))>>>0); parts.push(b); };
@@ -425,9 +426,13 @@ async function layerFill(x, blob, w, h, clear){ // a stored picture back into a 
     if (hd[24]===16 && hd[25]===6){ const r=await p16Call({op:'dec', buf:await blob.arrayBuffer()}); x.putImageData(new ImageData(r.f, r.w, r.h, {pixelFormat:'rgba-float16'}),0,0); return; } }
   const im=await createImageBitmap(blob); if (clear) x.clearRect(0,0,w,h); x.drawImage(im,0,0); im.close&&im.close(); }
 function uuid4(){ if (window.crypto && crypto.randomUUID) return crypto.randomUUID(); const b=crypto.getRandomValues(new Uint8Array(16)); b[6]=(b[6]&15)|64; b[8]=(b[8]&63)|128; const x=[...b].map(v=>v.toString(16).padStart(2,'0')).join(''); return x.slice(0,8)+'-'+x.slice(8,12)+'-'+x.slice(12,16)+'-'+x.slice(16,20)+'-'+x.slice(20); }
-function smartPsd(o, L, linked, bySrc){ const S=L.smart; let id=bySrc.get(S.src);
-  if (!id){ id=uuid4(); bySrc.set(S.src,id); linked.push({id, name:(String(L.name||'Смарт-объект').replace(/[\\/:*?"<>|]+/g,' ').trim()||'Смарт-объект')+'.png', type:'png ', creator:'8BIM', data:pngSync(S.src)}); }
+const smartPng=new WeakMap(); // №268: the original never changes — its PNG is encoded once per session
+function smartPsd(o, L, linked, bySrc, raw){ const S=L.smart; let id=bySrc.get(S.src);
+  if (!id){ id=uuid4(); bySrc.set(S.src,id); linked.push({id, name:(String(L.name||'Смарт-объект').replace(/[\\/:*?"<>|]+/g,' ').trim()||'Смарт-объект')+'.png', type:'png ', creator:'8BIM', ...smartData(S.src, raw)}); }
   o.placedLayer={id, placed:uuid4(), type:'raster', transform:smartCorners(S).flat(), width:S.src.width, height:S.src.height}; }
+function smartData(src, raw){ let u=smartPng.get(src); if (u) return {data:u};
+  if (raw) return {_px:ctx2(src).getImageData(0,0,src.width,src.height).data, _w:src.width, _h:src.height, _src:src}; // encoded in the worker
+  u=pngSync(src); if (IS_DESK) smartPng.set(src,u); return {data:u}; }
 function smartWarpFlat(wp){ if (!wp || !wp.style || wp.style==='none') return true; if (wp.style!=='custom' || !wp.customEnvelopeWarp || !wp.bounds) return false;
   const p=wp.customEnvelopeWarp.meshPoints||[], n=v=>v&&typeof v==='object'?+v.value:+v, b={left:n(wp.bounds.left),top:n(wp.bounds.top),right:n(wp.bounds.right),bottom:n(wp.bounds.bottom)}, W=b.right-b.left, H=b.bottom-b.top; if (p.length!==16) return false;
   return p.every((q,i)=>Math.abs(q.x-(b.left+W*(i%4)/3))<1 && Math.abs(q.y-(b.top+H*Math.floor(i/4)/3))<1); }
@@ -1422,7 +1427,7 @@ function resetDocState(){
   $('#xfbar').hidden=true; contentVer++;
 }
 let saveT=null, saving=false, dirtyDoc=false;
-function markDirty(){ bumpContent(); if(doc) doc.pristine=false; dirtyDoc=true; clearTimeout(saveT); saveT=setTimeout(autosave, 6000); }
+function markDirty(){ bumpContent(); if(doc){ doc.pristine=false; doc.chN=(doc.chN|0)+1; } /* №268: chN — «is the file still the same as the document» */ dirtyDoc=true; clearTimeout(saveT); saveT=setTimeout(autosave, 6000); }
 async function autosave(force, D0){
   const D=D0||doc; if (!D || D.pristine) return; workMark('автосохранение');
   if (D===doc && (saving || (!force && (stroke || xf || toolPtr!==null || (filt && filt.temp))))){ if (!D0){ saveT=setTimeout(autosave,3000); return; } } // №178 the grain layer being tried is not saved
