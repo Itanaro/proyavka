@@ -119,6 +119,12 @@ for f in tracked:
     if os.path.basename(f) in SECRET_FILES or f.endswith(('.key', '.pfx')):
         problems.append(f'{f} — файл с ключом/сертификатом в репозитории; убрать (git rm --cached) и внести в .gitignore')
 
+# 8. забытые скриншоты: картинкам место только в своих папках
+for f in tracked:
+    f = f.strip('"')
+    if f.lower().endswith(('.png', '.jpg', '.jpeg', '.webp')) and f.split('/')[0] not in ('icons', 'assets', 'pc-app', 'pc-plugin', 'ios', 'vendor'):
+        problems.append(f'{f} — картинка не в своей папке: похоже на забытый скриншот (репозиторий открытый)')
+
 # итог
 print(f'Версия в программе: {app or "?"}')
 if log:
